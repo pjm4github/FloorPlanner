@@ -63,8 +63,40 @@ catalog render angle (yaw 25) also tucks the eave-side skirt under the dormer
 body, so a first step is to confirm whether it is truly absent or merely hidden
 at his camera.
 
+## Diagnosis (0372 item D, [`handoff/0386-report.md`](../handoff/0386-report.md), 2026‑11‑27)
+
+Ordered by [`handoff/0372-ruling.md`](../handoff/0372-ruling.md) §4 D: take W09
+through the live `fp3dq` path, report whether the skirt mesh reaches the scene
+(entry count, box), a capture from under the eave, then say absent or hidden.
+
+**The skirt reaches the live scene — it is HIDDEN, not absent.** W09
+(`skirt_mode=auto`) builds **3 meshes**; `fp3dq` turns a mesh into a scene entry
+by one rule only, `len(faces) > 0` (`Plan3DQuickWidget`, fp3dq.py:591), and all
+three pass. The skirt is mesh #2 — **12 faces, box x[108, 252] y[−216, −168]
+z[80, 108]** — a real surface, included. **Live scene entries: 3 of 3.** With
+`skirt_mode=off` it is replaced by a flat `dormer_floor` (z 107 → 108). So the
+candidate "the build → viewer path drops it" is **ruled out**: the mesh is
+produced and handed to the live viewer.
+
+It is hidden because the host roof overhangs it — over the skirt's footprint the
+host-roof surface runs z 80 → 156, capping the eave pocket the skirt sits in.
+From the standard camera and from outside the house the skirt is occluded; it
+reads only looking down into the dormer well or up from under the eave. Captures
+in [`docs/evidence/0372-skirt-d89/`](../evidence/0372-skirt-d89/) (including the
+skirt highlighted alone). The fp3dq stack resolves here (`--check`) and the live
+`--shot` loads the QML scene with all 844 triangles; the offscreen grab is blank
+per [D78](0078-the-snapshot-staleness-gate-cannot-pass-on.md)/D77.
+
+**What a fix must still settle (AMBER — not made):** (1) whether Patrick's *real*
+dormers meet the A < C + host-eave-below condition that builds a skirt at all (if
+not, he sees none because none is built); (2) if they do, the skirt still tucked
+under the host-roof overhang at his camera — a draw-order / camera / eave-trim
+question.
+
 ## Status
 
 **OPEN.** Filed on Patrick's word while landing 0360 stage 3 (PR #110) so the
-work merges without losing the observation. Landing recorded in
-[`handoff/0364-report.md`](../handoff/0364-report.md).
+work merges without losing the observation (landing recorded in
+[`handoff/0364-report.md`](../handoff/0364-report.md)). Diagnosed 2026‑11‑27
+(0372 item D, above): the skirt reaches the live scene and is hidden, not absent;
+the fix is AMBER and not made.
