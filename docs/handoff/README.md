@@ -523,5 +523,6 @@ this table is not a second copy of it.
 | [`0384-report.md`](./0384-report.md) | report on 0376 / 0377 / 0378 (the furnishings lane). The schema keys declared, the kinds priced, the Qt-side editor tests written, the gallery brought current, the drop-on-save defect filed (D90). Gate GREEN. Patrick looked ("it looks very good") and gave the word; LANDED on `main`. |
 | [`0385-report.md`](./0385-report.md) | report on 0372 item C: `compute_roof_clips` does not return. The defect record opened (D91), the hang measured, a fix proposed. No fix made — the fix is RED until this report is ruled. |
 | [`0386-report.md`](./0386-report.md) | report on 0372 item D (D89): the 0360 roof-skirt. Diagnosed through the live `fp3dq` path — the skirt reaches the scene; it is HIDDEN, not absent. No fix made (fix is AMBER). |
+| [`0387-report.md`](./0387-report.md) | report on 0372 item E (two dormer-dialog advisories) and B2 (the hipped-case floor tabs). E built + tested; B2 measured and pictured, NOT closed. AMBER. |
 
 <!-- PAIRS:END -->

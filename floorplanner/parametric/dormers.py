@@ -13,6 +13,9 @@ double-click opens the generic dialog. Phase 1 built the kind but withheld
                        level's datum; absent = it is over no roof
     host_slope         the host's rise per inch along the dormer's ridge
     host_ridge_in      the host's ridge height, this level's datum
+    host_anchor_in     the host roof's ACTUAL height at the dormer's ANCHOR
+                       (not the derived face datum); absent = no host. Drives
+                       the anchor-off-host advisory (item E)
     face_wall          (x1, x2): the across-extent of the wall the user drew
                        under the face (`dg.project_wall`); None = looked, and
                        there is none; absent = nobody looked
@@ -57,6 +60,13 @@ def _ceiling(context):
         return float((context or {}).get("ceiling_in"))
     except (TypeError, ValueError):
         return None
+
+
+# 0372 item E -- two ADVISORY findings, each naming the offset and the value
+# that removes it; no auto-fix. The tolerances keep sub-half-inch float noise
+# from raising a note.
+_SECOND_CHEEK_TOL_IN = 0.5    # the eaves line this far outside a drawn side wall
+_ANCHOR_HOST_TOL_IN = 0.5     # the anchored ridge this far off the host surface
 
 
 class DormerKind(ParametricKind):
@@ -296,6 +306,45 @@ class DormerKind(ParametricKind):
                 f"The ridge ({_fmt(rh)} in) is not above the {_fmt(ceiling)} in "
                 "ceiling: this dormer adds no full-height floor.",
                 actual=rh, limit=ceiling, field="eaves_h_in"))
+        # E, finding 1 (0371 sec5): a side wall drawn INSIDE the eaves line. The
+        # app then builds its OWN cheek out on the eaves line, N in outside the
+        # drawn wall (a "second cheek"); the L1 wall under the eave overhang
+        # rises there as a front-corner fin. Naming N -- and the half-width that
+        # puts the eaves line on the wall -- would have told Patrick (his BR3:
+        # half-width 96 with the side walls 75.25 from the ridge -> 20.75 in).
+        side_walls = (context or {}).get("side_walls") or {}
+        gl, gr = dg.guides(st)
+        for side, guide_pos, span, key in (
+                ("left", gl, st["span_left_in"], "span_left_in"),
+                ("right", gr, st["span_right_in"], "span_right_in")):
+            if side_walls.get(side) and span - guide_pos > _SECOND_CHEEK_TOL_IN:
+                findings.append(Finding(
+                    f"dormer.second_cheek.{side}", ADVISORY,
+                    f"The {side} eaves line stands {_fmt(span - guide_pos)} in "
+                    "outside the side wall drawn under this dormer, so the app "
+                    "builds a second cheek out on the eaves line. Set the "
+                    f"{side} half-width to {_fmt(guide_pos)} in (the wall) to "
+                    "remove it.", actual=span, limit=guide_pos, field=key))
+        # E, finding 2: an ANCHORED dormer whose ridge (the anchor) does not sit
+        # on the host's surface at the anchor point -- the anchor floats off the
+        # roof. `host_anchor_in` is the host roof's ACTUAL height at the anchor
+        # (DormerItem.param_context): the face-frame `host_z_face_in` is derived
+        # so the ridge meets the host at the anchor, so it cannot show this gap;
+        # the real host height at the anchor can. Name the offset and the ridge
+        # height that lands it (his 13:30 plan: the entry gable +5.7 in, the
+        # west shed +6.9 in).
+        host_anchor = (context or {}).get("host_anchor_in")
+        if st.get("anchored") and host_anchor is not None:
+            anchor_z = dg.ridge_height(st)
+            off = anchor_z - float(host_anchor)
+            if abs(off) > _ANCHOR_HOST_TOL_IN:
+                findings.append(Finding(
+                    "dormer.anchor_off_host", ADVISORY,
+                    f"This anchored dormer's ridge stands {_fmt(abs(off))} in "
+                    f"{'above' if off > 0 else 'below'} the host roof's surface "
+                    f"at its anchor. Set the ridge height to {_fmt(float(host_anchor))} "
+                    "in to meet it.",
+                    actual=anchor_z, limit=float(host_anchor), field="ridge_h_in"))
         self._face(st, context or {}, ceiling, derived, findings)
         return derived, findings
 

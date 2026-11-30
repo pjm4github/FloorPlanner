@@ -327,6 +327,84 @@ def test_only_a_flat_dormer_is_refused():
     assert derived is None and F.blocks(fs) and fs[0].field == "pitch_12"
 
 
+# -- 0372 item E: the two dialog advisories (0371 sec5, 0372 sec4 E) ----------
+def test_a_side_wall_inside_the_eaves_line_notes_the_second_cheek():
+    # 0371 sec5 / Patrick's BR3: half-width 96 with the side walls 75.25 from
+    # the ridge -> the app builds a cheek on the eaves line, 20.75 in outside
+    # the drawn wall. The advisory names 20.75 and the curing half-width (75.25).
+    st = {"form": "gable", "symmetric": True, "span_left_in": 96.0,
+          "guide_left_in": 75.25, "eaves_h_in": 96.0, "pitch_12": 10.0,
+          "depth_in": 96.0}
+    ctx = {"host_z_face_in": 100.0, "host_slope": 0.5,
+           "side_walls": {"left": (0.0, 96.0), "right": (0.0, 96.0)}}
+    _d, fs = DORMER.evaluate(st, ctx)
+    by = {f.rule_id: f for f in fs}
+    for side in ("left", "right"):          # symmetric: a cheek at each corner
+        f = by[f"dormer.second_cheek.{side}"]
+        assert f.severity == F.ADVISORY
+        assert f.actual == pytest.approx(96.0) and f.limit == pytest.approx(75.25)
+        assert "20.75 in" in f.message and "75.25 in" in f.message
+        assert f.field == f"span_{side}_in"
+    assert not F.blocks(fs) and not F.needs_ack(fs), "an advisory never gates OK"
+
+
+def test_a_side_wall_on_the_eaves_line_raises_no_second_cheek_note():
+    # guide 0 -> the guide falls on the eaves line (span), no gap, no finding;
+    # and with no side wall drawn there is nothing to be outside of.
+    st = {"form": "gable", "symmetric": True, "span_left_in": 96.0,
+          "guide_left_in": 0.0, "eaves_h_in": 96.0, "pitch_12": 10.0}
+    on_line = {"host_z_face_in": 100.0, "host_slope": 0.5,
+               "side_walls": {"left": (0.0, 96.0), "right": (0.0, 96.0)}}
+    _d, fs = DORMER.evaluate(st, on_line)
+    assert not [f for f in fs if f.rule_id.startswith("dormer.second_cheek")]
+    no_wall = {"host_z_face_in": 100.0, "host_slope": 0.5,
+               "side_walls": {"left": None, "right": None}}
+    _d2, fs2 = DORMER.evaluate(dict(st, guide_left_in=75.25), no_wall)
+    assert not [f for f in fs2 if f.rule_id.startswith("dormer.second_cheek")]
+
+
+def test_an_anchored_ridge_off_the_host_surface_is_noted():
+    # ridge_height = 96 + 60*10/12 = 146; the host roof's ACTUAL surface at the
+    # anchor (host_anchor_in, from DormerItem.param_context) is 136 -> +10 in.
+    # The face-frame host_z_face_in is derived to make the ridge meet the host,
+    # so only host_anchor_in can carry this gap.
+    st = {"form": "gable", "anchored": True, "symmetric": True,
+          "span_left_in": 60.0, "eaves_h_in": 96.0, "pitch_12": 10.0,
+          "depth_in": 72.0}
+    ctx = {"host_z_face_in": 100.0, "host_slope": 0.5, "host_anchor_in": 136.0}
+    _d, fs = DORMER.evaluate(st, ctx)
+    f = next(f for f in fs if f.rule_id == "dormer.anchor_off_host")
+    assert f.severity == F.ADVISORY and f.field == "ridge_h_in"
+    assert f.actual == pytest.approx(146.0) and f.limit == pytest.approx(136.0)
+    assert "10 in above" in f.message and "136 in" in f.message
+    assert not F.blocks(fs) and not F.needs_ack(fs)
+    # a shed anchor sits BELOW its host here; the wording follows the sign.
+    shed = dict(st, form="shed", pitch_12=4.0, depth_in=96.0)  # ridge 128
+    _ds, fss = DORMER.evaluate(shed, dict(ctx, host_anchor_in=148.0))
+    g = next(f for f in fss if f.rule_id == "dormer.anchor_off_host")
+    assert "20 in below" in g.message and g.limit == pytest.approx(148.0)
+
+
+def test_an_unanchored_or_landed_ridge_raises_no_anchor_note():
+    # not anchored: the finding never fires, even with a host anchor given
+    free = {"form": "gable", "anchored": False, "span_left_in": 60.0,
+            "eaves_h_in": 96.0, "pitch_12": 10.0, "depth_in": 72.0}
+    _d, fs = DORMER.evaluate(free, {"host_z_face_in": 100.0, "host_slope": 0.5,
+                                    "host_anchor_in": 136.0})
+    assert not [f for f in fs if f.rule_id == "dormer.anchor_off_host"]
+    # anchored AND the ridge lands on the host surface at the anchor: no note
+    # (ridge 146 == host_anchor_in 146).
+    anchored = {"form": "gable", "anchored": True, "span_left_in": 60.0,
+                "eaves_h_in": 96.0, "pitch_12": 10.0, "depth_in": 72.0}
+    _d2, fs2 = DORMER.evaluate(anchored, {"host_z_face_in": 100.0,
+                                          "host_slope": 0.5,
+                                          "host_anchor_in": 146.0})
+    assert not [f for f in fs2 if f.rule_id == "dormer.anchor_off_host"]
+    # anchored with a rising host but NO host_anchor_in given: cannot judge, silent
+    _d3, fs3 = DORMER.evaluate(anchored, {"host_z_face_in": 100.0, "host_slope": 0.5})
+    assert not [f for f in fs3 if f.rule_id == "dormer.anchor_off_host"]
+
+
 def test_the_spec_keys_are_all_state_keys():
     # every spec maps to a stored key, EXCEPT `ridge_h_in` -- a dialog input
     # that floats the eaves; `to_state` drops it (test_..._floats_the_eaves).
