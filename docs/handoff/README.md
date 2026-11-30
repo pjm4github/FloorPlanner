@@ -528,5 +528,6 @@ this table is not a second copy of it.
 | [`0389-report.md`](./0389-report.md) | roll in the Claude Cowork fixtures; re-baseline their regression tests. AMBER. |
 | [`0390-ruling.md`](./0390-ruling.md) | ruling on 0383–0389. 0383, 0384, 0387, 0388 accepted. D91: the record and the measurement stand; fix 1 as proposed cannot work, one dump is owed, the safety net may be built now. D89: "hidden" stands for W09, "the geometry is correct" is not shown, and on Patrick's plan no dormer builds a skirt at all. E1 has a gap. 0389: three points for the record. |
 | [`0391-report.md`](./0391-report.md) | 0367 stage 4: the pyramid-roof documents. GREEN. (E3 evidence to follow.) |
+| [`0392-report.md`](./0392-report.md) | 0367 E3 evidence: the nook picture. GREEN. This closes the pyramid-roof workstream. |
 
 <!-- PAIRS:END -->

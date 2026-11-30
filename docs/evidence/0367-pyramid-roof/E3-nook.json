@@ -1,0 +1,328 @@
+{
+  "format": "floorplanner-design",
+  "version": 6,
+  "units": "inches",
+  "levels": [
+    {
+      "id": "L1",
+      "name": "Main",
+      "elevation_in": 0.0,
+      "height_in": 120.0
+    }
+  ],
+  "vertices": [
+    {
+      "id": "v0",
+      "level": "L1",
+      "x": 144.0,
+      "y": 402.0
+    },
+    {
+      "id": "v1",
+      "level": "L1",
+      "x": 132.0,
+      "y": 390.0
+    },
+    {
+      "id": "v2",
+      "level": "L1",
+      "x": 132.0,
+      "y": 330.0
+    },
+    {
+      "id": "v3",
+      "level": "L1",
+      "x": 174.0,
+      "y": 288.0
+    },
+    {
+      "id": "v4",
+      "level": "L1",
+      "x": 234.0,
+      "y": 288.0
+    },
+    {
+      "id": "v5",
+      "level": "L1",
+      "x": 246.0,
+      "y": 300.0
+    },
+    {
+      "id": "v6",
+      "level": "L1",
+      "x": 540.0,
+      "y": 300.0
+    },
+    {
+      "id": "v7",
+      "level": "L1",
+      "x": 540.0,
+      "y": 600.0
+    },
+    {
+      "id": "v8",
+      "level": "L1",
+      "x": 156.0,
+      "y": 600.0
+    }
+  ],
+  "walls": [
+    {
+      "id": "w0",
+      "level": "L1",
+      "v1": "v0",
+      "v2": "v1",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    },
+    {
+      "id": "w1",
+      "level": "L1",
+      "v1": "v1",
+      "v2": "v2",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": [
+        {
+          "id": "w1o",
+          "kind": "window",
+          "code": "3040",
+          "anchor": {
+            "from": "v1",
+            "offset_in": 12.0
+          },
+          "sill_in": 20.0
+        }
+      ]
+    },
+    {
+      "id": "w2",
+      "level": "L1",
+      "v1": "v2",
+      "v2": "v3",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": [
+        {
+          "id": "w2o",
+          "kind": "window",
+          "code": "3040",
+          "anchor": {
+            "from": "v1",
+            "offset_in": 12.0
+          },
+          "sill_in": 20.0
+        }
+      ]
+    },
+    {
+      "id": "w3",
+      "level": "L1",
+      "v1": "v3",
+      "v2": "v4",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": [
+        {
+          "id": "w3o",
+          "kind": "window",
+          "code": "3040",
+          "anchor": {
+            "from": "v1",
+            "offset_in": 12.0
+          },
+          "sill_in": 20.0
+        }
+      ]
+    },
+    {
+      "id": "w4",
+      "level": "L1",
+      "v1": "v4",
+      "v2": "v5",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    },
+    {
+      "id": "w5",
+      "level": "L1",
+      "v1": "v5",
+      "v2": "v0",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    },
+    {
+      "id": "w6",
+      "level": "L1",
+      "v1": "v5",
+      "v2": "v6",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    },
+    {
+      "id": "w7",
+      "level": "L1",
+      "v1": "v6",
+      "v2": "v7",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    },
+    {
+      "id": "w8",
+      "level": "L1",
+      "v1": "v7",
+      "v2": "v8",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    },
+    {
+      "id": "w9",
+      "level": "L1",
+      "v1": "v8",
+      "v2": "v0",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    },
+    {
+      "id": "w10",
+      "level": "L1",
+      "v1": "v0",
+      "v2": "v5",
+      "type": "exterior",
+      "left": null,
+      "right": null,
+      "openings": []
+    }
+  ],
+  "rooms": [
+    {
+      "id": "nook",
+      "level": "L1",
+      "name": "NOOK",
+      "category": "interior",
+      "outline": [
+        {
+          "v": "v0"
+        },
+        {
+          "v": "v1"
+        },
+        {
+          "v": "v2"
+        },
+        {
+          "v": "v3"
+        },
+        {
+          "v": "v4"
+        },
+        {
+          "v": "v5"
+        }
+      ],
+      "placement": {
+        "state": "placed",
+        "rotation": 0.0,
+        "extracted_from": null
+      }
+    },
+    {
+      "id": "house",
+      "level": "L1",
+      "name": "HOUSE",
+      "category": "interior",
+      "outline": [
+        {
+          "v": "v5"
+        },
+        {
+          "v": "v6"
+        },
+        {
+          "v": "v7"
+        },
+        {
+          "v": "v8"
+        },
+        {
+          "v": "v0"
+        }
+      ],
+      "placement": {
+        "state": "placed",
+        "rotation": 0.0,
+        "extracted_from": null
+      }
+    }
+  ],
+  "furnishings": [
+    {
+      "id": "pyr",
+      "level": "L1",
+      "kind": "pyramid_roof",
+      "pos": [
+        204.0,
+        360.0
+      ],
+      "rotation": 0.0,
+      "state": {
+        "sides": 8,
+        "inradius_in": 72.0,
+        "eaves_bind": "manual",
+        "eaves_h_in": 128.0,
+        "pitch_12": 12.0,
+        "overhang_in": 8.0,
+        "weld": "auto"
+      }
+    }
+  ],
+  "roofs": [
+    {
+      "id": "rfmain",
+      "level": "L1",
+      "ridge": [
+        [
+          396.0,
+          300.0
+        ],
+        [
+          396.0,
+          588.0
+        ]
+      ],
+      "eaves_h_in": 120.0,
+      "ridge_h_in": 200.0,
+      "span_in": [
+        150.0,
+        150.0
+      ],
+      "overhang_in": [
+        15.0,
+        15.0
+      ],
+      "eaves_bind": "manual",
+      "gable": [
+        true,
+        true
+      ],
+      "marker_end": 1
+    }
+  ]
+}

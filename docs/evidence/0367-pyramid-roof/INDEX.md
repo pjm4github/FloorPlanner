@@ -20,12 +20,17 @@ Where a pyramid and a roof overlap in plan, each is drawn only where it is the
 | E2 | an octagon bay on an eave, mid-wall, under a plain gable — the bay welds into the gable eave | 8 | [json](E2-octagon-bay-on-eave.json) | [png](E2-octagon-bay-on-eave.png) | |
 | E4 | a square pyramid astride a ridge — it pokes up at the centre and dies into both slopes | 4 | [json](E4-square-astride-ridge.json) | [png](E4-square-astride-ridge.png) | |
 | E5 | E4 with `weld: off` — both drawn whole (the contrast) | 4 | [json](E5-weld-off-both-whole.json) | [png](E5-weld-off-both-whole.png) | |
-| E3 | the NOOK on a copy of `wiscaway-c03-roofA-garage.json` | 8 | — owed — | — owed — | |
+| E3 | the NOOK — a bay bump-out with an eight-sided pyramid: three window walls under three facets (x=132, the x+y=462 diagonal, y=288), the house-side facets welded into the main roof | 8 | [json](E3-nook.json) | [png](E3-nook.png) | |
 
-**E3 is owed with the garage file**, which is not in the repository (it is one
-of Patrick's gitignored `fixtures/incoming/` plans). The weld is proven on E2/E4
-and timed on the three-roof junction (C2); E3 renders the moment the file is
-dropped in. E5 here stands in for E3-with-`weld:off` as the whole-both contrast.
+**E3 is a committable demonstration ([0392](../../handoff/0392-report.md)).** The ruling asked for a copy of
+`wiscaway-c03-roofA-garage.json` with the nook reshaped; that plan is gitignored
+(kept out of the repo by policy, as the 0383 reduced fixture was), so `make_e3.py`
+builds the ruling's EXACT bay polygon `(144,402)(132,390)(132,330)(174,288)(234,288)(246,300)`
+and pyramid — centre `(204,360)`, `sides 8`, `inradius 72`, `eaves 128`, `pitch 12`,
+`rotation 0`, which lands three facet wall-lines on `x=132`, the diagonal `x+y=462`
+and `y=288` — with a plain main gable standing in for the house. The three
+facet-aligned bay walls carry windows and stand open under three facets; the
+house-side facets weld into the main roof. E5 stands in for E3-with-`weld:off`.
 
 ## Arc (a partial gazebo — a pie wedge left open)
 
@@ -67,5 +72,5 @@ gazebo (E1) is unchanged.
 
 ## Reproduce
 
-- `make_e1.py` — E1.  `make_weld_evidence.py` — E2 / E4 / E5.
+- `make_e1.py` — E1.  `make_e3.py` — E3.  `make_weld_evidence.py` — E2 / E4 / E5.
 - `c2_weld_probe.py` — the C2 timing.  `c3_differential.py` — the C3 receipt.
