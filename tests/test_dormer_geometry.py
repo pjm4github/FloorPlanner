@@ -332,11 +332,12 @@ def test_a_side_wall_inside_the_eaves_line_notes_the_second_cheek():
     # 0371 sec5 / Patrick's BR3: half-width 96 with the side walls 75.25 from
     # the ridge -> the app builds a cheek on the eaves line, 20.75 in outside
     # the drawn wall. The advisory names 20.75 and the curing half-width (75.25).
+    # 0390 sec4: measured from the DRAWN wall (`side_wall_half`), not the guide.
     st = {"form": "gable", "symmetric": True, "span_left_in": 96.0,
           "guide_left_in": 75.25, "eaves_h_in": 96.0, "pitch_12": 10.0,
           "depth_in": 96.0}
     ctx = {"host_z_face_in": 100.0, "host_slope": 0.5,
-           "side_walls": {"left": (0.0, 96.0), "right": (0.0, 96.0)}}
+           "side_wall_half": {"left": 75.25, "right": 75.25}}
     _d, fs = DORMER.evaluate(st, ctx)
     by = {f.rule_id: f for f in fs}
     for side in ("left", "right"):          # symmetric: a cheek at each corner
@@ -348,18 +349,36 @@ def test_a_side_wall_inside_the_eaves_line_notes_the_second_cheek():
     assert not F.blocks(fs) and not F.needs_ack(fs), "an advisory never gates OK"
 
 
+def test_the_guide_on_the_eaves_line_still_notes_a_wall_drawn_inside():
+    # 0390 sec4 -- the BUG. f172: half-width 96, guides ON the eaves line (96),
+    # drawn side walls 80.0 / 75.83 from the ridge (16.0 / 20.2 in inside). The
+    # old check measured `span - guide` = 0 and stayed silent; the fix measures
+    # the drawn wall (`side_wall_half`), so each side notes its own gap.
+    st = {"form": "gable", "symmetric": False,
+          "span_left_in": 96.0, "span_right_in": 96.0,
+          "guide_left_in": 96.0, "guide_right_in": 96.0,
+          "eaves_h_in": 96.0, "pitch_12": 10.0, "depth_in": 96.0}
+    ctx = {"host_z_face_in": 100.0, "host_slope": 0.5,
+           "side_wall_half": {"left": 80.0, "right": 75.83}}
+    _d, fs = DORMER.evaluate(st, ctx)
+    by = {f.rule_id: f for f in fs}
+    assert "16 in" in by["dormer.second_cheek.left"].message
+    assert by["dormer.second_cheek.left"].limit == pytest.approx(80.0)
+    assert "20.17 in" in by["dormer.second_cheek.right"].message   # 96 - 75.83
+    assert by["dormer.second_cheek.right"].limit == pytest.approx(75.83)
+
+
 def test_a_side_wall_on_the_eaves_line_raises_no_second_cheek_note():
-    # guide 0 -> the guide falls on the eaves line (span), no gap, no finding;
-    # and with no side wall drawn there is nothing to be outside of.
+    # a wall ON the eaves line (across == span) is not inside it, so
+    # `side_wall_half` is None there; no wall drawn -> None / absent. No finding.
     st = {"form": "gable", "symmetric": True, "span_left_in": 96.0,
           "guide_left_in": 0.0, "eaves_h_in": 96.0, "pitch_12": 10.0}
     on_line = {"host_z_face_in": 100.0, "host_slope": 0.5,
-               "side_walls": {"left": (0.0, 96.0), "right": (0.0, 96.0)}}
+               "side_wall_half": {"left": None, "right": None}}
     _d, fs = DORMER.evaluate(st, on_line)
     assert not [f for f in fs if f.rule_id.startswith("dormer.second_cheek")]
-    no_wall = {"host_z_face_in": 100.0, "host_slope": 0.5,
-               "side_walls": {"left": None, "right": None}}
-    _d2, fs2 = DORMER.evaluate(dict(st, guide_left_in=75.25), no_wall)
+    no_wall = {"host_z_face_in": 100.0, "host_slope": 0.5}   # absent = nobody looked
+    _d2, fs2 = DORMER.evaluate(st, no_wall)
     assert not [f for f in fs2 if f.rule_id.startswith("dormer.second_cheek")]
 
 

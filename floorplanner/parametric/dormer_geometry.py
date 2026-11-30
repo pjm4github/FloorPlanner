@@ -793,6 +793,28 @@ def project_side_wall(pos, rotation_deg, p1, p2, x_side, tol=FACE_TOL_IN):
     return y1, y2
 
 
+def side_wall_across(pos, rotation_deg, p1, p2, side, span, depth, tol=FACE_TOL_IN):
+    """The across-distance from the ridge of a wall PARALLEL to the ridge that
+    stands on `side` ("left"/"right") INSIDE the eaves line -- `tol < across <
+    span - tol` -- and overlaps the dormer's depth `[0, depth]`; else None. The
+    value is positive, measured from the ridge toward that side.
+
+    Unlike `project_side_wall` this does NOT require the wall to sit on the side
+    guide: the second-cheek advisory (0390 sec4) measures the wall wherever it is
+    drawn, because the guide may sit on the eaves line while the wall stands in."""
+    (x1, y1), (x2, y2) = to_local(pos, rotation_deg, p1), to_local(pos, rotation_deg, p2)
+    if abs(x1 - x2) > tol or abs(y1 - y2) <= _EPS:
+        return None                           # not parallel to the ridge
+    across = (x1 + x2) / 2.0
+    across = across if side == "left" else -across
+    if across <= tol or across >= span - tol:
+        return None                           # on the ridge, or on/outside the eaves
+    lo, hi = sorted((y1, y2))
+    if lo >= depth - _EPS or hi <= _EPS:
+        return None                           # not within the dormer's depth
+    return across
+
+
 def side_openings(st, side, openings, ceiling_in=None, wall_span=None,
                   host_z_face=None, host_slope=None):
     """`face_openings` for a side wall: records from `project_openings` fed

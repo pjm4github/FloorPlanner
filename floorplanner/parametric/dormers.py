@@ -23,6 +23,10 @@ double-click opens the generic dialog. Phase 1 built the kind but withheld
     side_walls         {"left": (y1, y2) | None, "right": ...}: the same for
                        the walls on the two side guides (`dg.project_side_wall`)
     side_openings      {"left": [...], "right": [...]}
+    side_wall_half     {"left": across | None, "right": ...}: the across-distance
+                       from the ridge of the wall drawn NEAREST INSIDE each eaves
+                       line, wherever the guide sits (`dg.side_wall_across`, 0390
+                       sec4) -- what the second-cheek advisory measures
     wall_below         (x1, x2): the across-extent of an exterior wall on the
                        floor BELOW, under the face (`dg.project_wall`); None =
                        looked and found none / no lower floor; absent = nobody
@@ -312,19 +316,24 @@ class DormerKind(ParametricKind):
         # rises there as a front-corner fin. Naming N -- and the half-width that
         # puts the eaves line on the wall -- would have told Patrick (his BR3:
         # half-width 96 with the side walls 75.25 from the ridge -> 20.75 in).
-        side_walls = (context or {}).get("side_walls") or {}
-        gl, gr = dg.guides(st)
-        for side, guide_pos, span, key in (
-                ("left", gl, st["span_left_in"], "span_left_in"),
-                ("right", gr, st["span_right_in"], "span_right_in")):
-            if side_walls.get(side) and span - guide_pos > _SECOND_CHEEK_TOL_IN:
+        # 0390 sec4: measure the DRAWN wall, not the guide. The guide may sit on
+        # the eaves line (guide == span), where `span - guide` is zero whatever is
+        # drawn; `side_wall_half` is the across-distance of the wall actually drawn
+        # inside the eaves line (DormerItem._face_and_sides), so the advisory fires
+        # wherever the guide sits.
+        side_half = (context or {}).get("side_wall_half") or {}
+        for side, span, key in (
+                ("left", st["span_left_in"], "span_left_in"),
+                ("right", st["span_right_in"], "span_right_in")):
+            half = side_half.get(side)
+            if half is not None and span - half > _SECOND_CHEEK_TOL_IN:
                 findings.append(Finding(
                     f"dormer.second_cheek.{side}", ADVISORY,
-                    f"The {side} eaves line stands {_fmt(span - guide_pos)} in "
+                    f"The {side} eaves line stands {_fmt(span - half)} in "
                     "outside the side wall drawn under this dormer, so the app "
                     "builds a second cheek out on the eaves line. Set the "
-                    f"{side} half-width to {_fmt(guide_pos)} in (the wall) to "
-                    "remove it.", actual=span, limit=guide_pos, field=key))
+                    f"{side} half-width to {_fmt(half)} in (the wall) to "
+                    "remove it.", actual=span, limit=half, field=key))
         # E, finding 2: an ANCHORED dormer whose ridge (the anchor) does not sit
         # on the host's surface at the anchor point -- the anchor floats off the
         # roof. `host_anchor_in` is the host roof's ACTUAL height at the anchor

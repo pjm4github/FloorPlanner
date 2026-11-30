@@ -104,10 +104,12 @@ def test_state_round_trips_through_a_document():
 
 def test_the_committed_demo_shows_both_item_E_advisories():
     # docs/evidence/0372-dialog-e-b2/e1-e2-demo.json (0372 item E): one anchored
-    # dormer with half-width 96 but a side wall on the 75.25 guide (E1 = 20.75 in
-    # each side) and a ridge 6 in above the host at its anchor (E2). Guards that
-    # opening the dialog on the committed plan shows all three advisories -- the
-    # one-click reproduction for the §6.2 check.
+    # dormer with half-width 96, the guides ON the eaves line (96) but the side
+    # walls drawn 75.25 from the ridge (0390 sec4's f172 bug shape: E1 = 20.75 in
+    # each side, measured from the DRAWN wall, not the guide) and a ridge 6 in
+    # above the host at its anchor (E2). Guards that opening the dialog on the
+    # committed plan shows all three advisories -- the §6.2 reproduction, and the
+    # committed-plan regression for the 0390 sec4 fix.
     import json
     from pathlib import Path
 

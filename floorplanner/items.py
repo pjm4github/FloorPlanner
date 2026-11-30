@@ -1046,6 +1046,20 @@ class DormerItem(FurnishingItem):
             span, ops = gather(_dg.project_side_wall, _dg.side_x(self.params, side))
             side_walls[side], side_openings[side] = span, ops
         ctx["side_walls"], ctx["side_openings"] = side_walls, side_openings
+        # 0390 sec4: the drawn wall parallel to the ridge NEAREST INSIDE each
+        # eaves line (wherever the guide sits) -- the second-cheek advisory
+        # measures from it, not the guide. Nearest inside = the largest across.
+        side_wall_half = {}
+        for side in _dg.SIDES:
+            span = self.params["span_left_in" if side == "left" else "span_right_in"]
+            best = None
+            for w in walls:
+                a = _dg.side_wall_across(pos, rot, (w.p1.x(), w.p1.y()),
+                                         (w.p2.x(), w.p2.y()), side, span, depth)
+                if a is not None and (best is None or a > best):
+                    best = a
+            side_wall_half[side] = best
+        ctx["side_wall_half"] = side_wall_half
 
     def _wall_below(self, ctx):
         """P4b (0352): is there an exterior wall on the floor BELOW, aligned

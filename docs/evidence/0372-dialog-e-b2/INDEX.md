@@ -44,10 +44,13 @@ through `DORMER.evaluate`:
 ### `e1-e2-demo.json` — the one-click reproduction for the check
 
 A small, self-contained plan (not Patrick's design): one host gable + one
-ANCHORED dormer (half-width 96, side guide 75.25, a side wall on each guide,
-ridge 6 in above the host at the anchor). Opening its dormer's dialog shows all
-three advisories at once — **E1 20.75 in each side** and **E2 +6 in** — so the
-dialog rendering can be checked without reconstructing the 13:30 plan. Built and
+ANCHORED dormer (half-width 96, the **guides ON the eaves line (96)** but a side
+wall drawn **75.25 from the ridge** on each side — 0390 §4's f172 bug shape, where
+the old check measured `span − guide` = 0 and stayed silent — and a ridge 6 in
+above the host at the anchor). Opening its dormer's dialog shows all three
+advisories at once — **E1 20.75 in each side** (now measured from the drawn wall)
+and **E2 +6 in** — so the dialog rendering can be checked without reconstructing
+the 13:30 plan. Built and
 re-verified on reload by `tests/test_dormer_item.py::test_the_committed_demo_shows_both_item_E_advisories`.
 (It also shows the usual "no wall/room below" warnings — it is a minimal
 single-floor plan; the three blue ADVISORY lines are the ones under test.)
