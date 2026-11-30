@@ -1,6 +1,6 @@
 {
  "format": "floorplanner-design",
- "version": 5,
+ "version": 6,
  "units": "inches",
  "settings": {
   "wall_snap_in": 6.0,
@@ -8,6 +8,13 @@
   "canvas_w_in": 1200.0,
   "canvas_h_in": 840.0,
   "cost_per_sqft": 150.0,
+  "show_roofs": true,
+  "edit_roofs": true,
+  "show_annotations": true,
+  "show_dimensions": true,
+  "show_callouts": true,
+  "callout_color": "#005AC8",
+  "dimension_units": "ftin",
   "vertex_weld_in": 0.6,
   "join_tol_in": 9.0,
   "area_basis": "centerline",
@@ -40,7 +47,7 @@
    "id": "v2",
    "level": "L1",
    "x": 120.0,
-   "y": 258.0
+   "y": 324.0
   },
   {
    "id": "v3",
@@ -52,7 +59,7 @@
    "id": "v4",
    "level": "L1",
    "x": 468.0,
-   "y": 258.0
+   "y": 324.0
   }
  ],
  "walls": [
@@ -102,16 +109,45 @@
   {
    "id": "f1",
    "level": "L1",
+   "kind": "bathtub",
+   "room": null,
+   "pos": [
+    158.0,
+    258.0
+   ],
+   "rotation": 0.0,
+   "uid": "F112"
+  },
+  {
+   "id": "f2",
+   "level": "L1",
    "kind": "shower",
    "room": null,
    "pos": [
     165.0,
     166.0
    ],
-   "rotation": 0.0
+   "rotation": 0.0,
+   "uid": "F1"
   },
   {
-   "id": "f2",
+   "id": "f3",
+   "level": "L1",
+   "kind": "bathtub",
+   "room": null,
+   "pos": [
+    223.0,
+    260.0
+   ],
+   "rotation": 0.0,
+   "state": {
+    "shower": "single",
+    "tub_style": "insert"
+   },
+   "uid": "F113"
+  },
+  {
+   "id": "f4",
    "level": "L1",
    "kind": "walk_in_shower",
    "room": null,
@@ -119,10 +155,44 @@
     272.0,
     167.0
    ],
-   "rotation": 0.0
+   "rotation": 0.0,
+   "uid": "F2"
   },
   {
-   "id": "f3",
+   "id": "f5",
+   "level": "L1",
+   "kind": "bathtub",
+   "room": null,
+   "pos": [
+    286.0,
+    259.0
+   ],
+   "rotation": 0.0,
+   "state": {
+    "height_in": 38.0,
+    "shower": "single",
+    "tub_style": "walk_in"
+   },
+   "uid": "F114"
+  },
+  {
+   "id": "f6",
+   "level": "L1",
+   "kind": "bathtub",
+   "room": null,
+   "pos": [
+    353.0,
+    260.0
+   ],
+   "rotation": 0.0,
+   "state": {
+    "shower": "single",
+    "tub_style": "clawfoot"
+   },
+   "uid": "F115"
+  },
+  {
+   "id": "f7",
    "level": "L1",
    "kind": "glass_shower",
    "room": null,
@@ -130,7 +200,24 @@
     379.0,
     163.0
    ],
-   "rotation": 0.0
+   "rotation": 0.0,
+   "uid": "F3"
+  },
+  {
+   "id": "f8",
+   "level": "L1",
+   "kind": "bathtub",
+   "room": null,
+   "pos": [
+    422.0,
+    260.0
+   ],
+   "rotation": 0.0,
+   "state": {
+    "enclosure": "glass",
+    "shower": "single"
+   },
+   "uid": "F116"
   }
  ],
  "groups": []

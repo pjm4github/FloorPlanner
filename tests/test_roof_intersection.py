@@ -996,8 +996,11 @@ def test_0182_every_equal_height_boundary_between_two_roofs_is_a_drawn_seam():
                    for a, b in segs for e in (a, b)), segs
 
 
+# The frozen open-end geometry: threeRidgeShortRidgeFloorplan.json was re-laid
+# out by Claude Cowork (rf2's short end now joins instead of standing open), so
+# the 0184 open-gable-end case is preserved here under its own name.
 SHORT_RIDGE_FIXTURE = (Path(__file__).resolve().parent.parent / "fixtures"
-                       / "threeRidgeShortRidgeFloorplan.json")
+                       / "threeRidgeShortRidge-openend.json")
 
 
 def _short_ridge_roofs():

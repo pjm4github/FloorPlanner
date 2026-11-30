@@ -1,6 +1,6 @@
 {
  "format": "floorplanner-design",
- "version": 5,
+ "version": 6,
  "units": "inches",
  "settings": {
   "wall_snap_in": 6.0,
@@ -8,6 +8,13 @@
   "canvas_w_in": 1200.0,
   "canvas_h_in": 840.0,
   "cost_per_sqft": 150.0,
+  "show_roofs": true,
+  "edit_roofs": true,
+  "show_annotations": true,
+  "show_dimensions": true,
+  "show_callouts": true,
+  "callout_color": "#005AC8",
+  "dimension_units": "ftin",
   "vertex_weld_in": 0.6,
   "join_tol_in": 9.0,
   "area_basis": "centerline",
@@ -40,55 +47,106 @@
    "id": "v2",
    "level": "L1",
    "x": 0.0,
-   "y": 60.0
+   "y": 24.0,
+   "uid": "V447"
   },
   {
    "id": "v3",
    "level": "L1",
    "x": 0.0,
-   "y": 120.0
+   "y": 48.0,
+   "uid": "V450"
   },
   {
    "id": "v4",
    "level": "L1",
    "x": 0.0,
-   "y": 180.0
+   "y": 90.0,
+   "uid": "V2"
   },
   {
    "id": "v5",
    "level": "L1",
    "x": 0.0,
-   "y": 240.0
+   "y": 120.0,
+   "uid": "V3"
   },
   {
    "id": "v6",
    "level": "L1",
-   "x": 240.0,
-   "y": 0.0
+   "x": 0.0,
+   "y": 180.0,
+   "uid": "V4"
   },
   {
    "id": "v7",
    "level": "L1",
-   "x": 240.0,
-   "y": 60.0
+   "x": 0.0,
+   "y": 240.0,
+   "uid": "V5"
   },
   {
    "id": "v8",
    "level": "L1",
-   "x": 240.0,
-   "y": 120.0
+   "x": 0.0,
+   "y": 288.0,
+   "uid": "V445"
   },
   {
    "id": "v9",
    "level": "L1",
    "x": 240.0,
-   "y": 180.0
+   "y": 0.0,
+   "uid": "V6"
   },
   {
    "id": "v10",
    "level": "L1",
    "x": 240.0,
-   "y": 240.0
+   "y": 24.0,
+   "uid": "V449"
+  },
+  {
+   "id": "v11",
+   "level": "L1",
+   "x": 240.0,
+   "y": 48.0,
+   "uid": "V451"
+  },
+  {
+   "id": "v12",
+   "level": "L1",
+   "x": 240.0,
+   "y": 90.0,
+   "uid": "V7"
+  },
+  {
+   "id": "v13",
+   "level": "L1",
+   "x": 240.0,
+   "y": 120.0,
+   "uid": "V8"
+  },
+  {
+   "id": "v14",
+   "level": "L1",
+   "x": 240.0,
+   "y": 180.0,
+   "uid": "V9"
+  },
+  {
+   "id": "v15",
+   "level": "L1",
+   "x": 240.0,
+   "y": 240.0,
+   "uid": "V10"
+  },
+  {
+   "id": "v16",
+   "level": "L1",
+   "x": 240.0,
+   "y": 288.0,
+   "uid": "V446"
   }
  ],
  "walls": [
@@ -96,7 +154,7 @@
    "id": "w1",
    "level": "L1",
    "v1": "v1",
-   "v2": "v6",
+   "v2": "v9",
    "type": "exterior",
    "left": null,
    "right": null,
@@ -106,7 +164,29 @@
    "id": "w2",
    "level": "L1",
    "v1": "v2",
-   "v2": "v7",
+   "v2": "v10",
+   "type": "interior",
+   "left": null,
+   "right": null,
+   "openings": [],
+   "uid": "W266"
+  },
+  {
+   "id": "w3",
+   "level": "L1",
+   "v1": "v3",
+   "v2": "v11",
+   "type": "beam",
+   "left": null,
+   "right": null,
+   "openings": [],
+   "uid": "W267"
+  },
+  {
+   "id": "w4",
+   "level": "L1",
+   "v1": "v4",
+   "v2": "v12",
    "type": "railing",
    "left": null,
    "right": null,
@@ -118,42 +198,72 @@
      "anchor": {
       "from": "v1",
       "offset_in": 105.0
-     }
+     },
+     "door_type": "LH",
+     "hinge": "v1",
+     "swings_toward": "left"
     }
-   ]
-  },
-  {
-   "id": "w3",
-   "level": "L1",
-   "v1": "v3",
-   "v2": "v8",
-   "type": "fence",
-   "left": null,
-   "right": null,
-   "openings": []
-  },
-  {
-   "id": "w4",
-   "level": "L1",
-   "v1": "v4",
-   "v2": "v9",
-   "type": "hedge",
-   "left": null,
-   "right": null,
-   "openings": []
+   ],
+   "uid": "W2"
   },
   {
    "id": "w5",
    "level": "L1",
    "v1": "v5",
-   "v2": "v10",
+   "v2": "v13",
+   "type": "fence",
+   "left": null,
+   "right": null,
+   "openings": [],
+   "uid": "W3"
+  },
+  {
+   "id": "w6",
+   "level": "L1",
+   "v1": "v6",
+   "v2": "v14",
+   "type": "hedge",
+   "left": null,
+   "right": null,
+   "openings": [],
+   "uid": "W4"
+  },
+  {
+   "id": "w7",
+   "level": "L1",
+   "v1": "v7",
+   "v2": "v15",
    "type": "retaining",
    "left": null,
    "right": null,
-   "openings": []
+   "openings": [],
+   "uid": "W5"
+  },
+  {
+   "id": "w8",
+   "level": "L1",
+   "v1": "v8",
+   "v2": "v16",
+   "type": "partition",
+   "left": null,
+   "right": null,
+   "openings": [],
+   "uid": "W265"
   }
  ],
  "rooms": [],
  "furnishings": [],
- "groups": []
+ "groups": [],
+ "annotations": [
+  {
+   "id": "an1",
+   "level": "L1",
+   "kind": "text",
+   "pos": [
+    72.0,
+    324.0
+   ],
+   "text": "WALL TYPES"
+  }
+ ]
 }

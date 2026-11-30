@@ -477,7 +477,9 @@ def test_the_promoted_fixture_loads_with_its_dormer(scene):
     roofs = [it for it in scene.items() if isinstance(it, RoofItem)]
     dormers = [it for it in roofs if it.is_dormer()]
     assert rep["roofs"] == 2 and len(dormers) == 1
-    assert dormers[0].p2.y() == pytest.approx(MEET_Y, abs=1e-3)
+    # Cowork's parameterised re-layout moved the host roof, so the dormer meets
+    # it lower than the synthetic MEET_Y (125.926); measured on the fixture.
+    assert dormers[0].p2.y() == pytest.approx(107.4074, abs=1e-3)
 
 
 # --------------------------------------------------------------------------

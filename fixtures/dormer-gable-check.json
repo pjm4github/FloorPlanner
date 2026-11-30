@@ -10,6 +10,11 @@
   "cost_per_sqft": 150.0,
   "show_roofs": true,
   "edit_roofs": true,
+  "show_annotations": true,
+  "show_dimensions": true,
+  "show_callouts": true,
+  "callout_color": "#005AC8",
+  "dimension_units": "ftin",
   "vertex_weld_in": 0.6,
   "join_tol_in": 9.0,
   "area_basis": "centerline",
@@ -76,7 +81,17 @@
    "type": "exterior",
    "left": null,
    "right": "r1",
-   "openings": []
+   "openings": [
+    {
+     "id": "o1",
+     "kind": "window",
+     "code": "3648",
+     "anchor": {
+      "from": "v2",
+      "offset_in": 80.0
+     }
+    }
+   ]
   },
   {
    "id": "w3",
@@ -190,15 +205,15 @@
    "ridge": [
     [
      200.0,
-     190.0
+     222.0
     ],
     [
      200.0,
-     125.92592592592594
+     107.40740740740743
     ]
    ],
    "eaves_h_in": 116.0,
-   "ridge_h_in": 136.0,
+   "ridge_h_in": 146.0,
    "overhang_in": [
     0.0,
     0.0
@@ -212,8 +227,24 @@
     true,
     true
    ],
-   "marker_end": 0,
-   "host": "rf1"
+   "marker_end": 1,
+   "host": "rf1",
+   "end_overhang_in": [
+    6.0,
+    0.0
+   ],
+   "dormer_walls": []
+  }
+ ],
+ "cameras": [
+  {
+   "id": "cam1",
+   "level": "L1",
+   "pos": [
+    222.0,
+    37.0
+   ],
+   "rotation": 71.74999999999979
   }
  ]
 }

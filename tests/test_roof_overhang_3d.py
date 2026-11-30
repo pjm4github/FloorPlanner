@@ -244,7 +244,9 @@ def test_fixtures_with_nothing_hidden_outside_the_walls_build_unchanged(fp3d, mo
 
 
 @pytest.mark.parametrize("name, added", [("threeRidgeFloorplan.json", 18),
-                                         ("threeRidgeShortRidgeFloorplan.json", 6)])
+                                         # frozen open-end geometry (Cowork re-laid
+                                         # out the .._Floorplan.json short ridge)
+                                         ("threeRidgeShortRidge-openend.json", 6)])
 def test_the_three_ridge_fixtures_gain_only_rf1s_eave_strip_under_rf3_at_the_notch(
         fp3d, monkeypatch, name, added):
     """Measured, not assumed (0240-report.md sec1 item 4 expected these

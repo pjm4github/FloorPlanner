@@ -10,6 +10,11 @@
   "cost_per_sqft": 150.0,
   "show_roofs": true,
   "edit_roofs": true,
+  "show_annotations": true,
+  "show_dimensions": true,
+  "show_callouts": true,
+  "callout_color": "#005AC8",
+  "dimension_units": "ftin",
   "vertex_weld_in": 0.6,
   "join_tol_in": 9.0,
   "area_basis": "centerline",
@@ -42,7 +47,7 @@
    "id": "v2",
    "level": "L1",
    "x": 79.0,
-   "y": 620.0
+   "y": 588.0
   },
   {
    "id": "v3",
@@ -60,7 +65,7 @@
    "id": "v5",
    "level": "L1",
    "x": 457.0,
-   "y": 620.0
+   "y": 588.0
   },
   {
    "id": "v6",
@@ -84,7 +89,8 @@
    "id": "v9",
    "level": "L1",
    "x": 587.1353,
-   "y": 544.8664
+   "y": 544.8664,
+   "uid": "V456"
   },
   {
    "id": "v10",
@@ -144,7 +150,7 @@
    "v1": "v3",
    "v2": "v6",
    "type": "interior",
-   "left": "r3",
+   "left": "r2",
    "right": null,
    "openings": []
   },
@@ -155,7 +161,7 @@
    "v2": "v6",
    "type": "interior",
    "left": null,
-   "right": "r2",
+   "right": null,
    "openings": []
   },
   {
@@ -175,8 +181,9 @@
    "v2": "v4",
    "type": "interior",
    "left": "r1",
-   "right": "r2",
-   "openings": []
+   "right": null,
+   "openings": [],
+   "uid": "W271"
   },
   {
    "id": "w7",
@@ -184,7 +191,7 @@
    "v1": "v5",
    "v2": "v9",
    "type": "interior",
-   "left": "r2",
+   "left": null,
    "right": null,
    "openings": []
   },
@@ -204,9 +211,10 @@
    "v1": "v6",
    "v2": "v8",
    "type": "interior",
-   "left": "r3",
-   "right": "r2",
-   "openings": []
+   "left": "r2",
+   "right": null,
+   "openings": [],
+   "uid": "W269"
   },
   {
    "id": "w10",
@@ -214,9 +222,10 @@
    "v1": "v8",
    "v2": "v9",
    "type": "interior",
-   "left": "r4",
-   "right": "r2",
-   "openings": []
+   "left": "r3",
+   "right": null,
+   "openings": [],
+   "uid": "W270"
   },
   {
    "id": "w11",
@@ -224,8 +233,8 @@
    "v1": "v8",
    "v2": "v12",
    "type": "interior",
-   "left": "r3",
-   "right": "r4",
+   "left": "r2",
+   "right": "r3",
    "openings": []
   },
   {
@@ -234,7 +243,7 @@
    "v1": "v9",
    "v2": "v11",
    "type": "interior",
-   "left": "r4",
+   "left": "r3",
    "right": null,
    "openings": []
   },
@@ -244,7 +253,7 @@
    "v1": "v10",
    "v2": "v3",
    "type": "interior",
-   "left": "r3",
+   "left": "r2",
    "right": null,
    "openings": []
   },
@@ -255,7 +264,7 @@
    "v2": "v12",
    "type": "interior",
    "left": null,
-   "right": "r3",
+   "right": "r2",
    "openings": []
   },
   {
@@ -264,7 +273,7 @@
    "v1": "v11",
    "v2": "v14",
    "type": "interior",
-   "left": "r4",
+   "left": "r3",
    "right": null,
    "openings": []
   },
@@ -275,7 +284,7 @@
    "v2": "v13",
    "type": "interior",
    "left": null,
-   "right": "r4",
+   "right": "r3",
    "openings": []
   },
   {
@@ -285,7 +294,7 @@
    "v2": "v14",
    "type": "interior",
    "left": null,
-   "right": "r4",
+   "right": "r3",
    "openings": []
   }
  ],
@@ -321,7 +330,7 @@
    "label": {
     "offset": [
      -13.0,
-     -50.0
+     -34.0
     ],
     "show_dimensions": false,
     "show_area": true
@@ -342,60 +351,6 @@
   },
   {
    "id": "r2",
-   "level": "L1",
-   "name": "B",
-   "category": "interior",
-   "outline": [
-    {
-     "v": "v4",
-     "wall": "w4"
-    },
-    {
-     "v": "v6",
-     "wall": "w9"
-    },
-    {
-     "v": "v8",
-     "wall": "w10"
-    },
-    {
-     "v": "v9",
-     "wall": "w7"
-    },
-    {
-     "v": "v5",
-     "wall": "w6"
-    }
-   ],
-   "placement": {
-    "state": "placed",
-    "rotation": 0.0,
-    "extracted_from": null
-   },
-   "label": {
-    "offset": [
-     -19.497,
-     8.126
-    ],
-    "show_dimensions": false,
-    "show_area": true
-   },
-   "properties": {
-    "room_type": "",
-    "include_sqft": true,
-    "ceiling_height_in": 96.0,
-    "ceiling_type": "Flat",
-    "floor_finish": "Hardwood",
-    "wall_finish": "Painted Drywall",
-    "baseboard": "Standard 3 1/4\"",
-    "crown_molding": false,
-    "hvac": "Forced Air",
-    "electrical": "",
-    "notes": ""
-   }
-  },
-  {
-   "id": "r3",
    "level": "L1",
    "name": "C",
    "category": "interior",
@@ -446,10 +401,11 @@
     "hvac": "Forced Air",
     "electrical": "",
     "notes": ""
-   }
+   },
+   "uid": "R3"
   },
   {
-   "id": "r4",
+   "id": "r3",
    "level": "L1",
    "name": "D",
    "category": "interior",
@@ -504,7 +460,8 @@
     "hvac": "Forced Air",
     "electrical": "",
     "notes": ""
-   }
+   },
+   "uid": "R4"
   }
  ],
  "furnishings": [],
@@ -519,19 +476,19 @@
      468.0
     ],
     [
-     756.0,
+     684.0,
      468.0
     ]
    ],
    "eaves_h_in": 96.0,
-   "ridge_h_in": 132.0,
+   "ridge_h_in": 146.0,
    "overhang_in": [
     0.0,
     0.0
    ],
    "span_in": [
-    174.0,
-    144.0
+    120.0,
+    120.0
    ],
    "eaves_bind": "manual",
    "gable": [
@@ -549,19 +506,19 @@
      126.0
     ],
     [
-     663.9403995615803,
-     392.6325933781114
+     756.9403995615803,
+     553.7133184820167
     ]
    ],
    "eaves_h_in": 96.0,
-   "ridge_h_in": 132.0,
+   "ridge_h_in": 155.42,
    "overhang_in": [
     0.0,
     0.0
    ],
    "span_in": [
-    142.6320878171965,
-    151.36791218280348
+    142.6,
+    151.4
    ],
    "eaves_bind": "manual",
    "gable": [
@@ -584,14 +541,14 @@
     ]
    ],
    "eaves_h_in": 96.0,
-   "ridge_h_in": 132.0,
+   "ridge_h_in": 148.17,
    "overhang_in": [
     0.0,
     0.0
    ],
    "span_in": [
-    125.18068809427837,
-    131.37306695894623
+    125.2,
+    131.4
    ],
    "eaves_bind": "manual",
    "gable": [
