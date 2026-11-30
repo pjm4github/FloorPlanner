@@ -525,5 +525,6 @@ this table is not a second copy of it.
 | [`0386-report.md`](./0386-report.md) | report on 0372 item D (D89): the 0360 roof-skirt. Diagnosed through the live `fp3dq` path — the skirt reaches the scene; it is HIDDEN, not absent. No fix made (fix is AMBER). |
 | [`0387-report.md`](./0387-report.md) | report on 0372 item E (two dormer-dialog advisories) and B2 (the hipped-case floor tabs). E built + tested; B2 measured and pictured, NOT closed. AMBER. |
 | [`0388-report.md`](./0388-report.md) | close-out: 0372 item E + B2 accepted on Patrick's word; dormer-fix items A–E closed |
+| [`0389-report.md`](./0389-report.md) | roll in the Claude Cowork fixtures; re-baseline their regression tests. AMBER. |
 
 <!-- PAIRS:END -->
