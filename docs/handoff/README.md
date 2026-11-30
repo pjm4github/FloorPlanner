@@ -81,6 +81,35 @@ make the log inherit the exchange's verbosity, and the log is already 4,351
 lines. Same relationship the log already has with `docs/evidence/`: cite the
 artifact, do not inline it.
 
+## Cite a plan item by its SESSION LABEL, never its raw id
+
+**A reference to an item in a plan — a dormer, a wall, a furnishing — names its
+SESSION LABEL (`F172`, `W7`, `R2`, the uppercase form), never the raw document
+id (`f172`, `w7`, the lowercase form read out of the JSON).** The two are not
+interchangeable and they behave oppositely across a save:
+
+* the **raw id is renumbered by geometry at every save** (`design/canonical.py`
+  sorts by position and re-mints `f1, f2, …`), so `f172` names a *different*
+  item after any edit that shifts the layout. It is the one number guaranteed
+  to drift, and the one that reads most naturally out of the file.
+* the **session label is minted once and persisted across save/open** (0316 —
+  `floorplanner/labels.py`). It is what the red callouts show, what **Edit ▸
+  Find item… (`Ctrl+F`)** searches, and what the properties "Id" row says. It is
+  the stable handle, and the only one safe to quote in a ruling that will be
+  read against a later save.
+
+**To act on a label**, type it into Find. **To decode a raw id someone already
+quoted** (or to recover what a lowercase `f172` from an old save points at
+*now*), run the reader — it reads the file only, no app:
+
+```
+python tools/whichitem.py <plan>.json f172     # -> the session label to Find
+python tools/whichitem.py <plan>.json --list    # every item, as a census
+```
+
+From any saved file the label is recoverable by hand too: it is the record's
+`uid` when it has one, else the raw `id` uppercased.
+
 ## Every handoff lists `fixtures/incoming/`, with the age of each file
 
 **Ruled 2026‑08‑09.** The intake directory
@@ -530,5 +559,6 @@ this table is not a second copy of it.
 | [`0391-report.md`](./0391-report.md) | 0367 stage 4: the pyramid-roof documents. GREEN. (E3 evidence to follow.) |
 | [`0392-report.md`](./0392-report.md) | 0367 E3 evidence: the nook picture. GREEN. This closes the pyramid-roof workstream. |
 | [`0393-report.md`](./0393-report.md) | E1 second-cheek advisory: measure the DRAWN wall, not the guide (0390 §4). AMBER. |
+| [`0394-report.md`](./0394-report.md) | Item identity & references: harden the session label, log removals. Plan for a ruling. AMBER. |
 
 <!-- PAIRS:END -->
