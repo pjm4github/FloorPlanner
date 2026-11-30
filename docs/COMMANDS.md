@@ -230,6 +230,7 @@ the pointer.
 | Wall properties | Name · Type · (thickness, length, heading, level, rooms, openings, document fields) · Id. | double-click a wall |
 | Room properties | See §5. | right-click the name |
 | Roof End-On | See §5 *Roof parameters…*. | the ridge / dormer tools, or right-click a roof |
+| Pyramid Roof | Sides / sections · Arc (a whole gazebo or an open wedge) · Inradius · Eaves (follow the room ceiling / by hand) · Pitch · Eave overhang · Weld into roof (auto / off). The plan draws the polygon, hips and apex; a flat one draws red. A pyramid over a bump-out (bay / gazebo / turret); see [`furnishing-spec/PYRAMID_ROOF_SPECIFICATION.md`](furnishing-spec/PYRAMID_ROOF_SPECIFICATION.md). | drag **Pyramid Roof** (Inventory ▸ Framing) onto a room, or double-click one; one radius knob sets the inradius (**Shift** = off the grid) |
 | Malformed design file | The validator's findings as rows in the **session labels** (`W7`, `V12`); **Zoom to** takes the view to the row's item; while it is open a callout whose label differs from the file's id shows both. | opens on a plan that fails a check |
 | PDF export options | Title · Subtitle · Author · Wall assembly note · Dimension note · Levels · Include concept rooms. | *File ▸ Export ▸ PDF plan set…* |
 | AI pricing | The AI system, the key, the editable prompt. | *AI ▸ Update furnishing prices…* |

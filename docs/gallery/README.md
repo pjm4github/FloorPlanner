@@ -144,3 +144,12 @@ command line): walls cut by their openings, floors, the three roofs and
 the dormer, furnishings as blocks.
 
 ![3D view](20-3d-view.png)
+
+### Pyramid roof (gazebo)
+A **pyramid roof** furnishing (Framing) over an octagonal gazebo deck 12 ft
+across the flats: the plan draws the polygon wall line, the hips running up to
+the central apex, and the eave overhang, with a post at each corner. Dropped on
+a bump-out (bay / gazebo / turret) it welds into the surrounding roof — see
+[`PYRAMID_ROOF_SPECIFICATION.md`](../furnishing-spec/PYRAMID_ROOF_SPECIFICATION.md).
+
+![Pyramid roof (gazebo)](22-pyramid-gazebo.png)

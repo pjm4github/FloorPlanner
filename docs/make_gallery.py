@@ -518,6 +518,42 @@ def build_roofs(win):
     return main
 
 
+def build_gazebo():
+    """An octagonal gazebo: an exterior deck 12 ft across the flats, a post at
+    each corner, and an eight-sided PYRAMID ROOF over it (a Framing furnishing).
+    The plan draws the polygon wall line, the hips running up to the apex, and
+    the eave overhang past the wall."""
+    from floorplanner.parametric import pyramid_geometry as pg
+    centre, inradius, sides = (240.0, 240.0), 72.0, 8
+    st = {"sides": sides, "inradius_in": inradius, "eaves_bind": "manual",
+          "eaves_h_in": 96.0, "pitch_12": 10.0, "overhang_in": 12.0, "weld": "auto"}
+    corners = [pg.to_plan(centre, 0.0, v) for v in pg.wall_polygon(st)]
+    verts = [{"id": f"gv{i}", "level": "L1", "x": round(x, 3), "y": round(y, 3)}
+             for i, (x, y) in enumerate(corners)]
+    room = {"id": "gazebo", "level": "L1", "name": "Gazebo", "category": "exterior",
+            "outline": [{"v": f"gv{i}"} for i in range(sides)],
+            "placement": {"state": "floating"}}
+    posts = [{"id": f"gpost{i}", "level": "L1", "kind": "post",
+              "pos": [round(x, 3), round(y, 3)], "rotation": 0.0}
+             for i, (x, y) in enumerate(corners)]
+    pyramid = {"id": "groof", "level": "L1", "kind": "pyramid_roof",
+               "pos": [centre[0], centre[1]], "rotation": 0.0, "state": st}
+    doc = {"format": "floorplanner-design", "version": 6, "units": "inches",
+           "levels": [{"id": "L1", "name": "Main", "elevation_in": 0.0,
+                       "height_in": 96.0}],
+           "vertices": verts, "walls": [], "rooms": [room],
+           "furnishings": posts + [pyramid]}
+    gwin = FP.MainWindow()
+    gwin.open_document(doc, interactive=False)
+    gwin._set_show_roofs(True)
+    gwin._set_edit_roofs(True)
+    for it in gwin.scene.items():                 # clear the label of the apex
+        if isinstance(it, FP.RoomItem) and it.name == "Gazebo":
+            it.label_offset = QPointF(0, 54)
+            it.update()
+    return gwin
+
+
 main_roof = build_roofs(win)
 
 # 17. roofs: the three forms, the dormer, the grips (Roof > Edit roof on)
@@ -546,6 +582,14 @@ frame(win, "19-annotations", rect=(-70, -70, 340, 300), palette="All",
       select=[dim], tool=FP.TOOL_SELECT)
 FP.SETTINGS["show_callouts"] = False
 rooms["Bedroom"].show_dims = True
+
+# 22. a pyramid roof (gazebo): the polygon wall line, the hips to the apex and
+#     the eave overhang -- a Framing furnishing over a bump-out (0367)
+gazebo_win = build_gazebo()
+FP.SETTINGS["show_callouts"] = False          # match the other plan frames
+sync_annotation_visibility(gazebo_win.scene)
+frame(gazebo_win, "22-pyramid-gazebo", rect=(140, 140, 200, 200), palette="All",
+      tool=FP.TOOL_SELECT)
 
 # 20. the 3D view: the same demo plan, rendered by the Qt Quick 3D viewer
 #     (fp3dq --shot, in its own process on the windows platform: Quick 3D

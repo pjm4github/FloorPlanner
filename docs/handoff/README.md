@@ -526,5 +526,7 @@ this table is not a second copy of it.
 | [`0387-report.md`](./0387-report.md) | report on 0372 item E (two dormer-dialog advisories) and B2 (the hipped-case floor tabs). E built + tested; B2 measured and pictured, NOT closed. AMBER. |
 | [`0388-report.md`](./0388-report.md) | close-out: 0372 item E + B2 accepted on Patrick's word; dormer-fix items A–E closed |
 | [`0389-report.md`](./0389-report.md) | roll in the Claude Cowork fixtures; re-baseline their regression tests. AMBER. |
+| [`0390-ruling.md`](./0390-ruling.md) | ruling on 0383–0389. 0383, 0384, 0387, 0388 accepted. D91: the record and the measurement stand; fix 1 as proposed cannot work, one dump is owed, the safety net may be built now. D89: "hidden" stands for W09, "the geometry is correct" is not shown, and on Patrick's plan no dormer builds a skirt at all. E1 has a gap. 0389: three points for the record. |
+| [`0391-report.md`](./0391-report.md) | 0367 stage 4: the pyramid-roof documents. GREEN. (E3 evidence to follow.) |
 
 <!-- PAIRS:END -->

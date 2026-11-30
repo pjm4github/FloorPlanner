@@ -543,7 +543,7 @@
     },
 
     "pyramid_roof_state": {
-      "description": "0367. DECLARED, NOT ENFORCED: the keys a `pyramid_roof` furnishing's `state` carries (docs/handoff/0367-ruling.md). A pyramid over a regular polygon, dropped on a ceiling to roof a bump-out. The furnishing's `pos` is the CENTRE (the apex in plan); its `rotation` turns it (0 = one face's outward normal up the screen). Heights are above the furnishing's own level; the apex height is DERIVED (eaves + inradius x pitch / 12). It owns no wall and stores no host. Arithmetic: floorplanner/parametric/pyramid_geometry.py.",
+      "description": "0367. DECLARED, NOT ENFORCED: the keys a `pyramid_roof` furnishing's `state` carries (docs/handoff/0367-ruling.md). A pyramid over a regular polygon, dropped on a ceiling to roof a bump-out. The furnishing's `pos` is the CENTRE (the apex in plan); its `rotation` turns it (0 = one face's outward normal up the screen). Heights are above the furnishing's own level; the apex height is DERIVED (eaves + inradius x pitch / 12). It owns no wall and stores no host. Arithmetic: floorplanner/parametric/pyramid_geometry.py. Full description: docs/furnishing-spec/PYRAMID_ROOF_SPECIFICATION.md.",
       "type": "object",
       "additionalProperties": true,
       "properties": {
