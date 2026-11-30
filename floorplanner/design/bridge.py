@@ -1040,40 +1040,56 @@ def _roofs_of(items, lid, nid, src=None):
 
 
 # ------------------------------------------------------------------ public API
-def _persist_labels(doc):
-    """0316: keep each record's SESSION LABEL (`uid`) only where a reload
-    cannot recover it from the geometric `id`, and only once.
+def _persist_labels(doc, full=False):
+    """Decide which records keep their SESSION LABEL (`uid`) in a document.
 
-    `canonicalize` has just renumbered every `id` by geometry, so a record
-    whose uid matches its canonical id -- the two spellings of one number
-    (`labels.matches`, `w7` is `W7`) -- needs no stored label: a load adopts
-    the same number straight from the id. Dropping those keeps an unedited
-    plan's records bare and a file byte-identical on open->save. A uid is
-    dropped too when an earlier record of the same kind already carried it:
-    one scene wall split into several SEGMENT records stamps its label on
-    each, and only the first (in canonical/geometric order) keeps it, so no
-    two records ever claim one label. What remains is exactly the labels the
-    id cannot give back, each on a single record -- which is what makes a
-    Find by W/O/... number stable across save/open."""
-    def prune(records):
+    Two modes, because the walk has two consumers with opposite needs:
+
+    * **default (`full=False`)** -- keep a uid only where a reload cannot
+      recover it from the geometric `id`: a record whose uid matches its
+      canonical id (`w7` is `W7`, `labels.matches`) needs none, since a load
+      adopts the same number straight from the id. This keeps the walk a FIXED
+      POINT -- scene -> Design -> scene -> Design is identical -- which the
+      round-trip acceptance (`test_design_bridge`) and the dirty flag rest on.
+
+    * **`full=True`** (0394, the SAVE path only) -- keep the uid on EVERY
+      record, so the stable `F172`/`W7` handle is PRESENT in the saved file,
+      not merely recoverable from it. Before 0394 the file showed only the
+      volatile lowercase `id` for ~every item; a reader (the reviewer, the test
+      system) saw `f172`, the one number that renumbers by geometry each save,
+      never the stable `F172`. Patrick's ruling (0394): the durable handle is
+      the one visible in the JSON. This touches only the bytes written by
+      `design_document()`; `snapshot()` strips every label with `strip_labels`,
+      so the dirty flag, undo and the walk fixed point are untouched.
+
+    THE DE-DUPLICATION IS IN BOTH MODES: one scene wall split into several
+    SEGMENT records stamps its label on each, and only the first (in
+    canonical/geometric order) keeps it, so no two records ever claim one label
+    -- which is what keeps a Find by W/O/... number unambiguous."""
+    def prune(records, keep_all):
         seen = set()
         for rec in records:
             uid = rec.get("uid")
             if not uid:
                 continue
-            if _labels.matches(uid, rec.get("id")) or uid in seen:
+            if uid in seen or (not keep_all and _labels.matches(uid, rec.get("id"))):
                 rec.pop("uid", None)
             else:
                 seen.add(uid)
-    prune(doc.get("vertices") or [])
-    prune(doc.get("walls") or [])
+    # VERTICES are always on the default rule, even when full=True: a corner is
+    # not the handle a reference quotes, a V-label is recoverable from the
+    # canonical id, and the walk deliberately never mints one (the vertex note
+    # in `_vertices_of`). Keeping them bare also keeps save a fixed point without
+    # minting every corner.
+    prune(doc.get("vertices") or [], False)
+    prune(doc.get("walls") or [], full)
     # openings are one global sequence across all walls (canonical.py renumbers
     # them o1..oN in wall order), so they dedupe against that one sequence
-    prune([o for w in doc.get("walls") or [] for o in w.get("openings") or []])
-    prune(doc.get("rooms") or [])
-    prune(doc.get("furnishings") or [])
-    prune(doc.get("roofs") or [])
-    prune(doc.get("cameras") or [])
+    prune([o for w in doc.get("walls") or [] for o in w.get("openings") or []], full)
+    prune(doc.get("rooms") or [], full)
+    prune(doc.get("furnishings") or [], full)
+    prune(doc.get("roofs") or [], full)
+    prune(doc.get("cameras") or [], full)
     return doc
 
 
@@ -1102,7 +1118,8 @@ def strip_labels(doc):
     return doc
 
 
-def design_from_scene(source, floors=None, report=None, strict=False, ids_out=None) -> Design:
+def design_from_scene(source, floors=None, report=None, strict=False, ids_out=None,
+                      full_labels=False) -> Design:
     """Walk the live scene into a v5 `Design`.
 
     `source` is a `MainWindow` (preferred -- it owns the authoritative floor
@@ -1322,7 +1339,9 @@ def design_from_scene(source, floors=None, report=None, strict=False, ids_out=No
     # keyed by identity are still these ones -- read the id it wrote.
     rep["wall_items"] = {w["id"]: wall_of_item[id(w)] for w in walls
                          if id(w) in wall_of_item}
-    _persist_labels(design_doc)        # 0316: strip a uid the id already recovers
+    # 0316/0394: default keeps only a uid the id can't recover (the walk stays a
+    # fixed point); the SAVE path passes full_labels=True to keep every label.
+    _persist_labels(design_doc, full=full_labels)
     return Design.from_dict(design_doc)
 
 

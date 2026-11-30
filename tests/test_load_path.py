@@ -324,12 +324,25 @@ def test_unmodelled_fields_survive_a_round_trip(fp, win, tmp_path):
 def test_opening_a_v5_file_reproduces_it_exactly(fp, win, tmp_path):
     """Canonical form is TOTAL: same ids AND same outline rotation, so a file
     the project wrote is reproduced byte-for-byte by opening and saving it.
-    Without this a plan churns on every save cycle."""
+    Without this a plan churns on every save cycle.
+
+    0394: the session label now rides EVERY record (`_persist_labels`), so the
+    first save of an older uid-less file legitimately backfills those labels --
+    a one-time change, not churn. The guarantee therefore splits in two: modulo
+    the labels the output still equals the committed canonical file, and the
+    labels themselves are a fixed point, so a SECOND open->save is identical."""
+    from floorplanner.design.bridge import strip_labels
     orig = _load("symmetricP1.json")
     win.load_path(str(EXAMPLES / "symmetricP1.json"))
-    _p, doc = _saved(win, tmp_path)
+    p1, doc1 = _saved(win, tmp_path, name="out1.json")
+    bare = strip_labels(json.loads(json.dumps(doc1)))   # drop the 0394 labels
     for key in ("levels", "vertices", "walls", "rooms", "furnishings"):
-        assert doc[key] == orig[key], f"{key} churned on open->save"
+        assert bare[key] == orig[key], f"{key} churned on open->save (beyond labels)"
+
+    win.load_path(str(p1))                               # reopen the backfilled file
+    _p2, doc2 = _saved(win, tmp_path, name="out2.json")
+    for key in ("levels", "vertices", "walls", "rooms", "furnishings"):
+        assert doc2[key] == doc1[key], f"{key} churned on a second open->save"
 
 
 def test_outline_rotation_is_canonical(fp):

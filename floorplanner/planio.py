@@ -451,7 +451,8 @@ class PlanIOMixin:
         asks the user to make), any document `settings` the walk does not model,
         and `active_floor`, which rides inside `settings` because the v5 root is
         a closed schema."""
-        doc = design_from_scene(self).to_dict()
+        self._mint_referenceable_labels()                           # 0394: so the walk finds every label
+        doc = design_from_scene(self, full_labels=True).to_dict()   # 0394: every label in the file
         if self._doc_settings:
             merged = dict(self._doc_settings)
             merged.update(doc["settings"])       # the walk's values win
@@ -460,6 +461,29 @@ class PlanIOMixin:
         if self._provenance:
             doc["provenance"] = self._provenance
         return doc
+
+    def _mint_referenceable_labels(self):
+        """0394: make sure every referenceable live item has its session label
+        minted, so `design_document()` (which keeps every label) writes it.
+
+        The design walk never mints -- it reads `_uid` and leaves None alone, a
+        rule vertices depend on. A freshly drawn, never-saved item therefore has
+        no label until something reads its `.uid`, so without this its first
+        save would be label-free and its second (after a reopen adopts labels
+        from the ids) would not -- save would not be a fixed point. Minting here,
+        on the deliberate act of producing the file, closes that: `.uid` mints
+        on first read and caches on the item, so it is idempotent and cheap.
+        Vertices are excluded on purpose -- a corner is not the handle a
+        reference quotes, and `_persist_labels` keeps them on the default rule."""
+        from floorplanner.cameras import CameraItem
+        from floorplanner.items import FurnishingItem
+        from floorplanner.roofs import RoofItem
+        from floorplanner.rooms import RoomItem
+        from floorplanner.walls import OpeningItem, WallItem
+        kinds = (WallItem, OpeningItem, RoomItem, FurnishingItem, RoofItem, CameraItem)
+        for it in self.scene.items():
+            if isinstance(it, kinds):
+                _ = it.uid               # mint-on-first-read, cached on the item
 
     def serialize(self) -> dict:
         """Plan -> the LEGACY v4 dict (`floorplanner-json`).

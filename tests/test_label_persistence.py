@@ -4,10 +4,11 @@ save/open cycle, so a Find by that number lands on the same item next session.
 The number is a session LABEL, adopted on load from the file's `id`; but
 `canonicalize` renumbers every id by geometry at each save, so the label would
 drift across a save/open cycle unless it is persisted. These pin the fix: a
-`uid` the canonical id cannot recover is written, carried and re-adopted --
-while a plan whose labels already match its ids stays bare, so the byte-for-byte
-reproduction guarantee (test_load_path) is undisturbed, and a label is stored on
-at most one record even when several would claim it.
+`uid` is written, carried and re-adopted. 0394 strengthened it -- the label now
+rides EVERY record (not only those whose canonical id cannot give it back), so
+the durable handle is present in the file rather than recoverable from it; the
+one record a duplicate would land on is still de-duplicated, and the label still
+never reaches `snapshot()`, so the dirty flag and undo stay label-free.
 """
 import json
 from pathlib import Path
@@ -41,17 +42,23 @@ def test_a_wall_label_survives_save_open_when_its_id_differs(fp, win):
     assert "W777" in _wall_labels(fp, win), "the label did not survive the round trip"
 
 
-def test_a_clean_canonical_plan_stores_no_labels(fp, win):
-    # symmetricP1 is already canonical: every item's label matches its id, so
-    # nothing needs storing and the file reproduces byte-for-byte (the
-    # companion guarantee in test_load_path::..._reproduces_it_exactly).
+def test_every_record_stores_its_label(fp, win):
+    # 0394 (was test_a_clean_canonical_plan_stores_no_labels): the stable label
+    # now rides EVERY saved record, even on a clean plan where it equals the
+    # lowercase id -- so the durable `W7`/`F1` handle is PRESENT in the file, not
+    # merely recoverable from it, and a reader is never shown only the volatile
+    # `w7`. (The de-dup still caps a label at one record; see the test below.)
     win.open_document(_load("symmetricP1.json"), interactive=False)
     doc = win.design_document()
-    for key in ("vertices", "walls", "rooms", "furnishings"):
-        assert all("uid" not in rec for rec in doc.get(key, [])), \
-            f"a clean plan stored a redundant uid on a {key[:-1]}"
-    assert all("uid" not in o for w in doc["walls"] for o in w.get("openings", [])), \
-        "a clean plan stored a redundant uid on an opening"
+    # the REFERENCEABLE kinds each carry their label; VERTICES are excepted on
+    # purpose (a corner is not the handle a reference quotes, and its V-label is
+    # recoverable from the id -- see _persist_labels / _mint_referenceable_labels).
+    for key in ("walls", "rooms", "furnishings"):
+        assert doc.get(key), f"symmetricP1 has no {key} to check"
+        assert all(rec.get("uid") for rec in doc[key]), \
+            f"a {key[:-1]} saved without its session label"
+    assert all(o.get("uid") for w in doc["walls"] for o in w.get("openings", [])), \
+        "an opening saved without its session label"
 
 
 def test_an_opening_label_survives_a_round_trip(fp, win):
