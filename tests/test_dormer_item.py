@@ -102,6 +102,32 @@ def test_state_round_trips_through_a_document():
     assert got[0].extra_state() == d.extra_state()
 
 
+def test_the_committed_demo_shows_both_item_E_advisories():
+    # docs/evidence/0372-dialog-e-b2/e1-e2-demo.json (0372 item E): one anchored
+    # dormer with half-width 96 but a side wall on the 75.25 guide (E1 = 20.75 in
+    # each side) and a ridge 6 in above the host at its anchor (E2). Guards that
+    # opening the dialog on the committed plan shows all three advisories -- the
+    # one-click reproduction for the §6.2 check.
+    import json
+    from pathlib import Path
+
+    from floorplanner.mainwindow import MainWindow
+    p = (Path(__file__).resolve().parents[1]
+         / "docs" / "evidence" / "0372-dialog-e-b2" / "e1-e2-demo.json")
+    win = MainWindow()
+    win.open_document(json.loads(p.read_text(encoding="utf-8")), interactive=False)
+    d = next(it for it in win.scene.items() if isinstance(it, DormerItem))
+    _dv, fs = DORMER.evaluate(d.params, d.param_context())
+    by = {f.rule_id: f for f in fs}
+    assert {"dormer.second_cheek.left", "dormer.second_cheek.right",
+            "dormer.anchor_off_host"} <= set(by)
+    assert "20.75 in" in by["dormer.second_cheek.left"].message
+    assert "6 in above" in by["dormer.anchor_off_host"].message
+    for rid in ("dormer.second_cheek.left", "dormer.anchor_off_host"):
+        assert by[rid].severity == F.ADVISORY
+    assert not F.blocks(fs), "an advisory (or the demo's incidental warnings) never hard-blocks OK"
+
+
 # -- the host is found by height --------------------------------------------
 def test_finds_its_host_over_a_roof(scene):
     _host(scene)
