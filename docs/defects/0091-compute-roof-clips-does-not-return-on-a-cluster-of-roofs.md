@@ -134,6 +134,25 @@ shape of a fix is likely one of (for the reviewer to rule):
    opens the file rather than hanging — the same fallback the coplanar‑pair case
    already takes (*"drawn unclipped"*).
 
+## Field occurrences
+
+- **2026-12-01, ~10:50 local** (recorded per [`0397-ruling`](../handoff/0397-ruling.md)
+  §1.1; first reported in [`0395-ruling`](../handoff/0395-ruling.md)). Patrick's
+  app hung while he edited an **ordinary roof hanging off another roof as a
+  narrow roof with two panels** in `wiscaway2026-11-30r2.json`. The process
+  ended with exit `0xCFFFFFFF` (Windows closing a non-responding window — a
+  hang, not a crash). Tree: `caeb40f` plus uncommitted edits. His words: *"lets
+  put that down as a bug that we can trace down later. It IS related to a roof
+  recalculation. This happened while I was editing an ordinary roof that was
+  hanging off another roof as a narrow roof with 2 panels."* **Not reproduced**
+  (the reviewer ran ~70 edits of that roof both ways, 8 s limit, all returned;
+  a sweep of narrow two-panel gables off the porch roof was cut off by a time
+  limit, nothing hung before the cut-off). No second defect: the mechanism is
+  not shown to differ from this one. The roof-compose **breadcrumb** (0397 §1.1
+  / 0395 §3.1, `roofclip._compose_breadcrumb`) now writes the roofs being
+  composed to a scratch file before each compose and removes it on return, so a
+  future occurrence leaves its own reproduction on disk.
+
 ## Status
 
 **OPEN.** Opened per 0372 §4 C while landing the dormer fixes; measured (above);

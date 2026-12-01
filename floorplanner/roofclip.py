@@ -77,8 +77,101 @@ CREATES is a `Pt`. `roofs.py` converts back to its own type where it draws.
 `RoofGeom` is the Qt-free twin of `RoofItem`'s geometry, built from a
 document record, so a document alone (no scene) can be clipped.
 """
+import contextlib
+import json
 import math
+import os
+import sys
+import tempfile
+import time
 from typing import NamedTuple
+
+# ------------------------------------------------------------------ breadcrumb
+# 0397 §1 / 0395 §3.1: the roof-compose breadcrumb. A field hang (D91) died
+# inside a roof recompute that could not be reproduced. `compute_roof_clips` is
+# the single compose both paths funnel through -- `compose_building` (the live
+# 2D clip, reached only on a sync_roof_clips memo MISS) and `fp3d` (the 3D
+# clip) -- so wrapping it here instruments both, and never the memo-hit path
+# (the memo short-circuits before this is called). Before each compose the
+# roofs being composed (their records and elevations) are written to ONE scratch
+# file OUTSIDE the repo; it is removed when the compose returns. A compose that
+# HANGS never returns, so the file stays on disk as the reproduction. The cost
+# per compose is reported in ms, only here (an actual compose), never on a hit.
+
+_BREADCRUMB_PATH = os.path.join(tempfile.gettempdir(),
+                                "floorplanner_roofclip_compose.json")
+
+#: Last compose cost as (roof count, milliseconds), for diagnostics/tests.
+LAST_COMPOSE_MS = None
+
+
+def _roof_record(roof):
+    """A roof's own geometry as plain JSON, defensively -- works for a
+    `RoofItem`, a `RoofGeom`, or either wrapped in a `Lifted` (unwrapped to its
+    own record, the lift carried separately as the elevation). Any field the
+    object lacks is simply left out; a breadcrumb must never raise."""
+    g = getattr(roof, "_rf", roof)              # unwrap a Lifted to its roof
+
+    def pt(p):
+        try:
+            return [round(float(p.x()), 3), round(float(p.y()), 3)]
+        except Exception:
+            try:
+                return [round(float(p[0]), 3), round(float(p[1]), 3)]
+            except Exception:
+                return None
+
+    rec = {}
+    for name in ("p1", "p2"):
+        p = getattr(g, name, None)
+        if p is not None:
+            rec[name] = pt(p)
+    for name in ("span_in", "overhang_in", "end_overhang_in", "wall_span_in",
+                 "hip_run_in", "gable"):
+        v = getattr(g, name, None)
+        if v is not None:
+            rec[name] = list(v) if isinstance(v, (list, tuple)) else v
+    for name in ("ridge_h_in", "eaves_h_in"):
+        v = getattr(g, name, None)
+        if v is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                rec[name] = float(v)
+    for name in ("form", "floor", "clip_name", "name"):
+        v = getattr(g, name, None)
+        if v is not None and not callable(v):
+            rec[name] = v if isinstance(v, (int, float, bool)) else str(v)
+    return rec
+
+
+def _compose_payload(roofs):
+    """`[{record, elevation_in}, ...]` for the roofs about to be composed."""
+    out = []
+    for r in roofs:
+        out.append({"record": _roof_record(r),
+                    "elevation_in": round(float(getattr(r, "_dz", 0.0)), 3)})
+    return out
+
+
+@contextlib.contextmanager
+def _compose_breadcrumb(roofs):
+    """Write the reproduction before the compose, remove it after, time it."""
+    global LAST_COMPOSE_MS
+    n = len(roofs)
+    try:
+        with open(_BREADCRUMB_PATH, "w", encoding="utf-8") as f:
+            json.dump({"roofs": _compose_payload(roofs)}, f, indent=1)
+    except OSError:
+        pass                                    # never let the breadcrumb break a compose
+    t0 = time.perf_counter()
+    try:
+        yield
+    finally:
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        LAST_COMPOSE_MS = (n, round(dt_ms, 2))
+        with contextlib.suppress(OSError):
+            os.remove(_BREADCRUMB_PATH)         # returned -> no hang -> drop the repro
+        print(f"[roofclip] composed {n} roof(s) in {dt_ms:.1f} ms",
+              file=sys.stderr)
 
 
 class Pt:
@@ -972,6 +1065,16 @@ def _name(rf) -> str:
 
 
 def compute_roof_clips(roofs, diag=None) -> dict:
+    """0397 §1 breadcrumb wrapper -- the single compose chokepoint both the live
+    2D clip (`compose_building`, on a sync memo MISS) and the 3D clip (`fp3d`)
+    reach. Writes the roofs being composed to a scratch repro file (removed when
+    the compose returns, so a hang leaves it), times the compose, then delegates
+    to the real computation. See `_compose_breadcrumb`."""
+    with _compose_breadcrumb(roofs):
+        return _compute_roof_clips(roofs, diag=diag)
+
+
+def _compute_roof_clips(roofs, diag=None) -> dict:
     """Every roof on one floor, clipped against every other AT ONCE, from a
     SINGLE shared 2D arrangement -- 0170-ruling.md sec2 (visibility as the
     upper envelope of every roof surface on the level), rebuilt properly
