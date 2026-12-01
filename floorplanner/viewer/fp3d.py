@@ -2577,12 +2577,21 @@ def build_cabinet(preset, state, room_style, place, floor_z, ceiling_in=96.0):
     mats = cg.resolve_materials(st, room_style)
     out = {}
     for part in cg.cabinet_parts(st, room_style, ceiling_in):
-        quad = [place(x, d / 2.0 - f) for x, f in part.quad]
-        # 0338: a part's plan outline is a quad or any CONVEX ring (a toilet
-        # bowl, a tub's rounded corner)
-        solid = (_box(quad, floor_z + part.z0, floor_z + part.z1)
-                 if len(quad) == 4
-                 else _ngon_prism(quad, floor_z + part.z0, floor_z + part.z1))
+        faces = getattr(part, "faces", None)
+        if faces is not None:
+            # 0398 §2: a Mesh part carries its own verts and triangles. Each
+            # vertex (x, f, z) maps to the world the same way a quad corner does
+            # -- place(x, d/2 - f), z above the level floor -- and the faces
+            # pass straight through.
+            verts = [(*place(x, d / 2.0 - f), floor_z + z) for x, f, z in part.verts]
+            solid = (np.array(verts, dtype=float), np.array(faces, dtype=int))
+        else:
+            quad = [place(x, d / 2.0 - f) for x, f in part.quad]
+            # 0338: a part's plan outline is a quad or any CONVEX ring (a toilet
+            # bowl, a tub's rounded corner)
+            solid = (_box(quad, floor_z + part.z0, floor_z + part.z1)
+                     if len(quad) == 4
+                     else _ngon_prism(quad, floor_z + part.z0, floor_z + part.z1))
         out.setdefault(mats.get(part.role, "unknown"), []).append(solid)
     light = None
     src = cg.light_source(st, ceiling_in)

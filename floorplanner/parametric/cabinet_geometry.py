@@ -24,6 +24,7 @@ toe kick set 3 in back, under a 1.5 in top; 12 in deep wall cabinets hung
 (docs/furnishing-spec/CABINETS_AND_ROOM_STYLE_PLAN.md sec 2, with sources).
 """
 import math
+import random
 from dataclasses import dataclass
 
 # --------------------------------------------------------------------------
@@ -564,6 +565,139 @@ class Part:
     quad: tuple          # four (x, f) plan corners
     z0: float
     z1: float
+
+
+@dataclass(frozen=True)
+class Mesh:
+    """0398 §2 (stage 1): a furnishing part given by its own VERTICES and
+    triangle FACES in the fixture frame (x across, f out from the back, z up) --
+    a solid that can TAPER, LEAN or BLOB, where a `Part` can only be a plan ring
+    extruded straight up. Built by `frustum`, `rod` and `clump` below.
+
+    A Mesh is a drop-in for a Part everywhere extent is read: `quad` is its
+    bounding box's four plan corners, `z0`/`z1` its vertical bounds. So the
+    elevation view (`cabinet_view`), the catalog-size census and the test
+    extent helpers treat a Mesh as its box, unchanged; only
+    `fp3d.build_cabinet` reads `verts`/`faces` for the true solid. No kind emits
+    a Mesh yet (stage 1 is invisible); the kinds that do arrive in stage 2."""
+    name: str
+    role: str
+    verts: tuple         # ((x, f, z), ...)
+    faces: tuple         # ((i, j, k), ...) outward-wound triangles
+
+    @property
+    def quad(self):
+        xs = [v[0] for v in self.verts]
+        fs = [v[1] for v in self.verts]
+        return ((min(xs), min(fs)), (max(xs), min(fs)),
+                (max(xs), max(fs)), (min(xs), max(fs)))
+
+    @property
+    def z0(self):
+        return min(v[2] for v in self.verts)
+
+    @property
+    def z1(self):
+        return max(v[2] for v in self.verts)
+
+    def tri_count(self):
+        return len(self.faces)
+
+
+# -- the three shapes stage 1 provides, all returning a Mesh -----------------
+def _vsub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _vcross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def _vnorm(a):
+    m = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) or 1.0
+    return (a[0] / m, a[1] / m, a[2] / m)
+
+
+def frustum(name, role, ring_lo, z_lo, ring_hi, z_hi):
+    """A solid between two CONVEX rings of the same vertex count -- a straight
+    prism when the rings match, a taper (a tree trunk, a pot, a flame) when the
+    top ring is smaller or offset. `ring_lo`/`ring_hi` are lists of (x, f);
+    `z_lo`/`z_hi` the two heights. Sides plus a fan cap at each end."""
+    n = len(ring_lo)
+    if len(ring_hi) != n or n < 3:
+        raise ValueError("frustum needs two rings of the same count, >= 3")
+    verts = [(x, f, z_lo) for x, f in ring_lo] + [(x, f, z_hi) for x, f in ring_hi]
+    faces = []
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, j + n))
+        faces.append((i, j + n, i + n))
+    for i in range(1, n - 1):            # caps: bottom faces down, top faces up
+        faces.append((0, i + 1, i))
+        faces.append((n, n + i, n + i + 1))
+    return Mesh(name, role, tuple(verts), tuple(faces))
+
+
+def rod(name, role, p0, p1, radius, sides=8):
+    """A cylinder of `radius` between two points `p0`, `p1` (each (x, f, z)); it
+    may LEAN -- a crossing tree limb, a downrod. A ring of `sides` is built
+    perpendicular to the axis at each end, with a fan cap at each."""
+    axis = _vnorm(_vsub(p1, p0))
+    ref = (0.0, 0.0, 1.0) if abs(axis[2]) < 0.9 else (1.0, 0.0, 0.0)
+    u = _vnorm(_vcross(axis, ref))
+    v = _vcross(axis, u)
+    verts = []
+    for p in (p0, p1):
+        for s in range(sides):
+            th = 2.0 * math.pi * s / sides
+            c, sn = math.cos(th), math.sin(th)
+            verts.append(tuple(p[k] + radius * (c * u[k] + sn * v[k])
+                               for k in range(3)))
+    faces = []
+    for s in range(sides):
+        t = (s + 1) % sides
+        faces.append((s, t, t + sides))
+        faces.append((s, t + sides, s + sides))
+    for s in range(1, sides - 1):
+        faces.append((0, s, s + 1))
+        faces.append((sides, sides + s + 1, sides + s))
+    return Mesh(name, role, tuple(verts), tuple(faces))
+
+
+# a unit icosahedron (12 verts, 20 faces, outward-wound): the clump's base blob
+def _icosahedron():
+    t = (1.0 + math.sqrt(5.0)) / 2.0
+    raw = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0),
+           (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),
+           (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
+    m = math.sqrt(1.0 + t * t)
+    verts = tuple((x / m, y / m, z / m) for x, y, z in raw)
+    faces = ((0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+             (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+             (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+             (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1))
+    return verts, faces
+
+
+_ICOSA = _icosahedron()
+
+
+def clump(name, role, center, size, seed, rough=0.22):
+    """A closed faceted BLOB at `center` (x, f, z) -- a leaf cluster, a shrub
+    mass, a flame. `size` is the diameter, or an (x, f, z) triple to SQUASH it
+    per axis. Each vertex is jittered radially by a PRNG seeded from `seed`, so
+    the SAME state gives the SAME mesh byte for byte (0398 §2.2). 20 facets."""
+    rng = random.Random(seed)
+    sx, sy, sz = (size, size, size) if not isinstance(size, (tuple, list)) else size
+    base, faces = _ICOSA
+    verts = []
+    for x, y, z in base:
+        j = 1.0 + rough * (rng.random() * 2.0 - 1.0)
+        verts.append((center[0] + x * sx * 0.5 * j,
+                      center[1] + y * sy * 0.5 * j,
+                      center[2] + z * sz * 0.5 * j))
+    return Mesh(name, role, tuple(verts), faces)
 
 
 def is_cabinet_kind(kind):
