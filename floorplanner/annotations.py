@@ -170,7 +170,9 @@ def callout_text(item) -> str:
         did = document_id(item)
         if did and not _labels.matches(label, did):
             text = f"{label} ({did})"
-    name = getattr(item, "name", None)
+    # 0394 Phase B: a furnishing's user-given name wins; everything else (and an
+    # unnamed furnishing) falls back to the item's own `name` as before.
+    name = getattr(item, "user_name", "") or getattr(item, "name", None)
     return f"{text}  {name}" if (name and text) else (name or text)
 
 

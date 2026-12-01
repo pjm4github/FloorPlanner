@@ -167,13 +167,14 @@ class Room(_Node):
 class Furnishing(_Node):
     FIELDS: ClassVar = [("id", RAW), ("level", RAW), ("kind", RAW),
                         ("room", RAW), ("pos", RAW), ("rotation", RAW),
-                        ("state", RAW), ("uid", RAW)]
+                        ("name", RAW), ("state", RAW), ("uid", RAW)]
     id: Any = _MISSING
     level: Any = _MISSING
     kind: Any = _MISSING
     room: Any = _MISSING
     pos: Any = _MISSING
     rotation: Any = _MISSING
+    name: Any = _MISSING                 # 0394 Phase B: the user-given name
     state: Any = _MISSING
     uid: Any = _MISSING                  # 0316: the persisted session label (F<n>)
 

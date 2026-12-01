@@ -55,6 +55,11 @@ class FurnishingItem(QGraphicsItem):
         self._uid = None                  # 0265: the session label, F<n>
         self.floor = active_floor()      # active floor (load overrides)
         self.name = spec["name"]
+        # 0394 Phase B: a user-given name (the context menu's "Name…"), the
+        # renameable handle a Find lands on. The catalog `name` above stays the
+        # base (tooltip, menus); this rides the file's optional `name` field and
+        # wins in the callout/Find when set. Empty = unnamed.
+        self.user_name = ""
         self.w = float(spec["width_in"])
         self.d = float(spec["depth_in"])
         self.price = float(spec.get("price", 0.0) or 0.0)
@@ -233,6 +238,8 @@ class FurnishingItem(QGraphicsItem):
         a_cw = menu.addAction("Rotate 90° CW")
         a_ccw = menu.addAction("Rotate 90° CCW")
         menu.addSeparator()
+        a_name = menu.addAction("Name…")
+        menu.addSeparator()
         a_del = menu.addAction(f"Delete {self.name}")
         a_front, a_back = add_front_back_actions(menu)
         chosen = menu.exec(e.screenPos())
@@ -243,9 +250,26 @@ class FurnishingItem(QGraphicsItem):
             self.setRotation((self.rotation() + 90.0) % 360.0)
         elif chosen is a_ccw:
             self.setRotation((self.rotation() - 90.0) % 360.0)
+        elif chosen is a_name:
+            self._rename()
         elif chosen is a_del:
             self.scene().removeItem(self)
         e.accept()
+
+    def _rename(self):
+        """0394 Phase B: set the user-given name (mirrors rooms._rename). Empty
+        clears it. prepareGeometryChange because the callout text -- hence the
+        bounding rect -- changes; update() emits the scene change that marks the
+        document dirty, so a rename saves like any other edit."""
+        sc = self.scene()
+        view = sc.views()[0] if sc and sc.views() else None
+        name, ok = QInputDialog.getText(view, "Furnishing name", "Name:",
+                                        text=self.user_name)
+        if not ok:
+            return
+        self.prepareGeometryChange()
+        self.user_name = name.strip()
+        self.update()
 
     def extra_state(self) -> dict:
         """Per-kind state to persist alongside kind/pos/rotation: the item's

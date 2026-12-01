@@ -632,6 +632,7 @@
 
         "pos":      { "description": "Plan coordinates of the symbol centre.", "$ref": "#/$defs/point" },
         "rotation": { "type": "number", "default": 0 },
+        "name":     { "description": "0394: a user-given name for the furnishing (the context menu's Name…). The renameable handle a Find lands on and the callout shows; the catalog kind name is separate. Optional; omitted when empty.", "type": "string" },
         "state":    { "description": "Per-kind extra state (stair flight/turn/direction, plant species, …). v4 spread these across the object; nesting keeps the base shape closed. The keys each parametric kind writes are DECLARED in $defs/stair_state, $defs/cabinet_state, $defs/appliance_state, $defs/fixture_state, $defs/dormer_state and $defs/pyramid_roof_state; this object stays open and the application validates it.", "type": "object", "additionalProperties": true },
         "uid":      { "$ref": "#/$defs/uid" }
       }

@@ -64,8 +64,11 @@ def find_targets(scene):
                 if uid:
                     # NAME is a USER name only (Patrick's choice: not the item
                     # type). A room's name is a user name; a wall/corner's is the
-                    # optional properties-dialog name; others have none.
-                    name = getattr(it, "name", "") or ""
+                    # optional properties-dialog name; a furnishing's is the
+                    # 0394 Phase B `user_name`, falling back to its catalog name
+                    # when unnamed (so an unnamed item still reads as its kind).
+                    name = (getattr(it, "user_name", "")
+                            or getattr(it, "name", "") or "")
                     rows.append((uid, kind, name, floor_of(it), _rect(it), it))
                 break
         if isinstance(it, WallItem):
