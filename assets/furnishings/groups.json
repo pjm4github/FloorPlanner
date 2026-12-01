@@ -12,6 +12,9 @@
       "dog_crate.svg",
       "pedal_bin.svg",
       "tv_stand.svg",
+      "pergola.svg",
+      "gas_grill.svg",
+      "ceiling_fan.svg",
       "large_tv.svg",
       "gas_fireplace.svg",
       "dining_table.svg",
@@ -237,7 +240,8 @@
       "light_pendant.svg",
       "light_linear.svg",
       "light_sconce.svg",
-      "table_lamp.svg"
+      "table_lamp.svg",
+      "ceiling_fan.svg"
     ]
   },
   {
@@ -332,6 +336,14 @@
       "battery_wall.svg",
       "well_pump.svg",
       "heat_exchanger.svg"
+    ]
+  },
+  {
+    "name": "Outdoor",
+    "items": [
+      "gas_grill.svg",
+      "pergola.svg",
+      "umbrella_table.svg"
     ]
   },
   {

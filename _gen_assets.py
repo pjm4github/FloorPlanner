@@ -346,6 +346,26 @@ FURNISHINGS = [
     ("tv_stand", "TV Stand", "Living", 60, 16,
      [R(0.6, 0.6, 58.8, 14.8, 1), L(20, 0.6, 20, 15.4, 0.5),
       L(40, 0.6, 40, 15.4, 0.5)]),
+    # 0397 §2 / 0398 §3.5: the pergola -- a frame ring with rafters across it,
+    # all filled bars so the body is one connected region
+    ("pergola", "Pergola 12'", "Outdoor", 144, 120,
+     [R(2, 2, 140, 4), R(2, 114, 140, 4), R(2, 2, 4, 116), R(138, 2, 4, 116),
+      R(2, 20, 140, 1.6), R(2, 36, 140, 1.6), R(2, 52, 140, 1.6),
+      R(2, 68, 140, 1.6), R(2, 84, 140, 1.6), R(2, 100, 140, 1.6)]),
+    # 0397 §2.1: a 4-burner gas grill -- firebox, grates, side shelves, knobs;
+    # the shelves touch the firebox and the knobs overlap it, so it is one body
+    ("gas_grill", "Gas Grill 4-burner", "Outdoor", 69, 25,
+     [R(13, 2, 43, 21, 1.0),
+      L(14, 7, 55, 7, 0.5), L(14, 12, 55, 12, 0.5), L(14, 17, 55, 17, 0.5),
+      R(0.5, 5, 12.5, 15, 0.5), R(56, 5, 12.5, 15, 0.5),
+      Ci(21, 22, 1.7, FILL, 0.6), Ci(30, 22, 1.7, FILL, 0.6),
+      Ci(39, 22, 1.7, FILL, 0.6), Ci(48, 22, 1.7, FILL, 0.6)]),
+    # 0397 §2.2: a ceiling fan -- a hub with five blades radiating from it (the
+    # blades start at the hub, so it is one connected body)
+    ("ceiling_fan", "Ceiling Fan 52\"", "Lighting", 52, 52,
+     [L(26, 26, 49, 26, 5), L(26, 26, 33.1, 47.9, 5), L(26, 26, 7.4, 39.5, 5),
+      L(26, 26, 7.4, 12.5, 5), L(26, 26, 33.1, 4.1, 5),
+      Ci(26, 26, 5.5, FILL, 1.0), Ci(26, 26, 3.4, "#fff2cc", 0.5)]),
     ("large_tv", "Wall TV 75\"", "Living", 66, 4,
      [R(0.5, 0.5, 65, 3, 0.4, sw=1.3),                          # flat panel
       L(2, 3, 64, 3, 0.3),                                      # screen face
@@ -1006,6 +1026,9 @@ SOLIDS = {
     "light_sconce":           (10,     66, "box",       "metal"),
     "table_lamp":             (22,     30, "box",       "metal"),
     "sofa_table":             (30,      0, "slab",      "wood"),
+    "pergola":                (96,      0, "box",       "wood"),
+    "gas_grill":              (47,      0, "box",       "metal"),
+    "ceiling_fan":            (14,     82, "box",       "metal"),
     "dog_crate":              (26,      0, "box",       "metal"),
     "pedal_bin":              (24,      0, "box",       "metal"),
     "range":                  (36,      0, "box",       "metal"),
@@ -1738,9 +1761,10 @@ def main():
         if CABINETS.footprint(_st) != (float(_w), float(_d)):
             _bad_cab.append(f"{_cid}: preset footprint {CABINETS.footprint(_st)}, "
                             f"catalog {_w} x {_d}")
-        if _st["type"] in ("light", "suspended"):
+        if _st["type"] in ("light", "suspended") or _st.get("model") == "ceiling_fan":
             continue        # a light's height is its room's ceiling, not a constant
-                            # -- and so is a cabinet's that hangs from it (0368)
+                            # -- and so is a cabinet's that hangs from it (0368),
+                            # and a ceiling fan's (0397 §2.2)
         if abs(_top - _h) > 1e-6 or abs(_at - _elev) > 1e-6:
             _bad_cab.append(f"{_cid}: preset stands {_at} + {_top}, catalog "
                             f"{_elev} + {_h}")
@@ -1837,7 +1861,8 @@ def main():
                       "medicine_cabinet", "vanity_mirror", "grab_bar"]),
         ("Laundry", ["washer", "dryer"]),
         ("Lighting", ["light_recessed", "light_flush", "light_pendant",
-                      "light_linear", "light_sconce", "table_lamp"]),
+                      "light_linear", "light_sconce", "table_lamp",
+                      "ceiling_fan"]),
         ("Garage", ["suv", "car", "motorcycle", "bicycle", "boat",
                     "boat_trailer", "garden_tractor", "riding_mower_snow",
                     "workbench", "storage_shelves", "lawnmower", "snowblower",
@@ -1856,6 +1881,8 @@ def main():
                   "gas_water_heater", "electric_water_heater", "water_softener",
                   "gas_tank", "oil_tank", "electric_panel", "car_charger",
                   "battery_wall", "well_pump", "heat_exchanger"]),
+        # 0397 §2 / 0398 §3.5: the grill, the pergola, and (also) the umbrella
+        ("Outdoor", ["gas_grill", "pergola", "umbrella_table"]),
         ("Framing", ["stairs", "elevator", "post", "dormer", "pyramid_roof"]),
     ]
     groups_out = [{"name": "All",

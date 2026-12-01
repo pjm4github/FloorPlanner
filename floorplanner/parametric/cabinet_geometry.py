@@ -121,7 +121,9 @@ FIXTURE_MODELS = ("toilet", "bathtub", "bookshelf", "fireplace", "grab_bar",
                   "corner_desk", "armchair", "wicker_seat", "wicker_table",
                   "umbrella_table", "wall_tv", "wall_art", "table_picture",
                   "plant_floor", "plant_small", "table_arrangement", "floor_vase",
-                  "picture_trio")
+                  "picture_trio",
+                  # 0397 §2 / 0398 §3.5: outdoor
+                  "pergola", "gas_grill", "ceiling_fan")
 # 0376: a tub's style, what closes it in, and its shower; a picture's subject;
 # what stands in a floor vase; how three pictures are hung as one arrangement
 TRIO_ORDERS = (("ascending", "2 - 3 - 4, smallest on the left"),
@@ -386,6 +388,27 @@ PRESETS = {
     "large_tv": {"type": "fixture", "model": "wall_tv", "wall_mounted": True,
                  "width_in": 66, "depth_in": 4, "height_in": 38, "size_in": 75,
                  "floor_to_bottom_in": 42},
+    # 0397 §2 / 0398 §3.5: a pergola -- posts, doubled beams, rafters, purlins
+    # and an optional lattice. All upright blocks; `attached` drops the back
+    # posts for a ledger against a wall. Furnishings may stand under it.
+    "pergola": {"type": "fixture", "model": "pergola", "width_in": 144,
+                "depth_in": 120, "height_in": 96, "rafter_spacing_in": 16,
+                "lattice": "none", "attached": False},
+    # 0397 §2.1: a gas grill. `burners` sets the firebox width; the footprint
+    # and height are DERIVED. `grill_base` built_in drops the cart, wheels and
+    # shelves; `grill_shelves` extends the footprint; a side burner needs a shelf.
+    "gas_grill": {"type": "fixture", "model": "gas_grill", "width_in": 54,
+                  "depth_in": 25, "height_in": 47, "burners": 4,
+                  "grill_shelves": "both", "side_burner": False,
+                  "grill_base": "cart", "grill_finish": "stainless",
+                  "lid": "closed"},
+    # 0397 §2.2: a ceiling fan. It hangs from the room's ceiling; the footprint
+    # is span x span. `light` kit makes it a real light; `downrod_in` 0 is a
+    # hugger. The blade-clearance advisory fires under 84 in (cabinets.evaluate).
+    "ceiling_fan": {"type": "fixture", "model": "ceiling_fan", "width_in": 52,
+                    "depth_in": 52, "height_in": 14, "span_in": 52, "blades": 5,
+                    "downrod_in": 0, "light": "kit", "fan_finish": "white",
+                    "blade_finish": "same"},
     # decor.  What stands on a table says how high that table is, the way a
     # table lamp does: `floor_to_bottom_in`.
     "wall_art": {"type": "fixture", "model": "wall_art", "wall_mounted": True,
@@ -476,6 +499,14 @@ STATE_DEFAULTS = {
     "trio_order": "ascending", "trio_shape": "row", "gap_in": 3.0,
     # mirror / wall unit
     "has_cabinet": True, "light_style": "bar",
+    # 0397 §2 / 0398 §3.5: pergola
+    "rafter_spacing_in": 16.0, "lattice": "none", "attached": False,
+    # 0397 §2.1: gas grill
+    "burners": 4, "grill_shelves": "both", "side_burner": False,
+    "grill_base": "cart", "grill_finish": "stainless", "lid": "closed",
+    # 0397 §2.2: ceiling fan
+    "span_in": 52.0, "blades": 5, "downrod_in": 0.0, "light": "kit",
+    "fan_finish": "white", "blade_finish": "same",
 }
 FRONTS = ("doors", "drawer_over_doors", "drawers", "false_front")
 _ENUMS = {
@@ -509,13 +540,21 @@ _ENUMS = {
     "vase_fill": tuple(k for k, _l in VASE_FILLS),
     "trio_order": tuple(k for k, _l in TRIO_ORDERS),
     "trio_shape": tuple(k for k, _l in TRIO_SHAPES),
+    "lattice": ("none", "back", "back_and_sides"),
+    "grill_shelves": ("none", "left", "right", "both"),
+    "grill_base": ("cart", "built_in"), "grill_finish": ("stainless", "black"),
+    "lid": ("closed", "open"),
+    "light": ("none", "kit"),
+    "fan_finish": ("white", "black", "nickel", "bronze"),
+    "blade_finish": ("same", "wood"),
 }
 _ENUMS.update({key: tuple(row[0] for row in ISLAND_SLOTS)
                for key in ISLAND_SLOT_KEYS})
 _NUMBERS = ("width_in", "depth_in", "height_in", "toe_kick_h_in",
             "toe_kick_d_in", "top_thickness_in", "top_overhang_in",
             "backsplash_in", "floor_to_bottom_in", "lumens", "size_in",
-            "drop_in", "length_in", "wing_in", "gap_in")
+            "drop_in", "length_in", "wing_in", "gap_in", "rafter_spacing_in",
+            "span_in", "downrod_in")
 
 
 @dataclass(frozen=True)
@@ -563,8 +602,18 @@ def normalize_state(state, preset=None):
             if value not in _ENUMS[key]:
                 value = str(default)
         elif key in ("top_on", "wall_mounted", "books", "lit", "arms", "bed",
-                     "has_cabinet", "under_light"):
+                     "has_cabinet", "under_light", "attached", "side_burner"):
             value = bool(value)
+        elif key == "burners":
+            try:
+                value = min(max(int(round(float(value))), 2), 6)
+            except (TypeError, ValueError):
+                value = int(default)
+        elif key == "blades":
+            try:
+                value = min(max(int(round(float(value))), 3), 5)
+            except (TypeError, ValueError):
+                value = int(default)
         elif key == "shelves":
             try:
                 value = min(max(int(value), 0), 10)
@@ -616,6 +665,30 @@ def normalize_state(state, preset=None):
             out["width_in"] = max(out["width_in"], 2.0 * out["gap_in"] + 18.0)
         elif model == "bathtub" and out["tub_style"] == "walk_in":
             out["height_in"] = max(out["height_in"], WALK_IN_H)
+        elif model == "gas_grill":
+            built_in = out["grill_base"] == "built_in"
+            if built_in:                           # a drop-in loses cart + shelves
+                out["grill_shelves"] = "none"
+            if out["grill_shelves"] == "none":     # a side burner needs a shelf
+                out["side_burner"] = False
+            cook = out["burners"] * 9.0            # ~36 in across for 4 burners
+            firebox = cook + 7.0
+            shelf = 0.0 if out["grill_shelves"] == "none" else 13.0
+            left = shelf if out["grill_shelves"] in ("left", "both") else 0.0
+            right = shelf if out["grill_shelves"] in ("right", "both") else 0.0
+            out["width_in"] = firebox + left + right
+            out["depth_in"] = 25.0
+            out["height_in"] = 47.0                # the lid top, closed
+        elif model == "ceiling_fan":
+            out["span_in"] = min(max(out["span_in"], 36.0), 72.0)
+            out["downrod_in"] = min(max(out["downrod_in"], 0.0), 36.0)
+            out["width_in"] = out["depth_in"] = out["span_in"]
+            out["height_in"] = 14.0
+        elif model == "pergola":
+            out["width_in"] = min(max(out["width_in"], 72.0), 288.0)
+            out["depth_in"] = min(max(out["depth_in"], 72.0), 240.0)
+            out["height_in"] = min(max(out["height_in"], 84.0), 120.0)
+            out["rafter_spacing_in"] = min(max(out["rafter_spacing_in"], 12.0), 24.0)
         elif model == "grab_bar":
             length = min(max(out["length_in"], 9.0), 60.0)
             out["length_in"] = length
@@ -691,7 +764,9 @@ def is_mounted(st):
     """True for anything hung on a wall at `floor_to_bottom_in` -- or, a
     `suspended` cabinet, from the ceiling: nothing of it stands on the floor."""
     return (st["type"] in ("wall", "mirror", "corner_wall", "suspended")
-            or bool(st.get("wall_mounted")))
+            or bool(st.get("wall_mounted"))
+            or (st.get("type") == "fixture"            # 0397 §2.2: hangs from the ceiling
+                and st.get("model") == "ceiling_fan"))
 
 
 def footprint(st):
@@ -766,7 +841,14 @@ def resolve_materials(st, room_style=None):
     glow = {k: h for k, _l, h in LIGHT_COLOURS}.get(st["light_colour"], "#ffe4bf")
     china = "sheen_gloss" + {k: h for k, _l, h in COLOURS}.get(
         st["colour"], "#f2f2ee")
-    return {"porcelain": china, "upholstery": "sheen_matte" + china[len(
+    grill = "metal" if st.get("grill_finish", "stainless") == "stainless" \
+        else "sheen_matte#20242b"
+    fan = {"white": "sheen_gloss#f5f5f0", "black": "sheen_matte#20242b",
+           "nickel": "metal", "bronze": "sheen_matte#6b5842"}.get(
+               st.get("fan_finish", "white"), "metal")
+    blade = fan if st.get("blade_finish", "same") == "same" else cabinet
+    return {"porcelain": china, "grill": grill, "fan": fan, "blade": blade,
+            "upholstery": "sheen_matte" + china[len(
                 "sheen_gloss"):],
             "screen": "screen_glass", "device": "metal",
             "surround": _lookup(SURROUNDS, st.get("surround"), "stone"),
@@ -785,7 +867,9 @@ def resolve_materials(st, room_style=None):
             **{name: name for name in (
                 "wicker", "wicker_dark", "wicker_light", "foliage", "foliage_dark",
                 "terracotta", "soil", "curtain", "fp_log", "art_cream", "art_blue",
-                "art_sky", "art_ochre", "art_red", "art_green", "art_charcoal")}}
+                "art_sky", "art_ochre", "art_red", "art_green", "art_charcoal",
+                # 0397 §2.1: a grill's grates, knobs, wheels and legs
+                "metal")}}
 
 
 # --------------------------------------------------------------------------
@@ -2348,6 +2432,70 @@ def umbrella_table_plan(st):
     return prims
 
 
+def pergola_plan(st):
+    """0397 §2 / 0398 §3.5: the footprint frame, the posts (filled), and the
+    rafters overhead (dashed) -- so what stands under the pergola still shows."""
+    w, d = st["width_in"], st["depth_in"]
+    x0, x1 = -w / 2.0, w / 2.0
+    POST, RAFTER_T = 4.0, 1.5
+    prims = [("outline", x0, 0.0, x1, d)]
+    corners = [(x0, d - POST), (x1 - POST, d - POST)]         # front posts
+    if not st["attached"]:
+        corners += [(x0, 0.0), (x1 - POST, 0.0)]              # back posts
+    for px, pf in corners:
+        prims.append(("panel", px, pf, px + POST, pf + POST))
+    span = max(d - RAFTER_T, 1.0)
+    n = max(int(round(span / st["rafter_spacing_in"])), 1)
+    for i in range(n + 1):
+        f = span * i / n + RAFTER_T / 2.0
+        prims.append(("poly", "dashed", [(x0, f), (x1, f)]))
+    return prims
+
+
+def gas_grill_plan(st):
+    """0397 §2.1: the firebox with its grates, the side shelves, and a knob per
+    burner on the front -- one connected body stretched to the live burners."""
+    w, d = st["width_in"], st["depth_in"]
+    burners = int(st["burners"])
+    firebox = burners * 9.0 + 7.0
+    left = 13.0 if st["grill_shelves"] in ("left", "both") else 0.0
+    fb_x0 = -w / 2.0 + left
+    fb_x1 = fb_x0 + firebox
+    f0, f1 = 1.0, d - 1.0
+    prims = [("outline", fb_x0, f0, fb_x1, f1)]           # the firebox / lid
+    for i in range(1, burners * 2):
+        gx = fb_x0 + (fb_x1 - fb_x0) * i / (burners * 2)
+        prims.append(("line", gx, f0 + 2.0, gx, f1 - 2.0))
+    if left:
+        prims.append(("outline", -w / 2.0, f0 + 2.0, fb_x0, f1 - 2.0))
+    if st["grill_shelves"] in ("right", "both"):
+        prims.append(("outline", fb_x1, f0 + 2.0, w / 2.0, f1 - 2.0))
+    for i in range(burners):
+        kx = fb_x0 + firebox * (i + 0.5) / burners
+        prims.append(("dot", kx, f1 - 1.0, 0.8))
+    return prims
+
+
+def ceiling_fan_plan(st):
+    """0397 §2.2: the sweep as a dashed circle, the blades, and the hub -- so
+    what stands under the fan still shows."""
+    span = st["span_in"]
+    blades = int(st["blades"])
+    c = r = span / 2.0
+    prims = [("poly", "dashed",
+              [(r * math.cos(2.0 * math.pi * i / 24),
+                c + r * math.sin(2.0 * math.pi * i / 24)) for i in range(24)])]
+    r0, r1, hw = 3.0, r - 1.0, 2.5
+    for i in range(blades):
+        th = 2.0 * math.pi * i / blades
+        cc, s = math.cos(th), math.sin(th)
+        quad = [(x * cc - y * s, c + x * s + y * cc)
+                for x, y in ((r0, -hw), (r1, -hw), (r1, hw), (r0, hw))]
+        prims.append(("poly", "solid", quad))
+    prims.append(("dot", 0.0, c, 3.0))
+    return prims
+
+
 # -- the tub -----------------------------------------------------------------
 SURROUND_Z = 78.0              # the top of a wall insert, a door, a curtain rod
 WALK_IN_H = 38.0
@@ -2730,6 +2878,176 @@ def _floor_vase(parts, st):
                   h + VASE_BRANCH * extra - 3.0, h + VASE_BRANCH * extra, n=6)
 
 
+def _lattice(parts, prefix, x0, x1, f0, f1, z0, z1, cell=9.0, slat=0.75):
+    """A square trellis filling a thin vertical rectangle: slats across the
+    long plan direction and level rails up it, as thin boxes. The plane is thin
+    in whichever of x / f is (near) degenerate."""
+    along_x = abs(x1 - x0) >= abs(f1 - f0)
+    lo, hi = (x0, x1) if along_x else (f0, f1)
+    n = max(int(round((hi - lo) / cell)), 1)
+    for i in range(1, n):
+        p = lo + (hi - lo) * i / n
+        if along_x:
+            _add(parts, f"{prefix}-v{i}", "cabinet", p - slat, p + slat, f0, f1, z0, z1)
+        else:
+            _add(parts, f"{prefix}-v{i}", "cabinet", x0, x1, p - slat, p + slat, z0, z1)
+    m = max(int(round((z1 - z0) / cell)), 1)
+    for j in range(1, m):
+        z = z0 + (z1 - z0) * j / m
+        _add(parts, f"{prefix}-h{j}", "cabinet", x0, x1, f0, f1, z - slat, z + slat)
+
+
+def _pergola(parts, st):
+    """0397 §2 / 0398 §3.5: posts, doubled side beams, rafters across them, thin
+    purlins on top, and an optional lattice on the named sides. All upright
+    blocks. `attached` drops the back (f=0) posts for a wall ledger; a furnishing
+    may stand under it. `rafter_spacing_in` sets how many rafters span the depth."""
+    w, d, h = st["width_in"], st["depth_in"], st["height_in"]
+    x0, x1 = -w / 2.0, w / 2.0
+    POST, BEAM_H, RAFTER_H, PURLIN_H = 4.0, 9.0, 5.5, 2.0
+    BEAM_T, RAFTER_T, PURLIN_T = 1.5, 1.5, 1.5
+    rafter_z1 = h - PURLIN_H
+    rafter_z0 = rafter_z1 - RAFTER_H
+    beam_z1 = rafter_z0
+    beam_z0 = beam_z1 - BEAM_H
+    post_top = beam_z0
+    # posts: four corners, front (f=d) always; back (f=0) unless attached, when a
+    # ledger board takes the back beam's load against the wall instead
+    place = [("post-front-l", x0, d - POST), ("post-front-r", x1 - POST, d - POST)]
+    if st["attached"]:
+        _add(parts, "ledger", "cabinet", x0, x1, 0.0, BEAM_T, beam_z0, beam_z1)
+    else:
+        place += [("post-back-l", x0, 0.0), ("post-back-r", x1 - POST, 0.0)]
+    for name, px, pf in place:
+        _add(parts, name, "cabinet", px, px + POST, pf, pf + POST, 0.0, post_top)
+    # doubled beams down the left and right sides (run f: 0..d)
+    for side, bx in (("l", x0), ("r", x1 - POST)):
+        _add(parts, f"beam-{side}-out", "cabinet", bx, bx + BEAM_T, 0.0, d,
+             beam_z0, beam_z1)
+        _add(parts, f"beam-{side}-in", "cabinet", bx + POST - BEAM_T, bx + POST,
+             0.0, d, beam_z0, beam_z1)
+    # rafters across the top (run x: x0..x1), spaced along the depth
+    span = max(d - RAFTER_T, 1.0)
+    n = max(int(round(span / st["rafter_spacing_in"])), 1)
+    for i in range(n + 1):
+        f = span * i / n
+        _add(parts, f"rafter-{i + 1}", "cabinet", x0, x1, f, f + RAFTER_T,
+             rafter_z0, rafter_z1)
+    # a few purlins on top of the rafters (run f: 0..d)
+    for i in range(1, 5):
+        px = x0 + (x1 - x0) * i / 5.0
+        _add(parts, f"purlin-{i}", "cabinet", px - PURLIN_T / 2.0,
+             px + PURLIN_T / 2.0, 0.0, d, rafter_z1, h)
+    # lattice on the named sides, a valance in the top of the posts
+    lat = st["lattice"]
+    if lat != "none":
+        lz0, lz1 = max(post_top - 36.0, post_top * 0.5), post_top
+        _lattice(parts, "lat-back", x0 + POST, x1 - POST, 0.5, 2.0, lz0, lz1)
+        if lat == "back_and_sides":
+            _lattice(parts, "lat-left", x0 + 0.5, x0 + 2.0, POST, d - POST, lz0, lz1)
+            _lattice(parts, "lat-right", x1 - 2.0, x1 - 0.5, POST, d - POST, lz0, lz1)
+
+
+def _gas_grill(parts, st):
+    """0397 §2.1: a firebox on a cart (or built in), a domed lid with a handle,
+    a knob per burner on the front, and side shelves that extend the footprint.
+    `burners` sizes the firebox; `grill_base` built_in drops the cart, wheels and
+    shelves; the lid stands up when open. x is centred, f runs front from 0."""
+    w, d = st["width_in"], st["depth_in"]
+    burners = int(st["burners"])
+    built_in = st["grill_base"] == "built_in"
+    firebox = burners * 9.0 + 7.0
+    shelf = 0.0 if st["grill_shelves"] == "none" else 13.0
+    left = shelf if st["grill_shelves"] in ("left", "both") else 0.0
+    right = shelf if st["grill_shelves"] in ("right", "both") else 0.0
+    fb_x0 = -w / 2.0 + left
+    fb_x1 = fb_x0 + firebox
+    counter, fb_top, lid_top = 32.0, 39.0, 47.0
+    f0, f1 = 0.0, d                               # the body spans the full depth
+    # cart, or a built-in masonry base
+    if built_in:
+        _add(parts, "base", "grill", fb_x0, fb_x1, f0, f1, 0.0, counter)
+    else:
+        _add(parts, "cart", "grill", fb_x0 + 1.0, fb_x1 - 1.0, f0 + 2.0, f1 - 2.0,
+             7.0, counter)
+        for wx in (fb_x0 + 4.0, fb_x1 - 4.0):          # two casters, at the front
+            _oval(parts, "wheel", "metal", wx, f1 - 3.0, 1.6, 1.6, 0.0, 6.0, n=12)
+        for lx in (fb_x0 + 3.0, fb_x1 - 5.0):          # two legs, at the back
+            _add(parts, "leg", "metal", lx, lx + 2.0, f0 + 2.0, f0 + 4.0, 0.0, 7.0)
+    # firebox and the cooking grates on top
+    _add(parts, "firebox", "grill", fb_x0, fb_x1, f0, f1, counter, fb_top)
+    gx0, gx1, m = fb_x0 + 2.0, fb_x1 - 2.0, burners * 2
+    for i in range(m):
+        gx = gx0 + (gx1 - gx0) * i / m
+        _add(parts, f"grate-{i}", "metal", gx, gx + 0.5, f0 + 2.0, f1 - 2.0,
+             fb_top - 0.5, fb_top)
+    # the lid: a stepped dome when closed, stood up at the back when open
+    if st["lid"] == "closed":
+        for i, (a, b, z0, z1) in enumerate((
+                (f0, f1, fb_top, fb_top + 4.0),
+                (f0 + 2.0, f1 - 2.0, fb_top + 4.0, fb_top + 6.5),
+                (f0 + 4.0, f1 - 4.0, fb_top + 6.5, lid_top))):
+            _add(parts, f"lid-{i}", "grill", fb_x0, fb_x1, a, b, z0, z1)
+        _add(parts, "handle", "metal", fb_x0 + firebox * 0.3, fb_x1 - firebox * 0.3,
+             f1 - 2.5, f1 - 1.0, fb_top + 2.0, fb_top + 3.0)
+    else:
+        _add(parts, "lid-open", "grill", fb_x0, fb_x1, f0, f0 + 2.0, fb_top,
+             fb_top + 14.0)
+        _add(parts, "handle", "metal", fb_x0 + firebox * 0.3, fb_x1 - firebox * 0.3,
+             f0 + 0.5, f0 + 2.0, fb_top + 13.0, fb_top + 14.0)
+    # a control knob per burner, on the front face
+    kz = counter - 2.0
+    for i in range(burners):
+        kx = fb_x0 + firebox * (i + 0.5) / burners
+        _oval(parts, f"knob-{i}", "metal", kx, f1 - 1.0, 0.9, 0.5,
+              kz - 0.9, kz + 0.9, n=8)
+    # side shelves, and a side burner on one of them
+    sz0, sz1 = counter - 1.0, counter
+    if left:
+        _add(parts, "shelf-left", "grill", -w / 2.0, fb_x0, f0 + 2.0, f1 - 2.0,
+             sz0, sz1)
+    if right:
+        _add(parts, "shelf-right", "grill", fb_x1, w / 2.0, f0 + 2.0, f1 - 2.0,
+             sz0, sz1)
+    if st["side_burner"] and (left or right):
+        sx = (-w / 2.0 + fb_x0) / 2.0 if left else (fb_x1 + w / 2.0) / 2.0
+        mf = (f0 + f1) / 2.0
+        _oval(parts, "side-burner", "metal", sx, mf, 4.0, 4.0, counter,
+              counter + 1.5, n=12)
+
+
+def _ceiling_fan(parts, st, ceiling_in):
+    """0397 §2.2: a fan hung from the room ceiling -- a thin sweep disc that
+    defines the span x span footprint, the blades on it, a motor hub, a downrod
+    to the canopy at the ceiling, and (with `light` kit) a glowing lens that
+    makes it a real light. `downrod_in` 0 is a hugger; the blade-clearance
+    advisory lives in cabinets.evaluate."""
+    span = st["span_in"]
+    blades = int(st["blades"])
+    cx, cf, r = 0.0, span / 2.0, span / 2.0
+    top = float(ceiling_in)
+    blade_z = top - st["downrod_in"] - 11.0               # the blade underside
+    # a very thin sweep plane whose rim reaches exactly span/2, so the footprint
+    # is span x span whatever the blade count; the blades stand proud of it so
+    # they, not the disc, are what the eye reads
+    _oval(parts, "sweep", "blade", cx, cf, r, r, blade_z, blade_z + 0.12, n=24)
+    hw = 3.2
+    r0, r1 = 4.0, r - 1.0
+    for i in range(blades):
+        th = 2.0 * math.pi * i / blades
+        c, s = math.cos(th), math.sin(th)
+        quad = tuple((cx + x * c - y * s, cf + x * s + y * c)
+                     for x, y in ((r0, -hw), (r1, -hw), (r1, hw), (r0, hw)))
+        parts.append(Part(f"blade-{i}", "blade", quad, blade_z, blade_z + 1.1))
+    _oval(parts, "motor", "fan", cx, cf, 5.0, 5.0, blade_z + 1.1, blade_z + 6.0, n=16)
+    _add(parts, "downrod", "fan", cx - 0.8, cx + 0.8, cf - 0.8, cf + 0.8,
+         blade_z + 6.0, top - 1.0)
+    _oval(parts, "canopy", "fan", cx, cf, 3.0, 3.0, top - 1.0, top, n=12)
+    if st["light"] == "kit":
+        _oval(parts, "lens", "lens", cx, cf, 3.6, 3.6, blade_z - 2.0,
+              blade_z + 0.3, n=16)
+
+
 _FIXTURE_BUILDERS = {"toilet": _toilet, "bathtub": _bathtub,
                      "corner_desk": _corner_desk, "armchair": _armchair,
                      "wicker_seat": _wicker_seat, "wicker_table": _wicker_table,
@@ -2738,6 +3056,7 @@ _FIXTURE_BUILDERS = {"toilet": _toilet, "bathtub": _bathtub,
                      "plant_floor": _plant_floor, "plant_small": _plant_small,
                      "table_arrangement": _table_arrangement,
                      "floor_vase": _floor_vase, "picture_trio": _picture_trio,
+                     "pergola": _pergola, "gas_grill": _gas_grill,
                      "bookshelf": _bookshelf, "fireplace": _fireplace,
                      "grab_bar": _grab_bar, "desk": _desk,
                      "office_chair": _office_chair, "office_set": _office_set,
@@ -2815,6 +3134,14 @@ def light_source(st, ceiling_in=96.0):
     (x, f, z in the cabinet frame), `colour` (r, g, b in 0..1), `lumens`,
     `kind` ("point" or "spot", a spot aims straight down) and `cone_deg`.
     None for anything that is not a light, or is switched to zero output."""
+    if st.get("type") == "fixture" and st.get("model") == "ceiling_fan":
+        # 0397 §2.2: a fan with the light kit IS a light, as a table lamp is
+        if st.get("light") != "kit":
+            return None
+        z = float(ceiling_in) - st["downrod_in"] - 12.5     # just under the lens
+        return {"pos": (0.0, st["span_in"] / 2.0, z),
+                "colour": (1.0, 0.894, 0.749), "lumens": 1100.0,
+                "kind": "spot", "cone_deg": 150.0}
     if st["lumens"] <= 0:
         return None
     if st["type"] == "light":
@@ -2864,7 +3191,10 @@ def cabinet_parts(st, room_style=None, ceiling_in=96.0):
     if kind == "light":
         _light(parts, st, ceiling_in)
     elif kind == "fixture":
-        _FIXTURE_BUILDERS[st["model"]](parts, st)
+        if st["model"] == "ceiling_fan":          # 0397 §2.2: needs the ceiling
+            _ceiling_fan(parts, st, ceiling_in)
+        else:
+            _FIXTURE_BUILDERS[st["model"]](parts, st)
         if st.get("wall_mounted"):
             parts = _moved(parts, dz=max(st["floor_to_bottom_in"], 0.0))
     elif kind == "island":

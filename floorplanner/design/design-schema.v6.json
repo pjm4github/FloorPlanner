@@ -493,7 +493,7 @@
     },
 
     "fixture_state": {
-      "description": "0338. DECLARED, NOT ENFORCED: the keys a fixture's `furnishing.state` may carry (kinds toilet, bathtub, bookshelf, gas_fireplace, grab_bar, desk, office_chair, office_set, pedal_bin, dog_crate, sofa_table). Every key is optional; the application validates and falls back (cabinet_geometry.normalize_state).",
+      "description": "0338 (0397 §2 / 0398 §3.5 add the pergola). DECLARED, NOT ENFORCED: the keys a fixture's `furnishing.state` may carry (kinds toilet, bathtub, bookshelf, gas_fireplace, grab_bar, desk, office_chair, office_set, pedal_bin, dog_crate, sofa_table, the 0376 sunroom/decor kinds, pergola, gas_grill, and ceiling_fan). Every key is optional; the application validates and falls back (cabinet_geometry.normalize_state).",
       "type": "object",
       "additionalProperties": true,
       "properties": {
@@ -515,7 +515,22 @@
         "arms":               { "description": "0340. office_chair, office_set.", "type": "boolean" },
         "bed":                { "description": "0341. dog_crate: a bed inside.", "type": "boolean" },
         "finish_mode":        { "description": "0341. pedal_bin: stainless, or a colour.", "enum": ["standard", "custom"] },
-        "sheen":              { "enum": ["matte", "gloss", "gel_coat"] }
+        "sheen":              { "enum": ["matte", "gloss", "gel_coat"] },
+        "rafter_spacing_in":  { "description": "0397 §2 / 0398 §3.5. pergola: rafter pitch on centre, across the depth.", "type": "number", "minimum": 12, "maximum": 24 },
+        "lattice":            { "description": "0398 §3.5. pergola: a trellis on the named sides.", "enum": ["none", "back", "back_and_sides"] },
+        "attached":           { "description": "0398 §3.5. pergola: drops the two back posts for a wall ledger.", "type": "boolean" },
+        "burners":            { "description": "0397 §2.1. gas_grill: sets the firebox width; the footprint is derived.", "type": "integer", "minimum": 2, "maximum": 6 },
+        "grill_shelves":      { "description": "0397 §2.1. gas_grill: side shelves that extend the footprint (none on a built-in).", "enum": ["none", "left", "right", "both"] },
+        "side_burner":        { "description": "0397 §2.1. gas_grill: a single burner on a side shelf.", "type": "boolean" },
+        "grill_base":         { "description": "0397 §2.1. gas_grill: a wheeled cart, or built in (no cart, wheels or shelves).", "enum": ["cart", "built_in"] },
+        "grill_finish":       { "description": "0397 §2.1. gas_grill: stainless or black.", "enum": ["stainless", "black"] },
+        "lid":                { "description": "0397 §2.1. gas_grill: the dome closed, or stood up open.", "enum": ["closed", "open"] },
+        "span_in":            { "description": "0397 §2.2. ceiling_fan: the blade sweep; the footprint is span x span.", "type": "number", "minimum": 36, "maximum": 72 },
+        "blades":             { "description": "0397 §2.2. ceiling_fan: blade count.", "type": "integer", "minimum": 3, "maximum": 5 },
+        "downrod_in":         { "description": "0397 §2.2. ceiling_fan: ceiling to the fan; 0 is a hugger.", "type": "number", "minimum": 0, "maximum": 36 },
+        "light":              { "description": "0397 §2.2. ceiling_fan: a light kit makes it a real light.", "enum": ["none", "kit"] },
+        "fan_finish":         { "description": "0397 §2.2. ceiling_fan: the fan body finish.", "enum": ["white", "black", "nickel", "bronze"] },
+        "blade_finish":       { "description": "0397 §2.2. ceiling_fan: blades matching the fan, or wood.", "enum": ["same", "wood"] }
       }
     },
 

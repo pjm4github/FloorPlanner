@@ -440,6 +440,60 @@ class CabinetKind(ParametricKind):
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))
+        if model == "ceiling_fan":
+            return [
+                size("span_in", "Blade sweep", 36.0, 72.0, 1.0,
+                     "Tip to tip; the footprint is this square."),
+                ParamSpec("blades", "Blades", INT, d["blades"], minimum=3,
+                          maximum=5, step=1),
+                size("downrod_in", "Downrod", 0.0, 36.0, 1.0,
+                     "0 is a hugger, mounted tight to the ceiling. A long "
+                     "downrod on a standard ceiling drops the blades below 84 in."),
+                ParamSpec("light", "Light", ENUM, d["light"],
+                          choices=(("kit", "Light kit"), ("none", "No light"))),
+                ParamSpec("fan_finish", "Finish", ENUM, d["fan_finish"],
+                          choices=(("white", "White"), ("black", "Black"),
+                                   ("nickel", "Nickel"), ("bronze", "Bronze"))),
+                ParamSpec("blade_finish", "Blades", ENUM, d["blade_finish"],
+                          choices=(("same", "Same as the fan"), ("wood", "Wood"))),
+            ]
+        if model == "gas_grill":
+            return [
+                ParamSpec("burners", "Burners", INT, d["burners"], minimum=2,
+                          maximum=6, step=1,
+                          tooltip="Sets the firebox width; about 9 in each."),
+                ParamSpec("grill_shelves", "Side shelves", ENUM,
+                          d["grill_shelves"],
+                          choices=(("none", "None"), ("left", "Left"),
+                                   ("right", "Right"), ("both", "Both")),
+                          enabled_fn=lambda v: v.get("grill_base") != "built_in"),
+                ParamSpec("side_burner", "Side burner", BOOL, d["side_burner"],
+                          enabled_fn=lambda v: v.get("grill_base") != "built_in"
+                          and v.get("grill_shelves", "none") != "none",
+                          tooltip="A single burner on a side shelf."),
+                ParamSpec("grill_base", "Base", ENUM, d["grill_base"],
+                          choices=(("cart", "Cart (wheels and doors)"),
+                                   ("built_in", "Built in (no cart)"))),
+                ParamSpec("grill_finish", "Finish", ENUM, d["grill_finish"],
+                          choices=(("stainless", "Stainless"), ("black", "Black"))),
+                ParamSpec("lid", "Lid", ENUM, d["lid"],
+                          choices=(("closed", "Closed"), ("open", "Open"))),
+            ]
+        if model == "pergola":
+            return [
+                size("width_in", "Width", 72.0, 288.0, 1.0),
+                size("depth_in", "Depth", 72.0, 240.0, 1.0),
+                size("height_in", "Height", 84.0, 120.0, 1.0,
+                     "Floor to the top of the beams."),
+                size("rafter_spacing_in", "Rafter spacing", 12.0, 24.0, 1.0,
+                     "On centre, across the depth."),
+                ParamSpec("lattice", "Lattice", ENUM, d["lattice"],
+                          choices=(("none", "None"), ("back", "Back"),
+                                   ("back_and_sides", "Back and sides"))),
+                ParamSpec("attached", "Attached to a wall", BOOL, d["attached"],
+                          tooltip="Drops the two back posts for a ledger fixed "
+                                  "to the wall behind it."),
+            ]
         if model == "corner_desk":
             return [
                 size("width_in", "Side along the wall", 36.0, 96.0, 1.0,
@@ -663,6 +717,12 @@ class CabinetKind(ParametricKind):
             return {"prims": cg.umbrella_table_plan(st)}
         if self.type == "fixture" and st["model"] == "picture_trio":
             return {"prims": cg.picture_trio_plan(st)}
+        if self.type == "fixture" and st["model"] == "pergola":
+            return {"prims": cg.pergola_plan(st)}
+        if self.type == "fixture" and st["model"] == "gas_grill":
+            return {"prims": cg.gas_grill_plan(st)}
+        if self.type == "fixture" and st["model"] == "ceiling_fan":
+            return {"prims": cg.ceiling_fan_plan(st)}
         return None
 
     # -- evaluation ----------------------------------------------------------
@@ -711,6 +771,16 @@ class CabinetKind(ParametricKind):
                     "tub.proportion", ADVISORY,
                     "The tub is wider than it is long; the filler stands at "
                     "the end of its length.", field="width_in"))
+            if st["model"] == "ceiling_fan":
+                under = ceiling - st["downrod_in"] - 11.0
+                if under < 84.0 - 1e-6:
+                    cure = max(ceiling - 95.0, 0.0)
+                    findings.append(Finding(
+                        "fan.clearance", ADVISORY,
+                        f"The blades are {_fmt(under)} in above the floor; a "
+                        f"downrod of {_fmt(cure)} in or less keeps 84 in (7 ft) "
+                        f"of headroom.", actual=under, limit=84.0,
+                        field="downrod_in"))
             return derived, findings
         if st["type"] == "island":
             seats, w = int(st["seats"]), st["width_in"]
@@ -823,7 +893,9 @@ class CabinetKind(ParametricKind):
                     "plant_floor": "Floor plant", "plant_small": "Potted plant",
                     "table_arrangement": "Table arrangement",
                     "floor_vase": "Floor vase",
-                    "picture_trio": "Picture arrangement"}[st["model"]]
+                    "picture_trio": "Picture arrangement",
+                    "pergola": "Pergola", "gas_grill": "Gas grill",
+                    "ceiling_fan": "Ceiling fan"}[st["model"]]
             rows = [("Fixture", name),
                     ("Size", f"{_fmt(w)} x {_fmt(d)} x {_fmt(st['height_in'])} in")]
             if st["model"] == "bathtub":
@@ -838,6 +910,21 @@ class CabinetKind(ParametricKind):
                 rows.append(("Pictures", sizes + " in"))
             if st["model"] == "wall_tv":
                 rows.append(("Screen", f"{_fmt(st['size_in'])} in diagonal"))
+            if st["model"] == "gas_grill":
+                rows.append(("Burners", f"{int(st['burners'])}"
+                             + (" + side burner" if st["side_burner"] else "")))
+                rows.append(("Base", "built in" if st["grill_base"] == "built_in"
+                             else "cart"))
+            if st["model"] == "ceiling_fan":
+                rows = [("Fixture", name),
+                        ("Sweep", f"{_fmt(st['span_in'])} in, {int(st['blades'])} "
+                                  f"blades"),
+                        ("Mount", "hugger" if st["downrod_in"] <= 0
+                                  else f"{_fmt(st['downrod_in'])} in downrod"),
+                        ("Light", "kit" if st["light"] == "kit" else "none")]
+                if derived.get("ceiling"):
+                    under = derived["ceiling"] - st["downrod_in"] - 11.0
+                    rows.append(("Blades above floor", f"{_fmt(under)} in"))
             if st["model"] in ("armchair", "wicker_seat", "umbrella_table"):
                 rows.append(("Fabric", _material_label(mats["upholstery"])))
             if st["model"] == "corner_desk":
