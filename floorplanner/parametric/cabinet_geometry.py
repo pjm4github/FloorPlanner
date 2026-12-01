@@ -124,7 +124,9 @@ FIXTURE_MODELS = ("toilet", "bathtub", "bookshelf", "fireplace", "grab_bar",
                   "plant_floor", "plant_small", "table_arrangement", "floor_vase",
                   "picture_trio",
                   # 0397 §2 / 0398 §3.5: outdoor
-                  "pergola", "gas_grill", "ceiling_fan")
+                  "pergola", "gas_grill", "ceiling_fan",
+                  # 0398 §3: landscape
+                  "tree", "shrub", "firepit")
 # 0376: a tub's style, what closes it in, and its shower; a picture's subject;
 # what stands in a floor vase; how three pictures are hung as one arrangement
 TRIO_ORDERS = (("ascending", "2 - 3 - 4, smallest on the left"),
@@ -224,6 +226,16 @@ MATERIALS = {
     "foliage_dark":  {"colour": [0.14, 0.33, 0.16, 1.0], "roughness": 0.85, "metalness": 0.0},
     "terracotta":    {"colour": [0.72, 0.40, 0.26, 1.0], "roughness": 0.85, "metalness": 0.0},
     "soil":          {"colour": [0.20, 0.14, 0.10, 1.0], "roughness": 0.95, "metalness": 0.0},
+    # 0398 §2.5 / §3: the landscape palette -- leaf greens, conifer greens,
+    # bark, two stones (the firepit) and two flame emissives
+    "leaf_light":    {"colour": [0.46, 0.63, 0.30, 1.0], "roughness": 0.82, "metalness": 0.0},
+    "leaf_warm":     {"colour": [0.55, 0.60, 0.26, 1.0], "roughness": 0.82, "metalness": 0.0},
+    "conifer":       {"colour": [0.18, 0.37, 0.29, 1.0], "roughness": 0.84, "metalness": 0.0},
+    "conifer_dark":  {"colour": [0.11, 0.26, 0.21, 1.0], "roughness": 0.84, "metalness": 0.0},
+    "bark":          {"colour": [0.38, 0.27, 0.18, 1.0], "roughness": 0.92, "metalness": 0.0},
+    "stone_1":       {"colour": [0.56, 0.54, 0.51, 1.0], "roughness": 0.88, "metalness": 0.0},
+    "stone_2":       {"colour": [0.42, 0.40, 0.38, 1.0], "roughness": 0.88, "metalness": 0.0},
+    "ash":           {"colour": [0.33, 0.32, 0.31, 1.0], "roughness": 0.95, "metalness": 0.0},
     "curtain":       {"colour": [0.90, 0.92, 0.93, 1.0], "roughness": 0.80, "metalness": 0.0},
     "art_cream":     {"colour": [0.93, 0.90, 0.82, 1.0], "roughness": 0.80, "metalness": 0.0},
     "art_blue":      {"colour": [0.17, 0.33, 0.55, 1.0], "roughness": 0.80, "metalness": 0.0},
@@ -410,6 +422,14 @@ PRESETS = {
                     "depth_in": 52, "height_in": 14, "span_in": 52, "blades": 5,
                     "downrod_in": 0, "light": "kit", "fan_finish": "white",
                     "blade_finish": "same"},
+    # 0398 §3: landscape -- a tree (canopy is the footprint), a shrub, a firepit.
+    "tree": {"type": "fixture", "model": "tree", "width_in": 168, "depth_in": 168,
+             "height_in": 240, "species": "broadleaf", "canopy_in": 168},
+    "shrub": {"type": "fixture", "model": "shrub", "width_in": 54, "depth_in": 54,
+              "height_in": 42, "shrub_form": "rounded"},
+    "firepit": {"type": "fixture", "model": "firepit", "width_in": 48,
+                "depth_in": 48, "height_in": 14, "firepit_shape": "round",
+                "fuel": "wood", "lit": True},
     # decor.  What stands on a table says how high that table is, the way a
     # table lamp does: `floor_to_bottom_in`.
     "wall_art": {"type": "fixture", "model": "wall_art", "wall_mounted": True,
@@ -508,6 +528,9 @@ STATE_DEFAULTS = {
     # 0397 §2.2: ceiling fan
     "span_in": 52.0, "blades": 5, "downrod_in": 0.0, "light": "kit",
     "fan_finish": "white", "blade_finish": "same",
+    # 0398 §3: landscape
+    "species": "broadleaf", "canopy_in": 168.0, "shrub_form": "rounded",
+    "firepit_shape": "round", "fuel": "wood",
 }
 FRONTS = ("doors", "drawer_over_doors", "drawers", "false_front")
 _ENUMS = {
@@ -548,6 +571,9 @@ _ENUMS = {
     "light": ("none", "kit"),
     "fan_finish": ("white", "black", "nickel", "bronze"),
     "blade_finish": ("same", "wood"),
+    "species": ("broadleaf", "conifer"),
+    "shrub_form": ("rounded", "upright"),
+    "firepit_shape": ("round", "square"), "fuel": ("wood", "gas"),
 }
 _ENUMS.update({key: tuple(row[0] for row in ISLAND_SLOTS)
                for key in ISLAND_SLOT_KEYS})
@@ -555,7 +581,7 @@ _NUMBERS = ("width_in", "depth_in", "height_in", "toe_kick_h_in",
             "toe_kick_d_in", "top_thickness_in", "top_overhang_in",
             "backsplash_in", "floor_to_bottom_in", "lumens", "size_in",
             "drop_in", "length_in", "wing_in", "gap_in", "rafter_spacing_in",
-            "span_in", "downrod_in")
+            "span_in", "downrod_in", "canopy_in")
 
 
 @dataclass(frozen=True)
@@ -818,6 +844,18 @@ def normalize_state(state, preset=None):
             out["downrod_in"] = min(max(out["downrod_in"], 0.0), 36.0)
             out["width_in"] = out["depth_in"] = out["span_in"]
             out["height_in"] = 14.0
+        elif model == "tree":
+            out["height_in"] = min(max(out["height_in"], 96.0), 480.0)
+            out["canopy_in"] = min(max(out["canopy_in"], 48.0), 360.0)
+            out["width_in"] = out["depth_in"] = out["canopy_in"]   # footprint = canopy
+        elif model == "shrub":
+            out["width_in"] = min(max(out["width_in"], 18.0), 96.0)
+            out["height_in"] = min(max(out["height_in"], 18.0), 96.0)
+            out["depth_in"] = out["width_in"]                      # round footprint
+        elif model == "firepit":
+            out["width_in"] = min(max(out["width_in"], 30.0), 60.0)
+            out["height_in"] = min(max(out["height_in"], 10.0), 20.0)
+            out["depth_in"] = out["width_in"]
         elif model == "pergola":
             out["width_in"] = min(max(out["width_in"], 72.0), 288.0)
             out["depth_in"] = min(max(out["depth_in"], 72.0), 240.0)
@@ -1003,7 +1041,10 @@ def resolve_materials(st, room_style=None):
                 "terracotta", "soil", "curtain", "fp_log", "art_cream", "art_blue",
                 "art_sky", "art_ochre", "art_red", "art_green", "art_charcoal",
                 # 0397 §2.1: a grill's grates, knobs, wheels and legs
-                "metal")}}
+                "metal",
+                # 0398 §3: the landscape palette
+                "leaf_light", "leaf_warm", "conifer", "conifer_dark", "bark",
+                "stone_1", "stone_2", "ash")}}
 
 
 # --------------------------------------------------------------------------
@@ -2610,6 +2651,39 @@ def gas_grill_plan(st):
     return prims
 
 
+def _circle_pts(cx, cf, r, n=24):
+    return [(cx + r * math.cos(2.0 * math.pi * i / n),
+             cf + r * math.sin(2.0 * math.pi * i / n)) for i in range(n)]
+
+
+def tree_plan(st):
+    """0398 §3.1: the canopy as an OPEN dashed circle with the trunk, so what
+    stands under the tree still shows."""
+    c = st["canopy_in"] / 2.0
+    return [("poly", "dashed", _circle_pts(0.0, c, c)),
+            ("dot", 0.0, c, max(st["height_in"] * 0.02, 2.0))]
+
+
+def shrub_plan(st):
+    """0398 §3.2: a soft dashed mound outline."""
+    c = st["width_in"] / 2.0
+    return [("poly", "dashed", _circle_pts(0.0, c, c)),
+            ("poly", "dashed", _circle_pts(0.0, c, c * 0.6))]
+
+
+def firepit_plan(st):
+    """0398 §3.4: the ring (round or square) with the fire at the centre."""
+    c = st["width_in"] / 2.0
+    if st["firepit_shape"] == "square":
+        ring = ("outline", -c, 0.0, c, 2.0 * c)
+    else:
+        ring = ("poly", "solid", _circle_pts(0.0, c, c))
+    prims = [ring]
+    if st["lit"]:
+        prims.append(("dot", 0.0, c, c * 0.35))
+    return prims
+
+
 def ceiling_fan_plan(st):
     """0397 §2.2: the sweep as a dashed circle, the blades, and the hub -- so
     what stands under the fan still shows."""
@@ -3182,6 +3256,159 @@ def _ceiling_fan(parts, st, ceiling_in):
               blade_z + 0.3, n=16)
 
 
+def _seed(st, *extra):
+    """A stable int seed from a kind's state, so a clump's roughness is fixed by
+    the kind and its parameters (0398 §2.2) -- the same state, the same mesh."""
+    key = (st.get("model"), st.get("species"), st.get("form"), st.get("shape"),
+           round(st.get("height_in", 0.0), 2), round(st.get("width_in", 0.0), 2),
+           round(st.get("canopy_in", 0.0), 2)) + extra
+    return abs(hash(key)) % (2 ** 31)
+
+
+def _ring_pts(cx, cf, radius, n):
+    """`n` (x, f) points evenly round a circle -- a ring for `frustum`."""
+    return [(cx + radius * math.cos(2.0 * math.pi * i / n),
+             cf + radius * math.sin(2.0 * math.pi * i / n)) for i in range(n)]
+
+
+def _tree(parts, st):
+    """0398 §3.1: a tree. Broadleaf -- a tapered trunk, a few leaning limbs, a
+    crown of clumps in several greens. Conifer -- a short trunk and a stack of
+    overlapping cones. The footprint is the canopy (`canopy_in` square)."""
+    h, c = st["height_in"], st["canopy_in"]
+    r = c / 2.0
+    cx, cf = 0.0, r                               # centred; f spans 0..canopy
+    seed = _seed(st)
+    if st["species"] == "conifer":
+        trunk_h = h * 0.10
+        parts.append(frustum("trunk", "bark", _ring_pts(cx, cf, h * 0.018, 8),
+                             0.0, _ring_pts(cx, cf, h * 0.010, 8), trunk_h))
+        n = 6
+        for i in range(n):
+            z0 = trunk_h + (h - trunk_h) * i / n
+            z1 = trunk_h + (h - trunk_h) * min(i + 1.25, n) / n
+            rad = r * (1.0 - 0.85 * i / float(n))  # the bottom cone spans the canopy
+            mat = "conifer" if i % 2 == 0 else "conifer_dark"
+            # 16 (divisible by 4) so a ring vertex lands on each axis -> the
+            # footprint is exactly canopy x canopy and its near edge is f = 0
+            parts.append(frustum(f"cone-{i}", mat, _ring_pts(cx, cf, rad, 16),
+                                 z0, _ring_pts(cx, cf, rad * 0.12, 16), z1))
+    else:                                         # broadleaf
+        trunk_h = h * 0.42
+        parts.append(frustum("trunk", "bark", _ring_pts(cx, cf, h * 0.026, 8),
+                             0.0, _ring_pts(cx, cf, h * 0.013, 8), trunk_h))
+        # a thin canopy disc at the crown's waist pins the canopy footprint; the
+        # clumps below cover it, so what reads is the blob, not the disc
+        crown_waist = trunk_h + (h - trunk_h) / 2.0
+        ring = _ring_pts(cx, cf, r, 16)
+        parts.append(frustum("canopy", "foliage_dark", ring, crown_waist - 0.3,
+                             ring, crown_waist + 0.3))
+        rng = random.Random(seed)
+        for i in range(5):                        # limbs leaning out into the crown
+            th = 2.0 * math.pi * i / 5 + rng.random() * 0.6
+            lx = cx + r * 0.35 * math.cos(th)
+            lf = cf + r * 0.35 * math.sin(th)
+            parts.append(rod(f"limb-{i}", "bark", (cx, cf, trunk_h * 0.65),
+                             (lx, lf, trunk_h + r * 0.25), max(h * 0.007, 0.6)))
+        greens = ("foliage", "foliage_dark", "leaf_light", "leaf_warm")
+        crown_z = trunk_h + (h - trunk_h) / 2.0
+        half = (h - trunk_h) / 2.0
+        for i in range(40):                       # a crown filling a soft ellipsoid
+            g = random.Random(seed + 101 + i)
+            # kept inside the canopy radius (reach = rr + size/2*(1+rough) < r),
+            # so the disc, not a stray clump, defines the footprint
+            rr = r * (0.20 + 0.52 * g.random())
+            ang = 2.0 * math.pi * g.random()
+            zt = g.random() * 2.0 - 1.0
+            flat = math.sqrt(max(1.0 - zt * zt, 0.0))
+            px = cx + rr * flat * math.cos(ang)
+            pf = cf + rr * flat * math.sin(ang)
+            pz = crown_z + zt * half * 0.92
+            sz = r * (0.16 + 0.12 * g.random())
+            parts.append(clump(f"leaf-{i}", greens[i % 4], (px, pf, pz), sz,
+                               seed + i, rough=0.32))
+
+
+def _shrub(parts, st):
+    """0398 §3.2: a shrub -- a few clumps, no trunk showing. `shrub_form`
+    rounded (a mound) or upright. A thin base disc at the ground pins the
+    width x width footprint and the clumps mound above it."""
+    w, h = st["width_in"], st["height_in"]
+    r = w / 2.0
+    cx, cf = 0.0, r
+    seed = _seed(st)
+    upright = st["shrub_form"] == "upright"
+    ring = _ring_pts(cx, cf, r, 16)               # z=0 disc: footprint + ground
+    parts.append(frustum("base", "foliage_dark", ring, 0.0, ring, 0.6))
+    greens = ("foliage", "foliage_dark", "leaf_light", "leaf_warm")
+    n = 13
+    for i in range(n):
+        g = random.Random(seed + 7 + i)
+        rr = r * (0.12 + 0.50 * g.random())
+        ang = 2.0 * math.pi * g.random()
+        t = g.random()
+        flat = (1.0 - 0.45 * t) if upright else math.sqrt(max(1.0 - t * t, 0.0))
+        px = cx + rr * flat * math.cos(ang)
+        pf = cf + rr * flat * math.sin(ang)
+        sz = r * (0.26 + 0.16 * g.random())
+        # never dip below the ground: the base disc stays the lowest part
+        pz = max(h * (0.18 + 0.72 * t), sz * 0.7)
+        parts.append(clump(f"clump-{i}", greens[i % 4], (px, pf, pz), sz,
+                           seed + i, rough=0.30))
+
+
+def _firepit(parts, st):
+    """0398 §3.4: a firepit -- a ring of stone blocks, ash, and logs (wood) or a
+    burner pan (gas). `lit` adds flames (and makes it a light, via light_source).
+    A thin ash disc at the ground pins the round/square footprint."""
+    w, h = st["width_in"], st["height_in"]
+    r = w / 2.0
+    cx, cf = 0.0, r
+    square = st["firepit_shape"] == "square"
+    if square:                                    # a square footprint ring
+        ash_ring = [(cx - r, cf - r), (cx + r, cf - r),
+                    (cx + r, cf + r), (cx - r, cf + r)]
+    else:
+        ash_ring = _ring_pts(cx, cf, r, 16)
+    parts.append(frustum("ash", "ash", ash_ring, 0.0, ash_ring, 1.5))
+    # the stone ring, inside the ash pad so the pad stays the footprint-definer
+    if square:                                    # a wall per side, flush to the edge
+        wall = 3.0
+        _add(parts, "stone-0", "stone_1", -r, r, 0.0, wall, 0.0, h)
+        _add(parts, "stone-1", "stone_2", -r, r, 2.0 * r - wall, 2.0 * r, 0.0, h)
+        _add(parts, "stone-2", "stone_1", -r, -r + wall, 0.0, 2.0 * r, 0.0, h)
+        _add(parts, "stone-3", "stone_2", r - wall, r, 0.0, 2.0 * r, 0.0, h)
+    else:                                         # 12 blocks round the circle
+        br = r - 4.0
+        for i in range(12):
+            th = 2.0 * math.pi * i / 12
+            sx, sf = cx + br * math.cos(th), cf + br * math.sin(th)
+            mat = "stone_1" if i % 2 == 0 else "stone_2"
+            _add(parts, f"stone-{i}", mat, sx - 2.6, sx + 2.6, sf - 2.6, sf + 2.6,
+                 0.0, h)
+    inner_r = r - 7.0
+    if st["fuel"] == "gas":
+        inner = _ring_pts(cx, cf, inner_r, 12)
+        parts.append(frustum("pan", "metal", inner, 1.5, inner, 2.5))
+    else:
+        seed = _seed(st)
+        rng = random.Random(seed)
+        for i in range(4):                        # crossed logs
+            th = math.pi * i / 4 + rng.random() * 0.3
+            dx, dy = math.cos(th) * inner_r, math.sin(th) * inner_r
+            parts.append(rod(f"log-{i}", "fp_log", (cx - dx, cf - dy, 2.5),
+                             (cx + dx, cf + dy, 3.5), 1.4))
+    if st["lit"]:
+        seed = _seed(st, "flame")
+        for i in range(5):                        # flame clumps rising from centre
+            g = random.Random(seed + i)
+            fx = cx + (g.random() - 0.5) * inner_r * 0.5
+            ff = cf + (g.random() - 0.5) * inner_r * 0.5
+            parts.append(clump(f"flame-{i}", "flame",
+                               (fx, ff, h + 3.0 + i * 2.0),
+                               (5.0, 5.0, 10.0 + i), seed + 50 + i, rough=0.4))
+
+
 _FIXTURE_BUILDERS = {"toilet": _toilet, "bathtub": _bathtub,
                      "corner_desk": _corner_desk, "armchair": _armchair,
                      "wicker_seat": _wicker_seat, "wicker_table": _wicker_table,
@@ -3190,7 +3417,8 @@ _FIXTURE_BUILDERS = {"toilet": _toilet, "bathtub": _bathtub,
                      "plant_floor": _plant_floor, "plant_small": _plant_small,
                      "table_arrangement": _table_arrangement,
                      "floor_vase": _floor_vase, "picture_trio": _picture_trio,
-                     "pergola": _pergola, "gas_grill": _gas_grill,
+                     "pergola": _pergola, "gas_grill": _gas_grill, "tree": _tree,
+                     "shrub": _shrub, "firepit": _firepit,
                      "bookshelf": _bookshelf, "fireplace": _fireplace,
                      "grab_bar": _grab_bar, "desk": _desk,
                      "office_chair": _office_chair, "office_set": _office_set,
@@ -3268,6 +3496,14 @@ def light_source(st, ceiling_in=96.0):
     (x, f, z in the cabinet frame), `colour` (r, g, b in 0..1), `lumens`,
     `kind` ("point" or "spot", a spot aims straight down) and `cone_deg`.
     None for anything that is not a light, or is switched to zero output."""
+    if st.get("type") == "fixture" and st.get("model") == "firepit":
+        # 0398 §3.4: a lit firepit IS a light, as a table lamp is -- a warm
+        # source just above the pit
+        if not st.get("lit"):
+            return None
+        return {"pos": (0.0, st["width_in"] / 2.0, st["height_in"] + 6.0),
+                "colour": (1.0, 0.48, 0.17), "lumens": 600.0,
+                "kind": "point", "cone_deg": 180.0}
     if st.get("type") == "fixture" and st.get("model") == "ceiling_fan":
         # 0397 §2.2: a fan with the light kit IS a light, as a table lamp is
         if st.get("light") != "kit":

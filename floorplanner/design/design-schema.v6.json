@@ -493,7 +493,7 @@
     },
 
     "fixture_state": {
-      "description": "0338 (0397 §2 / 0398 §3.5 add the pergola). DECLARED, NOT ENFORCED: the keys a fixture's `furnishing.state` may carry (kinds toilet, bathtub, bookshelf, gas_fireplace, grab_bar, desk, office_chair, office_set, pedal_bin, dog_crate, sofa_table, the 0376 sunroom/decor kinds, pergola, gas_grill, and ceiling_fan). Every key is optional; the application validates and falls back (cabinet_geometry.normalize_state).",
+      "description": "0338 (0397 §2 / 0398 §3.5 add the pergola). DECLARED, NOT ENFORCED: the keys a fixture's `furnishing.state` may carry (kinds toilet, bathtub, bookshelf, gas_fireplace, grab_bar, desk, office_chair, office_set, pedal_bin, dog_crate, sofa_table, the 0376 sunroom/decor kinds, pergola, gas_grill, ceiling_fan, and the 0398 landscape kinds tree/shrub/firepit). Every key is optional; the application validates and falls back (cabinet_geometry.normalize_state).",
       "type": "object",
       "additionalProperties": true,
       "properties": {
@@ -530,7 +530,12 @@
         "downrod_in":         { "description": "0397 §2.2. ceiling_fan: ceiling to the fan; 0 is a hugger.", "type": "number", "minimum": 0, "maximum": 36 },
         "light":              { "description": "0397 §2.2. ceiling_fan: a light kit makes it a real light.", "enum": ["none", "kit"] },
         "fan_finish":         { "description": "0397 §2.2. ceiling_fan: the fan body finish.", "enum": ["white", "black", "nickel", "bronze"] },
-        "blade_finish":       { "description": "0397 §2.2. ceiling_fan: blades matching the fan, or wood.", "enum": ["same", "wood"] }
+        "blade_finish":       { "description": "0397 §2.2. ceiling_fan: blades matching the fan, or wood.", "enum": ["same", "wood"] },
+        "species":            { "description": "0398 §3.1. tree: broadleaf (trunk, limbs, leafy crown) or conifer (cones).", "enum": ["broadleaf", "conifer"] },
+        "canopy_in":          { "description": "0398 §3.1. tree: the canopy spread; the footprint is canopy x canopy.", "type": "number", "minimum": 48, "maximum": 360 },
+        "shrub_form":         { "description": "0398 §3.2. shrub: a rounded mound or an upright bush.", "enum": ["rounded", "upright"] },
+        "firepit_shape":      { "description": "0398 §3.4. firepit: a round or square ring.", "enum": ["round", "square"] },
+        "fuel":               { "description": "0398 §3.4. firepit: wood logs or a gas burner pan.", "enum": ["wood", "gas"] }
       }
     },
 

@@ -440,6 +440,33 @@ class CabinetKind(ParametricKind):
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))
+        if model == "tree":
+            return [
+                ParamSpec("species", "Species", ENUM, d["species"],
+                          choices=(("broadleaf", "Broadleaf"),
+                                   ("conifer", "Conifer"))),
+                size("height_in", "Height", 96.0, 480.0, 1.0),
+                size("canopy_in", "Canopy spread", 48.0, 360.0, 1.0,
+                     "Tip to tip; the footprint is this square."),
+            ]
+        if model == "shrub":
+            return [
+                ParamSpec("shrub_form", "Form", ENUM, d["shrub_form"],
+                          choices=(("rounded", "Rounded"), ("upright", "Upright"))),
+                size("width_in", "Width", 18.0, 96.0, 1.0),
+                size("height_in", "Height", 18.0, 96.0, 1.0),
+            ]
+        if model == "firepit":
+            return [
+                ParamSpec("firepit_shape", "Shape", ENUM, d["firepit_shape"],
+                          choices=(("round", "Round"), ("square", "Square"))),
+                size("width_in", "Size", 30.0, 60.0, 1.0),
+                size("height_in", "Wall height", 10.0, 20.0, 1.0),
+                ParamSpec("fuel", "Fuel", ENUM, d["fuel"],
+                          choices=(("wood", "Wood (logs)"), ("gas", "Gas (burner)"))),
+                ParamSpec("lit", "Lit", BOOL, d["lit"],
+                          tooltip="Shows flames and makes it a light."),
+            ]
         if model == "ceiling_fan":
             return [
                 size("span_in", "Blade sweep", 36.0, 72.0, 1.0,
@@ -723,6 +750,12 @@ class CabinetKind(ParametricKind):
             return {"prims": cg.gas_grill_plan(st)}
         if self.type == "fixture" and st["model"] == "ceiling_fan":
             return {"prims": cg.ceiling_fan_plan(st)}
+        if self.type == "fixture" and st["model"] == "tree":
+            return {"prims": cg.tree_plan(st)}
+        if self.type == "fixture" and st["model"] == "shrub":
+            return {"prims": cg.shrub_plan(st)}
+        if self.type == "fixture" and st["model"] == "firepit":
+            return {"prims": cg.firepit_plan(st)}
         return None
 
     # -- evaluation ----------------------------------------------------------
@@ -895,7 +928,8 @@ class CabinetKind(ParametricKind):
                     "floor_vase": "Floor vase",
                     "picture_trio": "Picture arrangement",
                     "pergola": "Pergola", "gas_grill": "Gas grill",
-                    "ceiling_fan": "Ceiling fan"}[st["model"]]
+                    "ceiling_fan": "Ceiling fan", "tree": "Tree",
+                    "shrub": "Shrub", "firepit": "Firepit"}[st["model"]]
             rows = [("Fixture", name),
                     ("Size", f"{_fmt(w)} x {_fmt(d)} x {_fmt(st['height_in'])} in")]
             if st["model"] == "bathtub":
@@ -915,6 +949,16 @@ class CabinetKind(ParametricKind):
                              + (" + side burner" if st["side_burner"] else "")))
                 rows.append(("Base", "built in" if st["grill_base"] == "built_in"
                              else "cart"))
+            if st["model"] == "tree":
+                rows = [("Fixture", name),
+                        ("Species", st["species"]),
+                        ("Height", f"{_fmt(st['height_in'])} in"),
+                        ("Canopy", f"{_fmt(st['canopy_in'])} in")]
+            if st["model"] == "shrub":
+                rows.append(("Form", st["shrub_form"]))
+            if st["model"] == "firepit":
+                rows.append(("Fuel", st["fuel"]))
+                rows.append(("Lit", "yes" if st["lit"] else "no"))
             if st["model"] == "ceiling_fan":
                 rows = [("Fixture", name),
                         ("Sweep", f"{_fmt(st['span_in'])} in, {int(st['blades'])} "

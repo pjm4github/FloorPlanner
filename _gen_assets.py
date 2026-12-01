@@ -366,6 +366,16 @@ FURNISHINGS = [
      [L(26, 26, 49, 26, 5), L(26, 26, 33.1, 47.9, 5), L(26, 26, 7.4, 39.5, 5),
       L(26, 26, 7.4, 12.5, 5), L(26, 26, 33.1, 4.1, 5),
       Ci(26, 26, 5.5, FILL, 1.0), Ci(26, 26, 3.4, "#fff2cc", 0.5)]),
+    # 0398 §3: landscape -- a tree (canopy + trunk), a shrub, a firepit. Each is
+    # one connected body: the inner marks overlap the outer circle.
+    ("tree", "Tree", "Outdoor", 168, 168,
+     [Ci(84, 84, 80, "#4a7a3a", 1.0), Ci(84, 84, 56, "#5c8f44", 0.6),
+      Ci(84, 84, 6, "#5a4030", 1.0)]),
+    ("shrub", "Shrub", "Outdoor", 54, 54,
+     [Ci(27, 27, 25, "#4a7a3a", 1.0), Ci(27, 27, 15, "#5c8f44", 0.6)]),
+    ("firepit", "Firepit", "Outdoor", 48, 48,
+     [Ci(24, 24, 22, "#8a8782", 1.0), Ci(24, 24, 15, "#5c5a57", 0.8),
+      Ci(24, 24, 9, "#ff7a1a", 0.6)]),
     ("large_tv", "Wall TV 75\"", "Living", 66, 4,
      [R(0.5, 0.5, 65, 3, 0.4, sw=1.3),                          # flat panel
       L(2, 3, 64, 3, 0.3),                                      # screen face
@@ -1126,6 +1136,10 @@ SOLIDS = {
     "plant_floor":            (60,      0, "box",       "foliage"),
     "plant_small":            (14,     30, "box",       "foliage"),
     "table_arrangement":      (18,     30, "box",       "foliage"),
+    # 0398 §3: landscape (parametric; these are the fallback boxes)
+    "tree":                   (240,     0, "box",       "foliage"),
+    "shrub":                  (42,      0, "box",       "foliage"),
+    "firepit":                (14,      0, "box",       "stone"),
     "floor_vase":             (30,      0, "box",       "porcelain"),
     # swim_spa and whirlpool are VESSELS (0018): each BODY MATERIAL changes
     # from "water" -- which made the whole tub translucent, surround
@@ -1199,6 +1213,15 @@ MATERIALS = {
                   "roughness": 0.35, "metalness": 0.85},
     "stone":     {"colour": [0.55, 0.53, 0.50, 1.00],
                   "roughness": 0.85, "metalness": 0.00},
+    # 0398 §3: the landscape palette (mirrors cabinet_geometry.MATERIALS)
+    "leaf_light": {"colour": [0.46, 0.63, 0.30, 1.00], "roughness": 0.82, "metalness": 0.00},
+    "leaf_warm":  {"colour": [0.55, 0.60, 0.26, 1.00], "roughness": 0.82, "metalness": 0.00},
+    "conifer":    {"colour": [0.18, 0.37, 0.29, 1.00], "roughness": 0.84, "metalness": 0.00},
+    "conifer_dark": {"colour": [0.11, 0.26, 0.21, 1.00], "roughness": 0.84, "metalness": 0.00},
+    "bark":       {"colour": [0.38, 0.27, 0.18, 1.00], "roughness": 0.92, "metalness": 0.00},
+    "stone_1":    {"colour": [0.56, 0.54, 0.51, 1.00], "roughness": 0.88, "metalness": 0.00},
+    "stone_2":    {"colour": [0.42, 0.40, 0.38, 1.00], "roughness": 0.88, "metalness": 0.00},
+    "ash":        {"colour": [0.33, 0.32, 0.31, 1.00], "roughness": 0.95, "metalness": 0.00},
     "vehicle":   {"colour": [0.26, 0.28, 0.32, 1.00],
                   "roughness": 0.45, "metalness": 0.30},
     "screen":    {"colour": [0.10, 0.11, 0.13, 1.00],
@@ -1881,8 +1904,11 @@ def main():
                   "gas_water_heater", "electric_water_heater", "water_softener",
                   "gas_tank", "oil_tank", "electric_panel", "car_charger",
                   "battery_wall", "well_pump", "heat_exchanger"]),
-        # 0397 §2 / 0398 §3.5: the grill, the pergola, and (also) the umbrella
-        ("Outdoor", ["gas_grill", "pergola", "umbrella_table"]),
+        # 0397 §2 / 0398 §3.5: the grill, the pergola, the umbrella, the firepit
+        ("Outdoor", ["gas_grill", "pergola", "umbrella_table", "firepit"]),
+        # 0398 §3: planting
+        ("Landscape", ["tree", "shrub", "plant_floor", "plant_small",
+                       "floor_vase", "table_arrangement"]),
         ("Framing", ["stairs", "elevator", "post", "dormer", "pyramid_roof"]),
     ]
     groups_out = [{"name": "All",

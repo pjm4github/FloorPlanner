@@ -276,6 +276,78 @@
     "price": 220.0
   },
   {
+    "id": "tree",
+    "name": "Tree",
+    "category": "Outdoor",
+    "file": "tree.svg",
+    "width_in": 168,
+    "depth_in": 168,
+    "height_in": 240,
+    "elevation_in": 0,
+    "form": "box",
+    "material": "foliage",
+    "region_material": null,
+    "side_file": null,
+    "cabinet": {
+      "type": "fixture",
+      "model": "tree",
+      "width_in": 168,
+      "depth_in": 168,
+      "height_in": 240,
+      "species": "broadleaf",
+      "canopy_in": 168
+    },
+    "price": 380.0
+  },
+  {
+    "id": "shrub",
+    "name": "Shrub",
+    "category": "Outdoor",
+    "file": "shrub.svg",
+    "width_in": 54,
+    "depth_in": 54,
+    "height_in": 42,
+    "elevation_in": 0,
+    "form": "box",
+    "material": "foliage",
+    "region_material": null,
+    "side_file": null,
+    "cabinet": {
+      "type": "fixture",
+      "model": "shrub",
+      "width_in": 54,
+      "depth_in": 54,
+      "height_in": 42,
+      "shrub_form": "rounded"
+    },
+    "price": 90.0
+  },
+  {
+    "id": "firepit",
+    "name": "Firepit",
+    "category": "Outdoor",
+    "file": "firepit.svg",
+    "width_in": 48,
+    "depth_in": 48,
+    "height_in": 14,
+    "elevation_in": 0,
+    "form": "box",
+    "material": "stone",
+    "region_material": null,
+    "side_file": null,
+    "cabinet": {
+      "type": "fixture",
+      "model": "firepit",
+      "width_in": 48,
+      "depth_in": 48,
+      "height_in": 14,
+      "firepit_shape": "round",
+      "fuel": "wood",
+      "lit": true
+    },
+    "price": 520.0
+  },
+  {
     "id": "large_tv",
     "name": "Wall TV 75\"",
     "category": "Living",
