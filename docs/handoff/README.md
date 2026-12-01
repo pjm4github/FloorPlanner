@@ -563,5 +563,6 @@ this table is not a second copy of it.
 | [`0395-ruling.md`](./0395-ruling.md) | ruling on a hang in the field. Patrick's app stopped responding while he edited a roof; I could not reproduce it. The 0390 §2 safety net goes next, with a breadcrumb so the next hang leaves its own reproduction. Two questions for Code. |
 | [`0396-report.md`](./0396-report.md) | Item identity Phase C: the removal audit log. AMBER. |
 | [`0397-ruling.md`](./0397-ruling.md) | ruling. The field hang is recorded under D91 and traced later (amends 0395; 0396 §5 accepted). Two furnishings ordered: a gas grill and a ceiling fan. Driveway and sidewalk ordered as site paving, census first. |
+| [`0398-ruling.md`](./0398-ruling.md) | ruling: an addition to 0397, on Patrick's word. A tapered and tilted furnishing part, and with it realistic plants, trees, shrubs, the hedge, a firepit and a pergola. Code builds all of it. |
 
 <!-- PAIRS:END -->
