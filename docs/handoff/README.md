@@ -564,5 +564,6 @@ this table is not a second copy of it.
 | [`0396-report.md`](./0396-report.md) | Item identity Phase C: the removal audit log. AMBER. |
 | [`0397-ruling.md`](./0397-ruling.md) | ruling. The field hang is recorded under D91 and traced later (amends 0395; 0396 §5 accepted). Two furnishings ordered: a gas grill and a ceiling fan. Driveway and sidewalk ordered as site paving, census first. |
 | [`0398-ruling.md`](./0398-ruling.md) | ruling: an addition to 0397, on Patrick's word. A tapered and tilted furnishing part, and with it realistic plants, trees, shrubs, the hedge, a firepit and a pergola. Code builds all of it. |
+| [`0399-report.md`](./0399-report.md) | Outdoor furnishings: pergola, gas grill, ceiling fan. AMBER. |
 
 <!-- PAIRS:END -->
