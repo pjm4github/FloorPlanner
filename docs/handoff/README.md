@@ -560,5 +560,8 @@ this table is not a second copy of it.
 | [`0392-report.md`](./0392-report.md) | 0367 E3 evidence: the nook picture. GREEN. This closes the pyramid-roof workstream. |
 | [`0393-report.md`](./0393-report.md) | E1 second-cheek advisory: measure the DRAWN wall, not the guide (0390 §4). AMBER. |
 | [`0394-report.md`](./0394-report.md) | Item identity & references: harden the session label, log removals. Plan for a ruling. AMBER. |
+| [`0395-ruling.md`](./0395-ruling.md) | ruling on a hang in the field. Patrick's app stopped responding while he edited a roof; I could not reproduce it. The 0390 §2 safety net goes next, with a breadcrumb so the next hang leaves its own reproduction. Two questions for Code. |
+| [`0396-report.md`](./0396-report.md) | Item identity Phase C: the removal audit log. AMBER. |
+| [`0397-ruling.md`](./0397-ruling.md) | ruling. The field hang is recorded under D91 and traced later (amends 0395; 0396 §5 accepted). Two furnishings ordered: a gas grill and a ceiling fan. Driveway and sidewalk ordered as site paving, census first. |
 
 <!-- PAIRS:END -->
