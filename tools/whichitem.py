@@ -174,6 +174,31 @@ def _location(typ, rec, vmap):
     return None
 
 
+def _removals(snap: dict):
+    """0394 Phase C: the removal audit log -- items that have LEFT the plan,
+    each by the stable label it carried. This is what makes a reference that no
+    longer resolves among the live items still answerable: it was removed."""
+    out = []
+    for e in snap.get("removals", []) or []:
+        if isinstance(e, dict) and e.get("label"):
+            out.append(e)
+    return out
+
+
+def _removal_matches(entry, token):
+    t = token.strip().lower()
+    return str(entry.get("label", "")).lower() == t or (
+        entry.get("kind") and t in str(entry["kind"]).lower())
+
+
+def _fmt_removal(e):
+    pos = e.get("pos")
+    loc = f"  @ {tuple(pos)}" if pos else ""
+    lvl = f"  [{e['level']}]" if e.get("level") else ""
+    return (f'  REMOVED: {str(e.get("label", "?")):<8} {str(e.get("kind", "?")):<10}'
+            f'{lvl}{loc}  (cause: {e.get("cause", "?")}) -- no longer on the plan')
+
+
 def _matches(row, token):
     t = token.strip().lower()
     for field in ("id", "label", "uid", "key"):
@@ -210,31 +235,44 @@ def main():
     if not path.is_file():
         print(f"whichitem: no such file: {path}", file=sys.stderr)
         return 2
-    rows = _records(_snap(json.loads(path.read_text(encoding="utf-8"))))
+    snap = _snap(json.loads(path.read_text(encoding="utf-8")))
+    rows = _records(snap)
+    removed = _removals(snap)
 
     if args.list or not args.tokens:
         rows.sort(key=lambda r: (r["type"], r["label"]))
         if args.json:
-            print(json.dumps(rows, indent=2, ensure_ascii=False))
+            print(json.dumps({"items": rows, "removals": removed},
+                             indent=2, ensure_ascii=False))
         else:
             print(f"{len(rows)} item(s) in {path.name}:")
             for r in rows:
                 print(_fmt(r))
+            if removed:
+                print(f"\n{len(removed)} removed item(s) (the removal log):")
+                for e in removed:
+                    print(_fmt_removal(e))
         return 0
 
     rc, result = 0, {}
     for tok in args.tokens:
         hits = [r for r in rows if _matches(r, tok)]
-        result[tok] = hits
+        gone = [e for e in removed if _removal_matches(e, tok)]
+        result[tok] = {"items": hits, "removals": gone}
         if not args.json:
-            if not hits:
+            if not hits and not gone:
                 print(f"{tok!r}: no item matches (not a raw id, label, key or "
-                      f"name in this plan)")
+                      f"name in this plan, and not in the removal log)")
                 rc = 1
             else:
-                print(f"{tok!r} -> {len(hits)} match(es):")
-                for r in hits:
-                    print(_fmt(r))
+                if hits:
+                    print(f"{tok!r} -> {len(hits)} live match(es):")
+                    for r in hits:
+                        print(_fmt(r))
+                if gone:
+                    print(f"{tok!r} -> {len(gone)} removal-log match(es):")
+                    for e in gone:
+                        print(_fmt_removal(e))
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     return rc

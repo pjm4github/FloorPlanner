@@ -90,6 +90,10 @@ DEFAULT_SETTINGS = {
     #                                   (and names) -- on when a plan is opened
     "callout_color": "#005AC8",       # the callouts' ink (blue)
     "dimension_units": "ftin",        # "ftin" (feet and inches) | "in" (inches)
+    # 0394 Phase C / 0396: record deleted referenceable items in the plan's
+    # removal audit log. On by default; File > Settings turns it off (e.g. to
+    # stop the trail accumulating). Read by MainWindow._log_removal.
+    "log_removals": True,
 }
 SETTINGS = dict(DEFAULT_SETTINGS)
 
@@ -343,7 +347,7 @@ def _read_legacy_ini_value(path: Path, key: str):
 #: (below) means an existing user's file has NO absent keys for a new
 #: default to fall through to, so this version marker plus
 #: `_SETTINGS_MIGRATIONS` is the only thing that can still reach them.
-SETTINGS_VERSION = 3
+SETTINGS_VERSION = 4
 
 
 def _migrate_v1_to_v2(data: dict) -> dict:
@@ -377,7 +381,16 @@ def _migrate_v2_to_v3(data: dict) -> dict:
     return data
 
 
-_SETTINGS_MIGRATIONS = [(1, _migrate_v1_to_v2), (2, _migrate_v2_to_v3)]
+def _migrate_v3_to_v4(data: dict) -> dict:
+    """0394 Phase C / 0396: `log_removals` added to `DEFAULT_SETTINGS` -- a v3
+    file gains it at its default (removal logging ON) on the next read,
+    `setdefault` as the rows above."""
+    data.setdefault("log_removals", DEFAULT_SETTINGS["log_removals"])
+    return data
+
+
+_SETTINGS_MIGRATIONS = [(1, _migrate_v1_to_v2), (2, _migrate_v2_to_v3),
+                        (3, _migrate_v3_to_v4)]
 
 
 def _default_settings_fingerprint() -> str:

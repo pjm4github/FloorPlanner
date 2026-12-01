@@ -2840,6 +2840,12 @@ class SettingsDialog(QDialog):
         self.ck_weld.setChecked(bool(SETTINGS.get("auto_weld", True)))
         form.addRow("Auto-weld ends", self.ck_weld)
 
+        # 0394 Phase C / 0396: the removal audit log on/off switch.
+        self.ck_log_removals = QCheckBox(
+            "Record deleted items in the plan's removal log")
+        self.ck_log_removals.setChecked(bool(SETTINGS.get("log_removals", True)))
+        form.addRow("Log removals", self.ck_log_removals)
+
         # -- 0263: the item callouts' ink and the measurements' units (the
         # Show menu switches the same two; this is where they are typed)
         from floorplanner.annotations import callout_colour
@@ -2889,6 +2895,7 @@ class SettingsDialog(QDialog):
         SETTINGS["cost_per_sqft"] = float(self.sp_cost.value())
         SETTINGS["auto_coalesce"] = bool(self.ck_coalesce.isChecked())
         SETTINGS["auto_weld"] = bool(self.ck_weld.isChecked())
+        SETTINGS["log_removals"] = bool(self.ck_log_removals.isChecked())   # 0396
 
 
 class PDFExportOptionsDialog(QDialog):

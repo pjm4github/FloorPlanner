@@ -199,6 +199,11 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self._undo_stack = []
         self._redo_stack = []
         self._restoring = False
+        # 0394 Phase C: the removal audit log -- what referenceable items have
+        # left the plan. Side-state (its items are gone from the scene); it rides
+        # snapshot() via design_from_scene, so undo rewinds it. Must exist before
+        # the first snapshot() below reads it.
+        self._removals = []
         self._committed_state = self.snapshot()
         self._saved_state = self._committed_state   # last on-disk/new baseline
         self._conversion = None      # P2.1 report, set when a legacy file was
@@ -451,6 +456,9 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         a_gaps = QAction("Review wall gaps…", self)
         a_gaps.triggered.connect(self.review_wall_gaps)
         m_edit.addAction(a_gaps)
+        a_removed = QAction("Removed-item log…", self)      # 0394 Phase C
+        a_removed.triggered.connect(self.show_removal_log)
+        m_edit.addAction(a_removed)
         a_ortho = QAction("Wall orthogonality report…", self)  # 0055-ruling.md item B
         a_ortho.triggered.connect(self.review_wall_orthogonality)
         m_edit.addAction(a_ortho)
@@ -1276,11 +1284,84 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                     + (f" at {ang:.1f}°" if ang is not None else "")
                     + f" -- end x {fmt_ftin(p.x())}, y {fmt_ftin(p.y())}")
 
+    def _removal_kind(self, it):
+        """0394 Phase C: the readable `kind` logged for a removed item, or None
+        for an item that carries no reference (not logged)."""
+        from floorplanner.cameras import CameraItem   # late: no module-level import
+        if isinstance(it, FurnishingItem):
+            return it.kind                       # the catalog kind (sofa, dormer)
+        if isinstance(it, OpeningItem):
+            return it.kind                       # door / window / gate
+        if isinstance(it, WallItem):
+            return "wall"
+        if isinstance(it, RoomItem):
+            return "room"
+        if isinstance(it, RoofItem):
+            return "roof"
+        if isinstance(it, CameraItem):
+            return "camera"
+        return None
+
+    def _log_removal(self, it, cause):
+        """0394 Phase C: append what left to the removal audit log, by its stable
+        session label. Logs only the REFERENCEABLE kinds (the ones a reference
+        quotes); an item with no label or no category is skipped. Reading `.uid`
+        mints a label if the item never had one, so the trail always has a
+        handle. 0396: the File > Settings 'Log removals' switch turns it off."""
+        if not SETTINGS.get("log_removals", True):
+            return
+        kind = self._removal_kind(it)
+        if kind is None:
+            return
+        label = getattr(it, "uid", None)
+        if not label:
+            return
+        # an opening has no floor of its own -- it belongs to its wall
+        floor = getattr(it, "floor", None)
+        if floor is None:
+            floor = getattr(getattr(it, "wall", None), "floor", None)
+        c = it.sceneBoundingRect().center()
+        self._removals.append({
+            "label": label, "kind": kind,
+            **({"level": str(floor)} if floor is not None else {}),
+            "pos": [round(c.x(), 2), round(c.y(), 2)], "cause": cause,
+        })
+
+    def show_removal_log(self):
+        """0394 Phase C: report the removal audit log -- what referenceable
+        items have left this plan, by their stable session label, so a reference
+        that no longer resolves can be traced. The list reflects NET removals
+        (undo rewinds it), so nothing here is currently on the plan."""
+        if not self._removals:
+            QMessageBox.information(
+                self, "Removed-item log",
+                "Nothing has been removed from this plan.\n\nWhen you delete a "
+                "wall, room, furnishing, opening or roof, its stable label is "
+                "recorded here so a reference to it has a trail.")
+            return
+        lines = []
+        for e in self._removals:
+            where = ""
+            if e.get("level"):
+                where = f"  ·  {e['level']}"
+            if e.get("pos"):
+                where += f"  ·  ({e['pos'][0]:g}, {e['pos'][1]:g})"
+            lines.append(f"{e.get('label', '?')}   {e.get('kind', '?')}"
+                         f"{where}   [{e.get('cause', '?')}]")
+        text = (f"{len(self._removals)} item(s) removed from this plan "
+                "(most recent last):\n\n" + "\n".join(lines))
+        box = QMessageBox(self)
+        box.setWindowTitle("Removed-item log")
+        box.setText(text)
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box.exec()
+
     def delete_selected(self):
         for it in list(self.scene.selectedItems()):
             if it.scene() is None:
                 continue
             if isinstance(it, OpeningItem):
+                self._log_removal(it, "delete")
                 wall = it.wall
                 if it in wall.openings:
                     wall.openings.remove(it)
@@ -1289,16 +1370,22 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                     wall.rebuild()
             elif isinstance(it, WallItem):
                 # a bordering room survives via its stored outline; the
-                # vacated edge becomes an open edge (P4.1)
+                # vacated edge becomes an open edge (P4.1). Log the wall and any
+                # openings that go down with it, each by its own label.
+                for op in list(getattr(it, "openings", []) or []):
+                    self._log_removal(op, "delete")
+                self._log_removal(it, "delete")
                 delete_wall(self.scene, it, settle=False)
             elif isinstance(it, (RoomItem, FurnishingItem, GroupItem, RoofItem,
                                  TextAnnotationItem, DimensionItem, DatumItem, LeaderItem)):
+                self._log_removal(it, "delete")      # a no-op for the unlabelled kinds
                 self.scene.removeItem(it)
             elif isinstance(it, RoofEndMarkerItem):
                 # deleting the MARKER means deleting the roof it marks --
                 # a roof always has exactly one, so there is no "just the
                 # marker" to remove on its own
                 if it.roof.scene() is not None:
+                    self._log_removal(it.roof, "delete")
                     self.scene.removeItem(it.roof)
         rebuild_all_walls(self.scene)
 
@@ -2283,6 +2370,11 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                 done = False
             if not done:
                 self.load_data(state, keep_backdrop=True)   # undo keeps the backdrop
+            # 0394 Phase C: the removal log is side-state, not a scene item, so
+            # neither apply-by-difference nor load_data touches it. Restore it
+            # authoritatively from the target snapshot, so undo/redo rewinds the
+            # trail in step with the plan (whichever restore path above ran).
+            self._removals = [dict(e) for e in (state.get("removals") or [])]
         finally:
             self._restoring = False
         # 0282: the restored state IS the committed state. `load_data` is a

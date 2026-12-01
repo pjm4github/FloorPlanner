@@ -319,7 +319,8 @@ class Design(_Node):
                         ("furnishings", _list(Furnishing)),
                         ("groups", _list(Group)), ("reference_images", RAW),
                         ("annotations", RAW), ("roofs", _list(Roof)),
-                        ("cameras", _list(Camera)), ("provenance", Provenance)]
+                        ("cameras", _list(Camera)), ("removals", RAW),
+                        ("provenance", Provenance)]
     format: Any = _MISSING
     version: Any = _MISSING
     units: Any = _MISSING
@@ -334,4 +335,5 @@ class Design(_Node):
     annotations: Any = _MISSING
     roofs: Any = _MISSING
     cameras: Any = _MISSING
+    removals: Any = _MISSING          # 0394 Phase C: the removal audit log
     provenance: Any = _MISSING

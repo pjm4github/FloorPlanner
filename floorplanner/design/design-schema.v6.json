@@ -46,6 +46,7 @@
     "annotations": { "type": "array", "items": { "$ref": "#/$defs/annotation" } },
     "roofs":       { "type": "array", "items": { "$ref": "#/$defs/roof" } },
     "cameras":     { "type": "array", "items": { "$ref": "#/$defs/camera" } },
+    "removals":    { "description": "0394 Phase C: the removal audit log. An append-only trail of the referenceable items (identified by their stable session label) that have left the plan, so a reference that stops resolving has a record of what became of it. Carried by undo (an item brought back by Undo loses its entry), so the trail names only what is NET gone. OPTIONAL; absent on a plan from which nothing has been removed.", "type": "array", "items": { "$ref": "#/$defs/removal" } },
 
     "provenance": {
       "description": "How this document came to be, written ONCE at import and never mutated afterwards. Present only on documents converted from a legacy v1-v4 file, where the load-time weld changed real coordinates: it is the audit trail answering 'why is this room a different size than it was in v4?'. Stable, so it is safe to include in the dict equality used for the dirty flag.",
@@ -113,6 +114,7 @@
         "show_annotations": { "description": "0263-report.md: the Show menu's Annotations switch -- the plan's texts shown or hidden.", "type": "boolean", "default": true },
         "show_dimensions":  { "description": "0263: the Show menu's Measurements switch -- the measures and the datum shown or hidden.", "type": "boolean", "default": true },
         "show_callouts":    { "description": "0263/0264: the Show menu's Item callouts switch -- every item of the active floor writes its DOCUMENT ID (and its name where set): walls, corners, openings, rooms, furnishings, roofs -- the ids the validator's report names, so a reported problem can be found on the plan. ON whenever a plan is opened, whatever this says; the user unchecks it for the session.", "type": "boolean", "default": true },
+        "log_removals":     { "description": "0394 Phase C / 0396: record deleted referenceable items in the plan's removal audit log (the `removals` block). ON by default; File > Settings turns it off to stop the trail accumulating. Off suppresses new entries only; existing ones are kept.", "type": "boolean", "default": true },
         "callout_color":    { "description": "0263: the ink the item callouts are drawn in, as `#rrggbb`.", "type": "string", "default": "#005AC8" },
         "dimension_units":  { "description": "0263: how a measure writes its length -- feet and inches, or inches.", "enum": ["ftin", "in"], "default": "ftin" }
       }
@@ -703,6 +705,20 @@
         "show_cabinetry":   { "description": "0315: draw the built-in cabinetry (casework) against the faced wall in the elevation. Optional; omitted when off.", "type": "boolean", "default": false },
         "show_house_side":  { "description": "0317: when the camera sits OUTSIDE a room, elevation the whole side of the house -- every exterior wall whose outside turns toward the camera -- instead of the single faced wall. Optional; omitted when off.", "type": "boolean", "default": false },
         "uid":              { "$ref": "#/$defs/uid" }
+      }
+    },
+
+    "removal": {
+      "description": "0394 Phase C: one entry in the removal audit log -- a referenceable item that left the plan. Identified by the stable session label it carried, never the volatile raw id, so the trail stays legible across saves. Position and level are where it last stood, for locating what is gone.",
+      "type": "object",
+      "required": ["label", "kind", "cause"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "description": "The stable session label the item carried (F172, W7, R3, O5 ...). The handle a reference would have quoted.", "type": "string" },
+        "kind":  { "description": "What left: a category (wall, room, door, window) or a furnishing's catalog kind (sofa, dormer ...).", "type": "string" },
+        "level": { "description": "The floor it stood on, by name. Optional.", "type": "string" },
+        "pos":   { "description": "Where it last stood (the centre of its footprint in plan inches). Optional.", "$ref": "#/$defs/point" },
+        "cause": { "description": "Why it left: 'delete' (the user deleted it) or 'coalesce' (absorbed when walls/corners were coalesced).", "type": "string" }
       }
     }
   }

@@ -1141,6 +1141,7 @@ def design_from_scene(source, floors=None, report=None, strict=False, ids_out=No
     `strict=True` raises instead of warning when the weld check finds the
     scene disagreeing with itself (P1.6's `--verify-design` hook)."""
     scene, roster = _resolve(source, floors)
+    _removals = getattr(source, "_removals", None) or []   # 0394 Phase C
     seq = defaultdict(int)
 
     def nid(prefix):
@@ -1336,6 +1337,11 @@ def design_from_scene(source, floors=None, report=None, strict=False, ids_out=No
         # `src` out-param that `face_at` already uses is what maps live item
         # to emitted id, so no second (geometric) matcher was invented.
         "groups": groups,
+        # 0394 Phase C: the removal audit log is side-state the scene cannot
+        # hold (its items are gone), carried on the window and emitted here so it
+        # rides snapshot() -- and is therefore rewound by undo. Absent when empty
+        # so a plan nothing was removed from carries no block and never dirties.
+        **({"removals": [dict(e) for e in _removals]} if _removals else {}),
     })
     # 0101-ruling.md: canonicalize() mutated `walls`' dicts IN PLACE (sorted
     # the list, renumbered each "id"), so the same objects `wall_of_item`
