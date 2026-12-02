@@ -566,5 +566,6 @@ this table is not a second copy of it.
 | [`0398-ruling.md`](./0398-ruling.md) | ruling: an addition to 0397, on Patrick's word. A tapered and tilted furnishing part, and with it realistic plants, trees, shrubs, the hedge, a firepit and a pergola. Code builds all of it. |
 | [`0399-report.md`](./0399-report.md) | Outdoor furnishings: pergola, gas grill, ceiling fan. AMBER. |
 | [`0400-report.md`](./0400-report.md) | Landscape kinds: tree, shrub, firepit. AMBER. |
+| [`0401-report.md`](./0401-report.md) | report: the SITE-ROOM census (0397 §3, "census first"). GREEN. |
 
 <!-- PAIRS:END -->
