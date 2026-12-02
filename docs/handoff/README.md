@@ -574,5 +574,6 @@ this table is not a second copy of it.
 | [`0406-report.md`](./0406-report.md) | a per-furnishing "Print in PDF" toggle. MERGED. |
 | [`0407-report.md`](./0407-report.md) | stairs in the PDF: arrow drawn the right way, and shown on the level above. MERGED. |
 | [`0408-report.md`](./0408-report.md) | PDF stairs: a break line, and the top section only on the floor above. MERGED. |
+| [`0409-report.md`](./0409-report.md) | the PDF export fuses walls at their junctions. MERGED. |
 
 <!-- PAIRS:END -->
