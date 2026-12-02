@@ -571,5 +571,6 @@ this table is not a second copy of it.
 | [`0403-report.md`](./0403-report.md) | 0398 §3.6: the four indoor plants/vases rebuilt on the Mesh part; plant_floor gains a species. AMBER. |
 | [`0404-report.md`](./0404-report.md) | 0398 §3.3: the hedge wall type renders as a run of leafy clumps in 3D. AMBER. |
 | [`0405-report.md`](./0405-report.md) | export fixes: PDF furnishings as their real symbol, no partitions, no furnishing annotations; DXF survives a dormer wall. AMBER. |
+| [`0406-report.md`](./0406-report.md) | a per-furnishing "Print in PDF" toggle. MERGED. |
 
 <!-- PAIRS:END -->
