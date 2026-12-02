@@ -127,6 +127,58 @@ DRAWN_EXT_GAP_IN = _ANNOT.DRAWN_EXT_GAP_IN
 ftin = _ANNOT.ftin
 
 
+_stair_module_cache = None
+
+
+def _stair_geometry():
+    """`parametric/stair_geometry.py`, loaded BY PATH -- it imports only `math`
+    and `dataclass`, so the PDF draws a stair from the SAME plan-symbol and
+    stairwell engine the editor and the 3D viewer use, without importing the Qt
+    editor package (see `_load_stdt_module` for why `from floorplanner...` is
+    out). 0407."""
+    global _stair_module_cache
+    if _stair_module_cache is None:
+        path = (Path(__file__).resolve().parent.parent
+                / "parametric" / "stair_geometry.py")
+        spec = importlib.util.spec_from_file_location("_fp2pdf_stair", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _stair_module_cache = mod
+    return _stair_module_cache
+
+
+def _legacy_stair_state(legacy):
+    """A pre-0323 stair stores only flight / turn / direction. Map it to a
+    minimal parametric state (the engine fills the rest from its defaults) so
+    one code path draws both: a half flight that turns becomes an L, anything
+    else a straight run."""
+    st = {"direction": legacy.get("direction")
+          if legacy.get("direction") in ("up", "down") else "up"}
+    if legacy.get("flight") == "half" and legacy.get("turn") in ("left", "right"):
+        st["type"] = "L"
+        st["turn_deg"] = 90 if legacy.get("turn") == "right" else -90
+    else:
+        st["type"] = "straight"
+    return st
+
+
+def _stair_geom_and_plan(f, this_elev, all_elevs):
+    """(geom, plan, normalized_state) for a stair furnishing `f`, or None when
+    its state makes no drawable stair. `plan` is the natural-coords symbol
+    primitives (rects / steps / line / label)."""
+    sg = _stair_geometry()
+    state = f.get("state") or {}
+    if not sg.is_parametric_state(state):
+        state = _legacy_stair_state(state)
+    try:
+        geom, _rise, _ok = sg.geometry_from_state(state, this_elev, all_elevs)
+    except sg.StairError:
+        return None
+    if geom.tread_count < 1:
+        return None
+    return geom, sg.plan(geom), state
+
+
 _furnishing_sizes_cache = None
 
 
@@ -809,6 +861,8 @@ class Sheet:
             except (KeyError, IndexError, TypeError, ValueError):
                 continue
             theta = math.radians(float(f.get("rotation", 0.0) or 0.0))
+            if kind == "stairs" and self._draw_stair(f, px, py, theta):
+                continue                        # 0407: real geometry, UP arrow
             if self._draw_symbol(kind, px, py, theta, w_in, d_in):
                 continue
             # fallback: a light dashed footprint box, no label
@@ -823,6 +877,7 @@ class Sheet:
             for (ax, ay), (bx, by) in zip(
                     corners, corners[1:] + corners[:1], strict=True):
                 self.line(ax, ay, bx, by, w=0.5, gray=0.45, dash=[2, 2])
+        self._draw_stair_projections()       # 0407: stairs from the level below
 
     def _draw_symbol(self, kind, px, py, theta, w_in, d_in):
         """Draw the furnishing's catalog SVG symbol at (`px`, `py`), rotated by
@@ -893,6 +948,116 @@ class Sheet:
                 drew = True
             c.restoreState()
         return drew
+
+    # ---------- stairs (0407) ----------
+    def _level_elev(self, level_id):
+        for lv in self.doc.get("levels") or []:
+            if lv.get("id") == level_id:
+                try:
+                    return float(lv.get("elevation_in") or 0.0)
+                except (TypeError, ValueError):
+                    return 0.0
+        return 0.0
+
+    def _all_level_elevs(self):
+        out = []
+        for lv in self.doc.get("levels") or []:
+            try:
+                out.append(float(lv.get("elevation_in") or 0.0))
+            except (TypeError, ValueError):
+                pass
+        return out
+
+    def _draw_stair(self, f, px, py, theta, *, project=False):
+        """Draw a stair furnishing from its REAL geometry (0407) -- the flights,
+        the tread lines, and the travel arrow pointing the CORRECT way (the
+        catalog SVG's arrow is fixed, so it printed backwards). `project=True`
+        draws it on the level ABOVE as a DOWN arrow over a dashed stairwell
+        cutout, so a stair placed once reads on both floors. Returns True when
+        it drew, False to fall back to the catalog symbol."""
+        info = _stair_geom_and_plan(f, self._level_elev(f.get("level")),
+                                    self._all_level_elevs())
+        if info is None:
+            return False
+        geom, pl, state = info
+        cx = (geom.bbox[0] + geom.bbox[2]) / 2.0
+        cy = (geom.bbox[1] + geom.bbox[3]) / 2.0
+        cos_t, sin_t = math.cos(theta), math.sin(theta)
+
+        def Pl(lx, ly):            # already-centred coords -> plan (x, y), flipped
+            return (px + lx * cos_t - ly * sin_t,
+                    -(py + lx * sin_t + ly * cos_t))
+
+        def P(nx, ny):             # natural coords -> plan
+            return Pl(nx - cx, ny - cy)
+
+        def seg(a, b, **kw):
+            self.line(a[0], a[1], b[0], b[1], **kw)
+
+        going_down = project or state.get("direction") == "down"
+        rect_w = 0.5 if project else 0.7
+        rect_g = GRAY_LT if project else 0.0
+        rect_dash = [3, 2] if project else None
+        ink = 0.2 if project else 0.0
+        # the flights + landing outline
+        for (rx, ry, rw, rh) in pl["rects"]:
+            cs = [P(rx, ry), P(rx + rw, ry), P(rx + rw, ry + rh), P(rx, ry + rh)]
+            for a, b in zip(cs, cs[1:] + cs[:1], strict=True):
+                seg(a, b, w=rect_w, gray=rect_g, dash=rect_dash)
+        # the lines between treads
+        for (x1, y1, x2, y2) in pl["steps"]:
+            seg(P(x1, y1), P(x2, y2), w=0.4, gray=0.6 if project else 0.35,
+                dash=[2, 2] if project else None)
+        # the floor opening (the stairwell), only on the level above
+        if project:
+            _rise, quads = _stair_geometry().stairwell(
+                state, self._level_elev(f.get("level")), self._all_level_elevs())
+            for q in quads:
+                pts = [Pl(x, y) for x, y in q]
+                for a, b in zip(pts, pts[1:] + pts[:1], strict=True):
+                    seg(a, b, w=0.8, gray=0.1)
+        # the travel arrow -- foot to head, reversed when going down
+        pts = [P(x, y) for x, y in pl["line"]]
+        if going_down:
+            pts = pts[::-1]
+        for a, b in zip(pts[:-1], pts[1:], strict=False):
+            seg(a, b, w=1.0, gray=ink)
+        if len(pts) >= 2:
+            hx, hy = pts[-1]
+            ang = math.atan2(hy - pts[-2][1], hx - pts[-2][0])
+            for da in (math.radians(150), math.radians(-150)):
+                seg((hx, hy), (hx + 7.0 * math.cos(ang + da),
+                               hy + 7.0 * math.sin(ang + da)), w=1.0, gray=ink)
+        lx, ly = P(*pl["label"])
+        self.text(lx, ly, "DN" if going_down else "UP", size=7, bold=True,
+                  gray=ink, center=False)
+        return True
+
+    def _draw_stair_projections(self):
+        """On this sheet, draw the stairwell of every stair that stands on the
+        level immediately below -- its DOWN view and dashed cutout, so one stair
+        shows on both floors (0407). Honours the per-item Print-in-PDF flag."""
+        if not self.inc_furnishings:
+            return
+        here = self._level_elev(self.level["id"])
+        below_id, best = None, None
+        for lv in self.doc.get("levels") or []:
+            e = self._level_elev(lv.get("id"))
+            if lv.get("id") != self.level["id"] and e < here - 1e-6:
+                if best is None or e > best:
+                    best, below_id = e, lv.get("id")
+        if below_id is None:
+            return
+        for f in self.doc.get("furnishings") or []:
+            if (f.get("kind") != "stairs" or f.get("level") != below_id
+                    or not f.get("print_pdf", True)):
+                continue
+            try:
+                px, py = float(f["pos"][0]), float(f["pos"][1])
+            except (KeyError, IndexError, TypeError, ValueError):
+                continue
+            theta = math.radians(float(f.get("rotation", 0.0) or 0.0))
+            self._draw_stair(f, px, py, theta, project=True)
 
     # ---------- dimensions ----------
     def _features(self):
