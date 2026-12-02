@@ -1,0 +1,395 @@
+{
+  "format": "floorplanner-design",
+  "version": 6,
+  "units": "inches",
+  "settings": {
+    "wall_snap_in": 6.0,
+    "rotate_snap_deg": 15.0,
+    "canvas_w_in": 1200.0,
+    "canvas_h_in": 840.0,
+    "cost_per_sqft": 150.0,
+    "show_roofs": true,
+    "edit_roofs": true,
+    "show_annotations": true,
+    "show_dimensions": true,
+    "show_callouts": true,
+    "callout_color": "#005AC8",
+    "dimension_units": "ftin",
+    "log_removals": true,
+    "vertex_weld_in": 0.6,
+    "join_tol_in": 9.0,
+    "area_basis": "centerline",
+    "editing": {
+      "shuffle": false,
+      "auto_coalesce": true,
+      "auto_weld": true,
+      "auto_bind": true
+    },
+    "active_floor": "default"
+  },
+  "levels": [
+    {
+      "id": "L1",
+      "name": "default",
+      "elevation_in": 0.0,
+      "height_in": 96.0,
+      "kind": "storey",
+      "reference": false
+    }
+  ],
+  "vertices": [
+    {
+      "id": "v1",
+      "level": "L1",
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "id": "v2",
+      "level": "L1",
+      "x": 0.0,
+      "y": 240.0
+    },
+    {
+      "id": "v3",
+      "level": "L1",
+      "x": 78.0,
+      "y": -360.0
+    },
+    {
+      "id": "v4",
+      "level": "L1",
+      "x": 78.0,
+      "y": 0.0
+    },
+    {
+      "id": "v5",
+      "level": "L1",
+      "x": 222.0,
+      "y": -360.0
+    },
+    {
+      "id": "v6",
+      "level": "L1",
+      "x": 222.0,
+      "y": 0.0
+    },
+    {
+      "id": "v7",
+      "level": "L1",
+      "x": 300.0,
+      "y": 0.0
+    },
+    {
+      "id": "v8",
+      "level": "L1",
+      "x": 300.0,
+      "y": 96.0
+    },
+    {
+      "id": "v9",
+      "level": "L1",
+      "x": 300.0,
+      "y": 144.0
+    },
+    {
+      "id": "v10",
+      "level": "L1",
+      "x": 300.0,
+      "y": 240.0
+    },
+    {
+      "id": "v11",
+      "level": "L1",
+      "x": 516.0,
+      "y": -120.0
+    },
+    {
+      "id": "v12",
+      "level": "L1",
+      "x": 516.0,
+      "y": 96.0
+    },
+    {
+      "id": "v13",
+      "level": "L1",
+      "x": 564.0,
+      "y": -120.0
+    },
+    {
+      "id": "v14",
+      "level": "L1",
+      "x": 564.0,
+      "y": 144.0
+    }
+  ],
+  "walls": [
+    {
+      "id": "w1",
+      "level": "L1",
+      "v1": "v1",
+      "v2": "v4",
+      "type": "exterior",
+      "left": null,
+      "right": "r2",
+      "openings": [],
+      "uid": "W1"
+    },
+    {
+      "id": "w2",
+      "level": "L1",
+      "v1": "v2",
+      "v2": "v1",
+      "type": "exterior",
+      "left": null,
+      "right": "r2",
+      "openings": [],
+      "uid": "W4"
+    },
+    {
+      "id": "w3",
+      "level": "L1",
+      "v1": "v4",
+      "v2": "v6",
+      "type": "exterior",
+      "left": "r1",
+      "right": "r2",
+      "openings": []
+    },
+    {
+      "id": "w4",
+      "level": "L1",
+      "v1": "v6",
+      "v2": "v7",
+      "type": "exterior",
+      "left": null,
+      "right": "r2",
+      "openings": []
+    },
+    {
+      "id": "w5",
+      "level": "L1",
+      "v1": "v7",
+      "v2": "v8",
+      "type": "exterior",
+      "left": null,
+      "right": "r2",
+      "openings": [],
+      "uid": "W2"
+    },
+    {
+      "id": "w6",
+      "level": "L1",
+      "v1": "v8",
+      "v2": "v9",
+      "type": "exterior",
+      "left": "r3",
+      "right": "r2",
+      "openings": []
+    },
+    {
+      "id": "w7",
+      "level": "L1",
+      "v1": "v9",
+      "v2": "v10",
+      "type": "exterior",
+      "left": null,
+      "right": "r2",
+      "openings": []
+    },
+    {
+      "id": "w8",
+      "level": "L1",
+      "v1": "v10",
+      "v2": "v2",
+      "type": "exterior",
+      "left": null,
+      "right": "r2",
+      "openings": [],
+      "uid": "W3"
+    }
+  ],
+  "rooms": [
+    {
+      "id": "r1",
+      "level": "L1",
+      "name": "DRIVEWAY",
+      "category": "site",
+      "outline": [
+        {
+          "v": "v3",
+          "wall": null
+        },
+        {
+          "v": "v4",
+          "wall": "w3"
+        },
+        {
+          "v": "v6",
+          "wall": null
+        },
+        {
+          "v": "v5",
+          "wall": null
+        }
+      ],
+      "placement": {
+        "state": "placed",
+        "rotation": 0.0,
+        "extracted_from": null
+      },
+      "label": {
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "show_dimensions": false,
+        "show_area": true
+      },
+      "properties": {
+        "room_type": "",
+        "include_sqft": true,
+        "ceiling_height_in": 96.0,
+        "ceiling_type": "Flat",
+        "floor_finish": "Hardwood",
+        "wall_finish": "Painted Drywall",
+        "baseboard": "Standard 3 1/4\"",
+        "crown_molding": false,
+        "hvac": "Forced Air",
+        "electrical": "",
+        "notes": "",
+        "surface": "asphalt"
+      },
+      "uid": "R2"
+    },
+    {
+      "id": "r2",
+      "level": "L1",
+      "name": "HOUSE",
+      "category": "interior",
+      "outline": [
+        {
+          "v": "v1",
+          "wall": "w1"
+        },
+        {
+          "v": "v4",
+          "wall": "w3"
+        },
+        {
+          "v": "v6",
+          "wall": "w4"
+        },
+        {
+          "v": "v7",
+          "wall": "w5"
+        },
+        {
+          "v": "v8",
+          "wall": "w6"
+        },
+        {
+          "v": "v9",
+          "wall": "w7"
+        },
+        {
+          "v": "v10",
+          "wall": "w8"
+        },
+        {
+          "v": "v2",
+          "wall": "w2"
+        }
+      ],
+      "placement": {
+        "state": "placed",
+        "rotation": 0.0,
+        "extracted_from": null
+      },
+      "label": {
+        "offset": [
+          -37.5,
+          30.0
+        ],
+        "show_dimensions": false,
+        "show_area": true
+      },
+      "properties": {
+        "room_type": "",
+        "include_sqft": true,
+        "ceiling_height_in": 96.0,
+        "ceiling_type": "Flat",
+        "floor_finish": "Hardwood",
+        "wall_finish": "Painted Drywall",
+        "baseboard": "Standard 3 1/4\"",
+        "crown_molding": false,
+        "hvac": "Forced Air",
+        "electrical": "",
+        "notes": ""
+      },
+      "uid": "R1"
+    },
+    {
+      "id": "r3",
+      "level": "L1",
+      "name": "SIDEWALK",
+      "category": "site",
+      "outline": [
+        {
+          "v": "v8",
+          "wall": "w6"
+        },
+        {
+          "v": "v9",
+          "wall": null
+        },
+        {
+          "v": "v14",
+          "wall": null
+        },
+        {
+          "v": "v13",
+          "wall": null
+        },
+        {
+          "v": "v11",
+          "wall": null
+        },
+        {
+          "v": "v12",
+          "wall": null
+        }
+      ],
+      "placement": {
+        "state": "placed",
+        "rotation": 0.0,
+        "extracted_from": null
+      },
+      "label": {
+        "offset": [
+          0.0,
+          0.0
+        ],
+        "show_dimensions": false,
+        "show_area": true
+      },
+      "properties": {
+        "room_type": "",
+        "include_sqft": true,
+        "ceiling_height_in": 96.0,
+        "ceiling_type": "Flat",
+        "floor_finish": "Hardwood",
+        "wall_finish": "Painted Drywall",
+        "baseboard": "Standard 3 1/4\"",
+        "crown_molding": false,
+        "hvac": "Forced Air",
+        "electrical": "",
+        "notes": "",
+        "surface": "concrete"
+      },
+      "uid": "R3"
+    }
+  ],
+  "furnishings": [],
+  "groups": []
+}

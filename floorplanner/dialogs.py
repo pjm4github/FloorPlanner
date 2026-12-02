@@ -249,6 +249,54 @@ class WallRowList(QListWidget):
         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
 
 
+class PavingDialog(QDialog):
+    """0397 R1: choose what paving to draw -- a DRIVEWAY or a SIDEWALK (each with
+    its own default width and surface), or a free-polygon APRON / turnaround.
+    The Paving tool then collects the centreline (or the ring) on the plan."""
+    _PRESETS = {"Driveway": ("DRIVEWAY", 144.0, "asphalt"),
+                "Sidewalk": ("SIDEWALK", 48.0, "concrete")}
+    _SURFACES = ["asphalt", "concrete", "gravel", "pavers"]
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Draw paving")
+        form = QFormLayout(self)
+        self.cb_kind = QComboBox()
+        self.cb_kind.addItems(list(self._PRESETS))
+        form.addRow("Paving", self.cb_kind)
+        self.sp_width = QDoubleSpinBox()
+        self.sp_width.setRange(12.0, 1200.0)
+        self.sp_width.setDecimals(0)
+        self.sp_width.setSuffix(" in")
+        form.addRow("Width", self.sp_width)
+        self.cb_surface = QComboBox()
+        self.cb_surface.addItems(self._SURFACES)
+        form.addRow("Surface", self.cb_surface)
+        self.ck_apron = QCheckBox("Free polygon (apron / turnaround)")
+        form.addRow("", self.ck_apron)
+        self.cb_kind.currentTextChanged.connect(self._apply_preset)
+        self.ck_apron.toggled.connect(lambda on: self.sp_width.setEnabled(not on))
+        self._apply_preset(self.cb_kind.currentText())
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                              | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def _apply_preset(self, kind):
+        _name, width, surface = self._PRESETS[kind]
+        self.sp_width.setValue(width)
+        i = self.cb_surface.findText(surface)
+        if i >= 0:
+            self.cb_surface.setCurrentIndex(i)
+
+    def spec(self):
+        return {"name": self._PRESETS[self.cb_kind.currentText()][0],
+                "width_in": float(self.sp_width.value()),
+                "surface": self.cb_surface.currentText(),
+                "apron": self.ck_apron.isChecked()}
+
+
 class OrthogonalityReportDialog(QDialog):
     """0055-ruling.md item B: a REPORT, not a repair. Names every wall
     within a few degrees of axis-aligned but not on it, so "Chief complains

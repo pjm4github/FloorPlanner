@@ -126,6 +126,9 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                      "drag its round handle to aim it. Double-click the camera (or "
                      "right-click → Open elevation) for an elevation of the wall "
                      "it faces. View ▸ Show cameras hides them all.",
+        TOOL_PAVING: "Paving: click the centreline point by point, then double-click "
+                     "(or press Enter) to finish -- a driveway or sidewalk of the "
+                     "chosen width, or a free-polygon apron. Esc clears the run.",
     }
 
     def __init__(self):
@@ -268,6 +271,12 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         a.setCheckable(True)
         group.addAction(a)
         self._tool_actions[TOOL_CAMERA] = a
+        # 0397 R1: the Paving tool has no toolbar button (Draw ▸ Paving…), but
+        # joins the exclusive group so choosing it unchecks the others
+        a = QAction("Paving", self)
+        a.setCheckable(True)
+        group.addAction(a)
+        self._tool_actions[TOOL_PAVING] = a
         self._tool_actions[TOOL_SELECT].setChecked(True)
 
         tb.addSeparator()
@@ -512,6 +521,11 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         a_cam.setShortcut(QKeySequence("C"))
         a_cam.triggered.connect(lambda: self.set_tool(TOOL_CAMERA))
         m_view.addAction(a_cam)
+        # 0397 R1: the Paving tool -- a driveway / sidewalk / apron as a site room
+        a_pave = QAction("Draw &paving…", self)
+        a_pave.setShortcut(QKeySequence("P"))
+        a_pave.triggered.connect(self.start_paving)
+        m_view.addAction(a_pave)
         self.a_show_cameras = QAction("Show c&ameras", self)
         self.a_show_cameras.setCheckable(True)
         self.a_show_cameras.setChecked(self._cameras_visible)
@@ -655,8 +669,11 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         for inclusion, and that area priced at the cost per square foot."""
         if not hasattr(self, "totals_label"):
             return
+        # 0397 R4: a `site` room (paving) rolls into the site area only -- never
+        # the finished square feet, never the cost per square foot
         sqft = sum(it.area_sqft for it in self.scene.items()
                    if isinstance(it, RoomItem)
+                   and getattr(it, "category", None) != "site"
                    and it.properties.get("include_sqft", True))
         cost_k = sqft * float(SETTINGS.get("cost_per_sqft", 0.0)) / 1000.0
         self.totals_label.setText(
@@ -1230,6 +1247,17 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                                      & Qt.KeyboardModifier.ControlModifier)
         if self._recorder is not None:
             self._recorder.on_tool(tool)
+
+    def start_paving(self):
+        """0397 R1: ask for the paving kind (driveway / sidewalk / apron), then
+        arm the Paving tool with that spec; the view collects the clicks."""
+        from floorplanner.dialogs import PavingDialog
+        dlg = PavingDialog(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.set_tool(TOOL_PAVING)
+        self.view.arm_paving(dlg.spec())
+        self.status(self.HINTS[TOOL_PAVING])
 
     def _set_cameras_visible(self, on):
         """0313: View ▸ Show cameras -- hide or show every plan camera at once.

@@ -189,6 +189,12 @@ class PlanView(QGraphicsView):
         self._cycle_vp = None             # last Alt-click viewport point
         self._cycle_ids = None            # the stacked candidate ids there
         self._cycle_i = 0
+        # 0397 R1: the Paving tool gathers a centreline (or an apron ring) click
+        # by click, a dashed preview tracking the cursor; a double-click or Enter
+        # finishes the run, Esc clears it.
+        self._paving_pts = []
+        self._temp_paving = None
+        self._paving_spec = None
         # coalesce a wheel burst into one zoom/repaint -- high-res wheels and
         # trackpads emit dozens of wheelEvents per physical notch; with a full
         # viewport repaint per event a large plan stalls for seconds.
@@ -648,6 +654,13 @@ class PlanView(QGraphicsView):
                 if self._cycle_select(pos):
                     e.accept()
                     return
+            if tool == TOOL_PAVING:
+                # 0397 R1: collect a centreline / apron point; double-click or
+                # Enter finishes, Esc clears
+                if self._paving_spec is not None:
+                    self.paving_add_point(wall_snap(sp))
+                e.accept()
+                return
             if tool == TOOL_TEXT:
                 # 0263: a text at the click; the dialog asks for it
                 text, ok = QInputDialog.getText(self, "Annotation", "Text:")
@@ -1335,6 +1348,15 @@ class PlanView(QGraphicsView):
             return
         super().dropEvent(e)
 
+    def mouseDoubleClickEvent(self, e):
+        # 0397 R1: a double-click ends a paving run (the first click of the pair
+        # already added the final point via mousePressEvent)
+        if self.win.tool == TOOL_PAVING and self._paving_spec is not None:
+            self.paving_finish()
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
+
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:
             if self._img_mode is not None:
@@ -1344,6 +1366,11 @@ class PlanView(QGraphicsView):
             self.cancel_temp()
             super().keyPressEvent(e)
             return
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):   # 0397 R1
+            if self.win.tool == TOOL_PAVING and self._paving_spec is not None:
+                self.paving_finish()
+                e.accept()
+                return
         nudges = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0),
                   Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}
         if e.key() in nudges:
@@ -1354,7 +1381,82 @@ class PlanView(QGraphicsView):
                 return
         super().keyPressEvent(e)
 
+    # ---- 0397 R1: the Paving tool (driveway / sidewalk / apron) -----------
+    def arm_paving(self, spec):
+        """Begin a paving run. `spec` = {name, width_in, surface, apron}: a
+        strip mitres its centreline to `width_in`; an apron closes its clicks
+        into a free polygon."""
+        self.cancel_temp()
+        self._paving_spec = dict(spec)
+        self._paving_pts = []
+
+    def paving_add_point(self, p):
+        """Add one clicked centreline / ring point and refresh the preview."""
+        if self._paving_spec is None:
+            return
+        self._paving_pts.append(QPointF(p))
+        self._paving_preview(None)
+
+    def _paving_ring(self, cursor):
+        """The outline to draw / build from the points so far (+ `cursor` as a
+        provisional last point), or None when there are too few."""
+        pts = list(self._paving_pts) + ([QPointF(cursor)] if cursor is not None else [])
+        if self._paving_spec and self._paving_spec.get("apron"):
+            return pts if len(pts) >= 3 else None
+        if len(pts) >= 2:
+            from floorplanner.rooms import paving_outline
+            try:
+                return paving_outline(pts, self._paving_spec["width_in"])
+            except ValueError:
+                return None
+        return None
+
+    def _paving_preview(self, cursor):
+        if self._temp_paving is not None:
+            self.scene().removeItem(self._temp_paving)
+            self._temp_paving = None
+        ring = self._paving_ring(cursor)
+        if not ring:
+            return
+        item = QGraphicsPolygonItem(QPolygonF(ring))
+        pen = QPen(QColor(90, 90, 95), 0, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        item.setPen(pen)
+        item.setBrush(QBrush(QColor(150, 152, 156, 70)))
+        item.setZValue(50)
+        self.scene().addItem(item)
+        self._temp_paving = item
+
+    def paving_finish(self):
+        """Build the site room from the collected run, or nothing if too short.
+        Returns the RoomItem (or None) and reverts to Select."""
+        spec, pts = self._paving_spec, list(self._paving_pts)
+        self.cancel_temp()
+        room = None
+        if spec is not None:
+            from floorplanner.rooms import make_paving_polygon, make_paving_room
+            try:
+                if spec.get("apron") and len(pts) >= 3:
+                    room = make_paving_polygon(self.scene(), spec["name"], pts,
+                                               spec["surface"], active_floor())
+                elif not spec.get("apron") and len(pts) >= 2:
+                    room = make_paving_room(self.scene(), spec["name"], pts,
+                                            spec["width_in"], spec["surface"],
+                                            active_floor())
+            except ValueError:
+                room = None
+        self._paving_spec = None
+        if room is not None:
+            self.win.status("%s placed." % spec["name"].title())
+            self.win._mark_dirty()
+        self.win.set_tool(TOOL_SELECT)
+        return room
+
     def cancel_temp(self):
+        if getattr(self, "_temp_paving", None) is not None:   # 0397 R1
+            self.scene().removeItem(self._temp_paving)
+            self._temp_paving = None
+        self._paving_pts = []
         if self._temp_wall is not None:
             self.scene().removeItem(self._temp_wall)
             self._temp_wall = None
