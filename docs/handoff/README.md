@@ -567,5 +567,6 @@ this table is not a second copy of it.
 | [`0399-report.md`](./0399-report.md) | Outdoor furnishings: pergola, gas grill, ceiling fan. AMBER. |
 | [`0400-report.md`](./0400-report.md) | Landscape kinds: tree, shrub, firepit. AMBER. |
 | [`0401-report.md`](./0401-report.md) | report: the SITE-ROOM census (0397 §3, "census first"). GREEN. |
+| [`0402-report.md`](./0402-report.md) | the PAVING tool: a driveway / sidewalk / apron as an editable site room (0397 §3, R1–R7). AMBER. |
 
 <!-- PAIRS:END -->
