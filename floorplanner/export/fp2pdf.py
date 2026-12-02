@@ -221,6 +221,74 @@ def _clip_line_y(line, yb):
     return out
 
 
+# -- wall fusion (0409): the PDF drew each wall as its own stroked rectangle, so
+# a T / L / cross joint showed the inner rectangle edges as seams. The editor
+# instead fills each wall's body (extended half a thickness into a joined end so
+# the corner fills solid) and strokes its outline MINUS the neighbours' bodies.
+# These pure-geometry helpers do the same without Qt or a polygon library.
+def _seg_in_convex(a, b, poly, eps=0.1):
+    """The sub-interval (t0, t1) of the segment a->b (t in [0, 1]) that lies
+    STRICTLY inside convex polygon `poly` by at least `eps`, or None. Cyrus-Beck
+    against each edge's inward half-plane; orientation is detected, so `poly` may
+    wind either way. `eps` (inches) keeps an edge merely resting on a neighbour's
+    boundary from counting as inside, so flush/collinear outlines aren't erased."""
+    n = len(poly)
+    area = sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1]
+               for i in range(n))
+    ccw = area >= 0.0
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t0, t1 = 0.0, 1.0
+    for i in range(n):
+        p0, p1 = poly[i], poly[(i + 1) % n]
+        ex, ey = p1[0] - p0[0], p1[1] - p0[1]
+        nlen = math.hypot(ex, ey)
+        if nlen < 1e-9:
+            continue
+        # inward unit normal (interior to the LEFT of a CCW edge)
+        if ccw:
+            inx, iny = -ey / nlen, ex / nlen
+        else:
+            inx, iny = ey / nlen, -ex / nlen
+        num = inx * (a[0] - p0[0]) + iny * (a[1] - p0[1])    # signed dist at t=0
+        den = inx * dx + iny * dy
+        # keep where num + t*den >= eps (strictly inside this half-plane)
+        if abs(den) < 1e-12:
+            if num < eps:
+                return None
+        else:
+            t = (eps - num) / den
+            if den > 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+            if t0 >= t1:
+                return None
+    return (t0, t1) if t1 - t0 > 1e-9 else None
+
+
+def _subtract_unit(holes):
+    """[0, 1] minus the union of (t0, t1) `holes`, as a list of kept intervals."""
+    hs = sorted((max(0.0, h[0]), min(1.0, h[1])) for h in holes if h and h[1] > h[0])
+    kept, cur = [], 0.0
+    for h0, h1 in hs:
+        if h0 > cur + 1e-9:
+            kept.append((cur, h0))
+        cur = max(cur, h1)
+    if cur < 1.0 - 1e-9:
+        kept.append((cur, 1.0))
+    return kept
+
+
+def _dist_pt_seg(p, a, b):
+    """Distance from point `p` to segment a->b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    dd = dx * dx + dy * dy
+    if dd < 1e-12:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / dd))
+    return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+
+
 _furnishing_sizes_cache = None
 
 
@@ -646,8 +714,56 @@ class Sheet:
             s0 = L / 2 + off - wd / 2
         return max(0.0, s0), min(L, s0 + wd)
 
+    # -- wall geometry helpers (0409) ----------------------------------------
+    def _wall_pt(self, g, s, side):
+        """Plan point at station `s` along wall `g`'s centreline, offset `side`
+        (+1 / -1) by its half-thickness."""
+        return (g["p1"][0] + g["ux"] * s + g["nx"] * g["t2"] * side,
+                g["p1"][1] + g["uy"] * s + g["ny"] * g["t2"] * side)
+
+    def _wall_quad(self, g, s0, s1):
+        return [self._wall_pt(g, s0, 1), self._wall_pt(g, s1, 1),
+                self._wall_pt(g, s1, -1), self._wall_pt(g, s0, -1)]
+
+    def _end_joined(self, pt, g, solids):
+        """True when wall end `pt` meets another solid wall (a shared corner or a
+        T onto its body) -- then the end extends half a thickness to fill solid,
+        as the editor's `_joined_at` does."""
+        return any(o is not g
+                   and _dist_pt_seg(pt, o["p1"], o["p2"]) <= o["t2"] + 0.5
+                   for o in solids)
+
+    def _wall_fill_spans(self, g):
+        """The (a, b) stations of a wall's poche pieces (between its openings),
+        the first and last extended into a joined end."""
+        cuts = [0.0]
+        for (s0, s1), _ in g["spans"]:
+            cuts += [s0, s1]
+        cuts.append(g["L"])
+        out = []
+        for i in range(0, len(cuts) - 1, 2):
+            a, b = cuts[i], cuts[i + 1]
+            if i == 0:
+                a -= g.get("ext1", 0.0)
+            if i == len(cuts) - 2:
+                b += g.get("ext2", 0.0)
+            if b - a > 1e-9:
+                out.append((a, b))
+        return out
+
+    def _stroke_wall_edge(self, e0, e1, quads, skip):
+        """Stroke segment e0->e1 except the parts inside another wall body
+        (`quads`, skipping index `skip`) -- the fused network's outer line."""
+        holes = [iv for j, q in enumerate(quads) if j != skip
+                 and (iv := _seg_in_convex(e0, e1, q)) is not None]
+        dx, dy = e1[0] - e0[0], e1[1] - e0[1]
+        for s0, s1 in _subtract_unit(holes) if holes else [(0.0, 1.0)]:
+            self.line(e0[0] + s0 * dx, e0[1] + s0 * dy,
+                      e0[0] + s1 * dx, e0[1] + s1 * dy, w=0.9, gray=0.0)
+
     def draw_walls(self):
         c = self.c
+        solids, faints, openings = [], [], []
         for w in self.walls:
             concept = self.is_concept(w)
             if concept and not self.inc_concept:
@@ -657,51 +773,68 @@ class Sheet:
             # beam, and the plan set is structure. Skipped entirely.
             if w.get("type") == "partition":
                 continue
-            partition = False
             p1, p2 = self.pt(w["v1"]), self.pt(w["v2"])
             dx, dy = p2[0] - p1[0], p2[1] - p1[1]
             L = math.hypot(dx, dy)
             if L < 1e-9:
                 continue
             ux, uy = dx / L, dy / L
-            nx, ny = -uy, ux
-            t2 = self.wall_t(w) / 2
-            spans = sorted(
-                (self.opening_span(w, op, L), op)
-                for op in (w.get("openings") or []))
-            breaks = [0.0]
-            for (s0, s1), _ in spans:
-                breaks += [s0, s1]
-            breaks.append(L)
+            spans = sorted((self.opening_span(w, op, L), op)
+                           for op in (w.get("openings") or []))
+            g = {"p1": p1, "p2": p2, "ux": ux, "uy": uy, "nx": -uy, "ny": ux,
+                 "t2": self.wall_t(w) / 2, "L": L, "spans": spans}
+            (faints if concept else solids).append(g)
+            for (s0, s1), op in spans:
+                openings.append((op, p1, ux, uy, -uy, ux, g["t2"], s0, s1,
+                                 bool(w.get("left"))))
 
-            def P(s, side, p1=p1, ux=ux, uy=uy, nx=nx, ny=ny, t2=t2):
-                return (p1[0] + ux * s + nx * t2 * side,
-                        p1[1] + uy * s + ny * t2 * side)
+        # extend each solid end that joins another solid wall, so corners fill
+        for g in solids:
+            g["ext1"] = g["t2"] if self._end_joined(g["p1"], g, solids) else 0.0
+            g["ext2"] = g["t2"] if self._end_joined(g["p2"], g, solids) else 0.0
+            g["quad"] = self._wall_quad(g, -g["ext1"], g["L"] + g["ext2"])
+        quads = [g["quad"] for g in solids]
 
-            for i in range(0, len(breaks) - 1, 2):
-                a, b = breaks[i], breaks[i + 1]
-                if b - a < 1e-9:
-                    continue
-                poly = [P(a, 1), P(b, 1), P(b, -1), P(a, -1)]
-                c.saveState()
-                faint = concept or partition          # dashed outline, no fill
-                if faint:
-                    c.setStrokeGray(GRAY_LT if concept else GRAY_PARTITION)
-                    c.setDash([3, 2])
-                    c.setLineWidth(0.6 if partition else 0.9)
-                else:
-                    c.setFillGray(GRAY_POCHE)
-                    c.setLineWidth(0.9)
+        # FILL: every wall body (no stroke) -> one continuous poche, no seams
+        c.saveState()
+        c.setFillGray(GRAY_POCHE)
+        for g in solids:
+            for a, b in self._wall_fill_spans(g):
+                poly = self._wall_quad(g, a, b)
                 p = c.beginPath()
                 p.moveTo(self.X(poly[0][0]), self.Y(poly[0][1]))
                 for q in poly[1:]:
                     p.lineTo(self.X(q[0]), self.Y(q[1]))
                 p.close()
-                c.drawPath(p, stroke=1, fill=0 if faint else 1)
+                c.drawPath(p, stroke=0, fill=1)
+        c.restoreState()
+
+        # STROKE: each body's outline minus the neighbours' bodies
+        for gi, g in enumerate(solids):
+            for a, b in self._wall_fill_spans(g):
+                poly = self._wall_quad(g, a, b)
+                for e0, e1 in zip(poly, poly[1:] + poly[:1], strict=True):
+                    self._stroke_wall_edge(e0, e1, quads, gi)
+
+        # CONCEPT walls: a faint dashed outline, no fill, not fused
+        for g in faints:
+            for a, b in self._wall_fill_spans(g):
+                poly = self._wall_quad(g, a, b)
+                c.saveState()
+                c.setStrokeGray(GRAY_LT)
+                c.setDash([3, 2])
+                c.setLineWidth(0.9)
+                p = c.beginPath()
+                p.moveTo(self.X(poly[0][0]), self.Y(poly[0][1]))
+                for q in poly[1:]:
+                    p.lineTo(self.X(q[0]), self.Y(q[1]))
+                p.close()
+                c.drawPath(p, stroke=1, fill=0)
                 c.restoreState()
-            for (s0, s1), op in spans:
-                self._host_wall_left = bool(w.get("left"))
-                self.draw_opening(op, p1, ux, uy, nx, ny, t2, s0, s1)
+
+        for op, p1, ux, uy, nx, ny, t2, s0, s1, left in openings:
+            self._host_wall_left = left
+            self.draw_opening(op, p1, ux, uy, nx, ny, t2, s0, s1)
 
     def draw_opening(self, op, p1, ux, uy, nx, ny, t2, s0, s1):
         wd = s1 - s0
