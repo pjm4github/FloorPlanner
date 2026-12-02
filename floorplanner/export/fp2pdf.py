@@ -179,6 +179,48 @@ def _stair_geom_and_plan(f, this_elev, all_elevs):
     return geom, sg.plan(geom), state
 
 
+_STAIR_CUT_IN = 48.0   # the plan cutting plane, 4'-0" above the lower floor
+
+
+def _stair_break_y(geom):
+    """Natural-coords y on the FIRST flight where the plan break line sits --
+    where the run rises to the cutting plane (`_STAIR_CUT_IN` above the lower
+    floor), clamped to the middle of the flight so the break always reads. The
+    first flight rises along +y from the origin, so this y also splits the run:
+    the floor BELOW draws the whole stair with the break across it, the floor
+    ABOVE only the top section (y >= this). None when the flight is too short."""
+    try:
+        run = geom.flights[0].run
+    except (IndexError, AttributeError):
+        return None
+    if run <= 1e-6 or geom.riser_height <= 1e-6:
+        return None
+    yb = _STAIR_CUT_IN * geom.tread_depth / geom.riser_height
+    return min(max(yb, run * 0.4), run * 0.75)
+
+
+def _clip_rect_y(r, yb):
+    """`(x, y, w, h)` kept to the part with y >= yb, or None if nothing left."""
+    x, y, w, h = r
+    ny = max(y, yb)
+    nh = y + h - ny
+    return (x, ny, w, nh) if nh > 1e-6 else None
+
+
+def _clip_line_y(line, yb):
+    """The sub-polyline of `line` with y >= yb, the crossing points inserted --
+    the top section's travel line, for the DOWN arrow on the floor above."""
+    out, prev = [], None
+    for (x, y) in line:
+        if prev is not None and (prev[1] < yb) != (y < yb) and y != prev[1]:
+            t = (yb - prev[1]) / (y - prev[1])
+            out.append((prev[0] + t * (x - prev[0]), yb))
+        if y >= yb - 1e-9:
+            out.append((x, y))
+        prev = (x, y)
+    return out
+
+
 _furnishing_sizes_cache = None
 
 
@@ -971,10 +1013,12 @@ class Sheet:
     def _draw_stair(self, f, px, py, theta, *, project=False):
         """Draw a stair furnishing from its REAL geometry (0407) -- the flights,
         the tread lines, and the travel arrow pointing the CORRECT way (the
-        catalog SVG's arrow is fixed, so it printed backwards). `project=True`
-        draws it on the level ABOVE as a DOWN arrow over a dashed stairwell
-        cutout, so a stair placed once reads on both floors. Returns True when
-        it drew, False to fall back to the catalog symbol."""
+        catalog SVG's arrow is fixed, so it printed backwards), with a break
+        line across the first flight at the cutting plane. `project=True` draws
+        it on the level ABOVE as a DOWN arrow over a dashed stairwell cutout,
+        showing only the TOP SECTION (down to the break), so a stair placed once
+        reads on both floors. Returns True when it drew, False to fall back to
+        the catalog symbol."""
         info = _stair_geom_and_plan(f, self._level_elev(f.get("level")),
                                     self._all_level_elevs())
         if info is None:
@@ -999,13 +1043,23 @@ class Sheet:
         rect_g = GRAY_LT if project else 0.0
         rect_dash = [3, 2] if project else None
         ink = 0.2 if project else 0.0
+        # the break line splits the first flight at the cutting plane. The floor
+        # ABOVE shows only the TOP SECTION (y >= yb); the floor below the whole
+        # run with the break drawn across it (0407).
+        yb = _stair_break_y(geom)
+        rects, steps, line = pl["rects"], pl["steps"], pl["line"]
+        if project and yb is not None:
+            rects = [r for r in (_clip_rect_y(r, yb) for r in rects) if r]
+            steps = [s for s in steps if min(s[1], s[3]) >= yb - 1e-6]
+            clipped = _clip_line_y(line, yb)
+            line = clipped if len(clipped) >= 2 else line
         # the flights + landing outline
-        for (rx, ry, rw, rh) in pl["rects"]:
+        for (rx, ry, rw, rh) in rects:
             cs = [P(rx, ry), P(rx + rw, ry), P(rx + rw, ry + rh), P(rx, ry + rh)]
             for a, b in zip(cs, cs[1:] + cs[:1], strict=True):
                 seg(a, b, w=rect_w, gray=rect_g, dash=rect_dash)
         # the lines between treads
-        for (x1, y1, x2, y2) in pl["steps"]:
+        for (x1, y1, x2, y2) in steps:
             seg(P(x1, y1), P(x2, y2), w=0.4, gray=0.6 if project else 0.35,
                 dash=[2, 2] if project else None)
         # the floor opening (the stairwell), only on the level above
@@ -1016,8 +1070,16 @@ class Sheet:
                 pts = [Pl(x, y) for x, y in q]
                 for a, b in zip(pts, pts[1:] + pts[:1], strict=True):
                     seg(a, b, w=0.8, gray=0.1)
+        # the break line -- two parallel diagonals across the first flight
+        if yb is not None:
+            wdt = geom.stair_width
+            slant = min(geom.tread_depth * 0.7, wdt * 0.5)
+            gap = min(geom.tread_depth * 0.35, 3.0)
+            for off in (-gap / 2.0, gap / 2.0):
+                seg(P(0.0, yb - slant / 2.0 + off),
+                    P(wdt, yb + slant / 2.0 + off), w=0.7, gray=ink)
         # the travel arrow -- foot to head, reversed when going down
-        pts = [P(x, y) for x, y in pl["line"]]
+        pts = [P(x, y) for x, y in line]
         if going_down:
             pts = pts[::-1]
         for a, b in zip(pts[:-1], pts[1:], strict=False):

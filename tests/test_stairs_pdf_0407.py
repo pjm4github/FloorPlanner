@@ -148,6 +148,33 @@ def test_a_legacy_down_half_flight_is_dn():
     assert "DN" in c.strings
 
 
+# -- the break line and the top-section clip ----------------------------
+def test_break_y_sits_inside_the_first_flight():
+    sg = fp2pdf._stair_geometry()
+    geom, _rise, _ok = sg.geometry_from_state(
+        {"type": "straight", "rise_mode": "detached", "total_rise_in": 108.0,
+         "tread_depth_in": 11.0, "stair_width_in": 36.0}, 0.0, [])
+    yb = fp2pdf._stair_break_y(geom)
+    assert 0.0 < yb < geom.flights[0].run
+
+
+def test_clip_rect_keeps_the_part_above_the_break():
+    assert fp2pdf._clip_rect_y((0, 0, 36, 100), 40) == (0, 40, 36, 60)
+    assert fp2pdf._clip_rect_y((0, 0, 36, 30), 40) is None       # nothing above
+
+
+def test_clip_line_keeps_the_top_with_the_crossing():
+    assert fp2pdf._clip_line_y([(0, 0), (0, 100)], 40) == [(0.0, 40), (0, 100)]
+    assert fp2pdf._clip_line_y([(0, 50), (0, 100)], 40) == [(0, 50), (0, 100)]
+
+
+def test_the_projection_is_the_top_section_not_the_full_run():
+    # a straight stair's upper view draws fewer lines than its own full run
+    own = _sheet(_doc(), level_index=0)
+    proj = _sheet(_doc(), level_index=1)
+    assert 0 < len(proj.lines) < len(own.lines)
+
+
 # -- an undrawable stair falls back to the catalog symbol ---------------
 def test_an_undrawable_stair_falls_back_to_the_symbol():
     bad = {"type": "straight", "direction": "up", "rise_mode": "detached",
