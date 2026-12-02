@@ -16,7 +16,8 @@ __all__ = [
     "grid_snap", "wall_snap", "wall_snap_len", "on_wall_grid", "wall_snap_landing", "parse_wwhh",
     "line_intersection", "dist_point_segment", "heading_deg",
     "bring_to_front", "send_to_back", "add_front_back_actions",
-    "handle_front_back", "axis_wall_intersection",
+    "handle_front_back", "add_print_pdf_action", "handle_print_pdf",
+    "axis_wall_intersection",
 ]
 
 
@@ -209,6 +210,31 @@ def handle_front_back(item, chosen, a_front, a_back) -> bool:
         return True
     if chosen is a_back:
         send_to_back(item)
+        return True
+    return False
+
+
+def add_print_pdf_action(menu, item):
+    """0406: append the per-furnishing 'Print in PDF' toggle; returns the action.
+
+    Checked = the furnishing is drawn in the PDF export (the default for every
+    item); unchecked = the export skips just this one, so framing like a dormer
+    or a pyramid roof needn't clutter a given plan sheet. It only governs the
+    PDF -- the canvas and the 3D view are unaffected."""
+    menu.addSeparator()
+    a = menu.addAction("Print in PDF")
+    a.setCheckable(True)
+    a.setChecked(bool(getattr(item, "print_pdf", True)))
+    return a
+
+
+def handle_print_pdf(item, chosen, a_print) -> bool:
+    """Apply the 'Print in PDF' toggle; True if it was the one chosen. update()
+    emits the scene change that marks the document dirty, so the flag saves like
+    any other edit (nothing visible changes -- only the PDF export reads it)."""
+    if chosen is a_print:
+        item.print_pdf = not bool(getattr(item, "print_pdf", True))
+        item.update()
         return True
     return False
 
