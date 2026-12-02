@@ -348,8 +348,10 @@ def check(d, deep=True, boundary=False):
     # I11 no two PLACED rooms of the same overlap class may overlap.
     # I11 no two PLACED rooms of the same overlap class may overlap.
     #     interior + exterior form one class (a porch may not overlap a bedroom);
-    #     `site` is its own class (a lawn zone may run under a deck);
-    #     `concept` is exempt -- that is what makes shuffle mode safe.
+    #     `site` is its own class (a lawn zone may run under a deck), AND
+    #     within-site overlap is itself EXEMPT (0401 ruling: a driveway and a
+    #     sidewalk may share an apron, so paving pieces meet and cross freely);
+    #     `concept` is exempt too -- that is what makes shuffle mode safe.
     #     This is the check that caught the M Bath / Hall corruption.
     def oclass(r):
         c = r.get("category", "interior")
@@ -358,7 +360,7 @@ def check(d, deep=True, boundary=False):
     if deep:                              # O(rooms^2), deep only
         rl = {}
         for r in d["rooms"]:
-            if r["placement"]["state"] != "placed" or oclass(r) == "concept":
+            if r["placement"]["state"] != "placed" or oclass(r) in ("concept", "site"):
                 continue
             rl.setdefault((r["level"], oclass(r)), []).append(r)
         for _key, rs in rl.items():

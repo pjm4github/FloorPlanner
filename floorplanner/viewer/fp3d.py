@@ -186,6 +186,15 @@ FLOOR_C = {                      # by room category
 FLOATING_C = (0.95, 0.72, 0.28, 1.0)     # a room that is not placed
 CEILING_C = (0.86, 0.84, 0.80, 1.0)      # a room's ceiling / the attic floor over it
 DECK_C = (0.72, 0.56, 0.40, 1.0)         # a balcony deck where the host roof is cut (0352 P3)
+# 0397 R2: a site room's paving surface colours the slab (asphalt/concrete/
+# gravel/pavers). KEEP IN SYNC with `rooms.SURFACE_C` (QColor); pinned equal by
+# tests/test_site_paving_0397.py -- this module is Qt-free, so it cannot share.
+SURFACE_C = {
+    "asphalt":  (0.239, 0.251, 0.271, 1.0),
+    "concrete": (0.749, 0.741, 0.710, 1.0),
+    "gravel":   (0.659, 0.620, 0.541, 1.0),
+    "pavers":   (0.690, 0.420, 0.329, 1.0),
+}
 ROOF_C = (0.52, 0.30, 0.06, 1.0)         # roof-brown -- matches roofs.py's
                                           # 2D ink (QColor(133, 77, 14)), so
                                           # plan and 3D read as the same roof
@@ -194,6 +203,7 @@ DEFAULT_SILL = 36.0              # window sill when the document doesn't say -- 
                                  # model.DEFAULT_SILL_IN (this module is Qt-free and standalone;
                                  # tests/test_opening_sill.py pins the two equal)
 SLAB_T = 1.0                     # floor slab thickness, drawn below z0
+SITE_SLAB_T = 4.0                # 0397 R3: a site room (paving) is a 4 in slab
 ROOF_T = 4.0                      # roof-plane thickness, drawn below its top
 # how far below a roof's TOP surface a wall under it is capped: the slab's
 # own thickness (its underside), plus half an inch so no wall face ever
@@ -3762,7 +3772,14 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
             placement = r.get("placement") or {}
             floating = placement.get("state") == "floating"
             cat = r.get("category", "interior")
-            col = FLOATING_C if floating else FLOOR_C.get(cat, FLOOR_C["interior"])
+            if floating:
+                col = FLOATING_C
+            elif cat == "site":                                 # 0397 R2
+                surf = (r.get("properties") or {}).get("surface")
+                col = SURFACE_C.get(surf, FLOOR_C["site"])
+            else:
+                col = FLOOR_C.get(cat, FLOOR_C["interior"])
+            slab_t = SITE_SLAB_T if cat == "site" else SLAB_T   # 0397 R3
             key = (col, cat == "concept" or floating)
 
             # 0338: a floor a stair comes up through is cut open over the
@@ -3773,9 +3790,9 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                 for (i, j, k) in tris:
                     for ring in _cut_holes([poly[i], poly[j], poly[k]], holes):
                         by_colour.setdefault(key, []).append(
-                            _ngon_prism(ring, z - SLAB_T, z))
+                            _ngon_prism(ring, z - slab_t, z))
             else:
-                v_lo = np.array([(x, y, z - SLAB_T) for x, y in poly])
+                v_lo = np.array([(x, y, z - slab_t) for x, y in poly])
                 v_hi = np.array([(x, y, z) for x, y in poly])
                 n = len(poly)
                 f = []

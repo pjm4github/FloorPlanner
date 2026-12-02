@@ -29,6 +29,7 @@ __all__ = [
     "TOOL_SELECT", "TOOL_WALL_EXT", "TOOL_WALL_INT", "TOOL_DOOR",
     "TOOL_WINDOW", "TOOL_ROOM", "TOOL_ROOF_RIDGE", "TOOL_ROOF_DORMER",
     "TOOL_TEXT", "TOOL_MEASURE", "TOOL_DATUM", "TOOL_LEADER", "TOOL_CAMERA",
+    "TOOL_PAVING",
     "DOOR_TYPES", "GARAGE_DEFAULTS", "ROOM_CELL",
     "ROOM_TYPES", "CEILING_TYPES", "FLOOR_FINISHES", "WALL_FINISHES",
     "HVAC_TYPES", "DEFAULT_ROOM_PROPS", "APP_NAME", "APP_VERSION", "APP_URL",
@@ -36,7 +37,8 @@ __all__ = [
     "config_dir", "settings_file", "designs_dir", "app_settings",
     "FONT_DIR", "FONT_FAMILY", "load_fonts",
     "ICON_DIR", "FURN_DIR", "FURN_MIME", "tool_icon",
-    "DEFAULT_FLOOR", "FLOOR_GHOST", "ROOF_CLIP_INK", "active_floor", "set_floor_state",
+    "DEFAULT_FLOOR", "FLOOR_GHOST", "ROOF_CLIP_INK", "SURFACE_C", "SITE_FILL",
+    "active_floor", "set_floor_state",
     "floor_elevation", "floor_elevations",
     "floor_display_mode", "apply_floor_visibility",
     "pitch_units", "set_pitch_units",
@@ -191,7 +193,7 @@ def canvas_rect() -> QRectF:
 
 (TOOL_SELECT, TOOL_WALL_EXT, TOOL_WALL_INT, TOOL_DOOR, TOOL_WINDOW, TOOL_ROOM,
  TOOL_ROOF_RIDGE, TOOL_ROOF_DORMER, TOOL_TEXT, TOOL_MEASURE, TOOL_DATUM,
- TOOL_LEADER, TOOL_CAMERA) = range(13)
+ TOOL_LEADER, TOOL_CAMERA, TOOL_PAVING) = range(14)
 
 DOOR_TYPES = ["LH", "RH", "BIFOLD", "POCKET", "SLIDER", "FRENCH", "DOORWAY",
               "GARAGE-1", "GARAGE-2"]
@@ -579,6 +581,15 @@ FLOOR_GHOST = QColor(176, 176, 176)     # flat gray for non-active floors
 # the roof (roofs.py) are one fact drawn from two sides -- one colour, so
 # the trace visibly meets the wall dashes it ends
 ROOF_CLIP_INK = QColor(230, 90, 20)
+# 0397 R2: a site room's paving surface, for the 2D plan fill. KEEP IN SYNC
+# with `fp3d.SURFACE_C` (RGB floats); pinned equal by test_site_paving_0397.
+SURFACE_C = {
+    "asphalt":  QColor(61, 64, 69),
+    "concrete": QColor(191, 189, 181),
+    "gravel":   QColor(168, 158, 138),
+    "pavers":   QColor(176, 107, 84),
+}
+SITE_FILL = QColor(170, 172, 175)        # a site room with no surface set yet
 
 _FLOOR_STATE = {
     "active": DEFAULT_FLOOR,             # the one editable floor

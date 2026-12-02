@@ -210,6 +210,107 @@ def make_concept_room(scene, name, width_in, depth_in, at, floor=None):
     return room
 
 
+def _line_intersect(p0, d0, p1, d1):
+    """Intersection of the line through `p0` with direction `d0` and the line
+    through `p1` with direction `d1` -- `(x, y)` or None when they are parallel."""
+    denom = d0[0] * d1[1] - d0[1] * d1[0]
+    if abs(denom) < 1e-9:
+        return None
+    t = ((p1[0] - p0[0]) * d1[1] - (p1[1] - p0[1]) * d1[0]) / denom
+    return (p0[0] + t * d0[0], p0[1] + t * d0[1])
+
+
+def _closest_on_seg(p, a, b):
+    """The closest point on segment a-b to p, and the distance (all QPointF)."""
+    ax, ay, dx, dy = a.x(), a.y(), b.x() - a.x(), b.y() - a.y()
+    L2 = dx * dx + dy * dy
+    if L2 < 1e-12:
+        q = QPointF(ax, ay)
+    else:
+        t = max(0.0, min(1.0, ((p.x() - ax) * dx + (p.y() - ay) * dy) / L2))
+        q = QPointF(ax + t * dx, ay + t * dy)
+    return q, math.hypot(p.x() - q.x(), p.y() - q.y())
+
+
+def paving_outline(centerline, width_in):
+    """0397 R1: the MITRED outline of a paving strip -- a polyline `centerline`
+    (>= 2 points, QPointF or (x, y)) offset `width_in`/2 to each side, mitred at
+    interior corners and butt-capped at the ends. Returns a closed list of
+    QPointF: the left side forward, then the right side back."""
+    pts = [QPointF(p[0], p[1]) if not isinstance(p, QPointF) else QPointF(p)
+           for p in centerline]
+    # drop consecutive duplicates so a segment index aligns with a vertex index
+    clean = [pts[0]]
+    for p in pts[1:]:
+        if math.hypot(p.x() - clean[-1].x(), p.y() - clean[-1].y()) > 1e-6:
+            clean.append(p)
+    pts = clean
+    if len(pts) < 2:
+        raise ValueError("a paving centerline needs at least two distinct points")
+    w2 = float(width_in) / 2.0
+    if w2 <= 0:
+        raise ValueError("paving width must be positive")
+    segs = []                              # (ux, uy, nx, ny): dir + LEFT normal
+    for a, b in zip(pts[:-1], pts[1:], strict=True):
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        L = math.hypot(dx, dy)
+        ux, uy = dx / L, dy / L
+        segs.append((ux, uy, -uy, ux))
+
+    def side(sign):                        # +1 = left, -1 = right
+        out = []
+        for k, p in enumerate(pts):
+            if k == 0 or k == len(pts) - 1:
+                s = segs[0] if k == 0 else segs[-1]
+                out.append(QPointF(p.x() + sign * s[2] * w2,
+                                   p.y() + sign * s[3] * w2))
+                continue
+            s0, s1 = segs[k - 1], segs[k]  # mitre the two offset lines
+            a0 = (p.x() + sign * s0[2] * w2, p.y() + sign * s0[3] * w2)
+            a1 = (p.x() + sign * s1[2] * w2, p.y() + sign * s1[3] * w2)
+            m = _line_intersect(a0, (s0[0], s0[1]), a1, (s1[0], s1[1]))
+            if m is None:                  # near-collinear: the averaged normal
+                nx, ny = s0[2] + s1[2], s0[3] + s1[3]
+                nl = math.hypot(nx, ny) or 1.0
+                m = (p.x() + sign * (nx / nl) * w2, p.y() + sign * (ny / nl) * w2)
+            out.append(QPointF(*m))
+        return out
+
+    return side(1) + side(-1)[::-1]
+
+
+def make_paving_room(scene, name, centerline, width_in, surface, floor=None):
+    """0397 R1: a PAVING room -- a placed `site` room with a paving `surface`,
+    every outline edge OPEN (no wall), from a `centerline` + `width_in` (the
+    mitred strip of `paving_outline`). A free polygon (an apron) passes its ring
+    as the centerline is not -- see `make_paving_polygon`. Returns the RoomItem."""
+    corners = paving_outline(centerline, width_in)
+    return make_paving_polygon(scene, name, corners, surface, floor)
+
+
+def make_paving_polygon(scene, name, corners, surface, floor=None):
+    """0397 R1: a paving `site` room straight from an outline ring (an apron /
+    turnaround, or the strip `make_paving_room` built). Placed, open-edged."""
+    corners = [QPointF(c) if isinstance(c, QPointF) else QPointF(c[0], c[1])
+               for c in corners]
+    if len(corners) < 3:
+        raise ValueError("paving needs at least three outline corners")
+    cx = sum(c.x() for c in corners) / len(corners)
+    cy = sum(c.y() for c in corners) / len(corners)
+    room = RoomItem(unique_room_name(scene, name), QPointF(cx, cy),
+                    room_path_from_corners(corners), poly_area_sqft(corners),
+                    corners=[OutlineEdge(c) for c in corners])
+    if floor is not None:
+        room.floor = floor
+    room.category = "site"
+    room.placement_state = "placed"
+    room.properties = dict(room.properties or {})
+    room.properties["surface"] = surface
+    scene.addItem(room)
+    room.update()
+    return room
+
+
 def rooms_holding(scene, vertex_ids):
     """Every room whose outline holds one of `vertex_ids` — the rooms a corner
     move will reshape, found by IDENTITY rather than by proximity.
@@ -400,6 +501,7 @@ class RoomItem(QGraphicsItem):
         self._drag_autofloat = False     # this drag auto-extracted the room
         self._moving_room = False        # drag-the-name moves the whole room
         self._room_grab = QPointF(0.0, 0.0)
+        self._drag_corner = None         # 0397 R1: index of the vertex being dragged
         self.show_dims = False
         self.properties = dict(DEFAULT_ROOM_PROPS)
         if properties:
@@ -824,6 +926,53 @@ class RoomItem(QGraphicsItem):
         for c in pts:
             painter.drawRect(QRectF(c.x() - h, c.y() - h, h * 2, h * 2))
 
+    # -- 0397 R1: vertex editing (paving / site rooms are wall-less, so a
+    #    corner move/add/remove just re-lists the outline; `path` re-derives) --
+    def _device_scale(self):
+        sc = self.scene()
+        views = sc.views() if sc is not None else []
+        return abs(views[0].transform().m11()) if views else 1.0
+
+    def _vertex_grab_radius(self):
+        return 8.0 / max(self._device_scale(), 1e-6)
+
+    def _corner_at(self, pos, r):
+        """Index of the outline corner within `r` of `pos` (item coords), or None."""
+        for i, e in enumerate(self.outline):
+            if math.hypot(e.p.x() - pos.x(), e.p.y() - pos.y()) <= r:
+                return i
+        return None
+
+    def _edge_at(self, pos, r):
+        """(edge index, point on it) for the nearest edge within `r`, or None."""
+        n = len(self.outline)
+        best = None
+        for i in range(n):
+            a, b = self.outline[i].p, self.outline[(i + 1) % n].p
+            q, d = _closest_on_seg(pos, a, b)
+            if d <= r and (best is None or d < best[2]):
+                best = (i, q, d)
+        return (best[0], best[1]) if best else None
+
+    def _move_corner(self, i, p):
+        if 0 <= i < len(self.outline):
+            self.prepareGeometryChange()
+            self.outline[i] = OutlineEdge(QPointF(p), self.outline[i].wall)
+            self.update()
+
+    def _add_corner(self, after_i, p):
+        self.prepareGeometryChange()
+        self.outline.insert(after_i + 1, OutlineEdge(QPointF(p)))
+        self.update()
+
+    def _remove_corner(self, i):
+        if len(self.outline) <= 3 or not (0 <= i < len(self.outline)):
+            return False
+        self.prepareGeometryChange()
+        del self.outline[i]
+        self.update()
+        return True
+
     def _label_centre(self) -> QPointF:
         return QPointF(self.anchor.x() + self.label_offset.x(),
                        self.anchor.y() + self.label_offset.y())
@@ -867,6 +1016,10 @@ class RoomItem(QGraphicsItem):
         p.setFillRule(Qt.FillRule.WindingFill)
         p.addPath(self.path)
         p.addRect(self._label_rect())
+        if self.category == "site" and self.isSelected():   # 0397 R1: grabbable
+            r = self._vertex_grab_radius()                  # corner handles, even
+            for e in self.outline:                          # just outside the fill
+                p.addEllipse(e.p, r, r)
         return p
 
     def paint(self, painter, option, widget=None):
@@ -886,8 +1039,15 @@ class RoomItem(QGraphicsItem):
         floating = self.placement_state == "floating"
         # a floating room reads distinctly -- warm fill + dashed boundary --
         # so "extracted, not yet joined" is visible at a glance (P4.2)
-        painter.setBrush(QBrush(QColor(255, 170, 60, 34) if floating
-                                else QColor(120, 170, 255, 26)))
+        if floating:
+            fill = QColor(255, 170, 60, 34)
+        elif getattr(self, "category", None) == "site":        # 0397 R2
+            surf = (self.properties or {}).get("surface")
+            fill = QColor(SURFACE_C.get(surf, SITE_FILL))      # copy before alpha
+            fill.setAlpha(120)
+        else:
+            fill = QColor(120, 170, 255, 26)
+        painter.setBrush(QBrush(fill))
         painter.drawPath(self.path)
         if floating:
             painter.setPen(QPen(QColor(216, 130, 26), 0, Qt.PenStyle.DashLine))
@@ -1122,6 +1282,17 @@ class RoomItem(QGraphicsItem):
         if self._outranked_at(e.scenePos(), e.pos()) is not None:
             e.ignore()                # fall through to the item that outranks
             return
+        # 0397 R1: a SELECTED paving room edits its own vertices -- a plain press
+        # on a corner handle starts dragging that vertex
+        if (self.category == "site" and self.isSelected()
+                and e.button() == Qt.MouseButton.LeftButton
+                and not shift and not ctrl_mod):
+            ci = self._corner_at(e.pos(), self._vertex_grab_radius())
+            if ci is not None:
+                self._drag_corner = ci
+                self.raise_to_front()
+                e.accept()
+                return
         if e.button() == Qt.MouseButton.LeftButton and (
                 shift or (ctrl_mod and not on_label)):
             self.setSelected(not self.isSelected())
@@ -1185,6 +1356,10 @@ class RoomItem(QGraphicsItem):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e):
+        if self._drag_corner is not None:          # 0397 R1: drag a paving vertex
+            self._move_corner(self._drag_corner, wall_snap(e.scenePos()))
+            e.accept()
+            return
         if self._dragging_label and self._moving_room:
             sp = e.scenePos()
             dx = wall_snap_len(sp.x() - self._room_grab.x())
@@ -1209,6 +1384,13 @@ class RoomItem(QGraphicsItem):
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e):
+        if self._drag_corner is not None:          # 0397 R1: end a vertex drag
+            self._drag_corner = None
+            v = self._view()
+            if v is not None:
+                v.win._mark_dirty()
+            e.accept()
+            return
         if getattr(self, "_toggled_on_press", False):
             self._toggled_on_press = False      # see mousePressEvent
             e.accept()
@@ -1258,6 +1440,19 @@ class RoomItem(QGraphicsItem):
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        # 0397 R1: on a paving room, double-clicking an EDGE inserts a vertex
+        # there; a non-site room renames on double-click as before
+        if self.category == "site":
+            r = self._vertex_grab_radius()
+            if self._corner_at(e.pos(), r) is None:
+                ei = self._edge_at(e.pos(), r)
+                if ei is not None:
+                    self._add_corner(ei[0], ei[1])
+                    v = self._view()
+                    if v is not None:
+                        v.win._mark_dirty()
+            e.accept()
+            return
         self._rename()
         e.accept()
 
@@ -1274,6 +1469,11 @@ class RoomItem(QGraphicsItem):
         from floorplanner.dialogs import (  # late: dialogs imports rooms at top
             RoomInventoryDialog, RoomPropertiesDialog)  # noqa: F401
         menu = QMenu()
+        # 0397 R1: right-clicking a paving vertex offers to delete it (>= 3 kept)
+        del_vert_i = (self._corner_at(e.pos(), self._vertex_grab_radius())
+                      if self.category == "site" else None)
+        a_delvert = (menu.addAction("Delete vertex")
+                     if del_vert_i is not None and len(self.outline) > 3 else None)
         a_dims = menu.addAction("Show dimensions")
         a_dims.setCheckable(True)
         a_dims.setChecked(self.show_dims)
@@ -1291,6 +1491,13 @@ class RoomItem(QGraphicsItem):
         a_front, a_back = add_front_back_actions(menu)
         chosen = menu.exec(e.screenPos())
         if handle_front_back(self, chosen, a_front, a_back):
+            e.accept()
+            return
+        if a_delvert is not None and chosen is a_delvert:    # 0397 R1
+            self._remove_corner(del_vert_i)
+            v = self._view()
+            if v is not None:
+                v.win._mark_dirty()
             e.accept()
             return
         if chosen is a_dims:
