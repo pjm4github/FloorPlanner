@@ -145,6 +145,15 @@ the dormer, furnishings as blocks.
 
 ![3D view](20-3d-view.png)
 
+### Landscape planting
+The 0398 planting kinds, all built on the Mesh part: a clumped **hedge**
+border, a **broadleaf** and a **conifer** tree, **rounded** and **upright**
+shrubs, a lit **firepit**, and the rebuilt potted **plants** (fig / palm /
+snake floor plants, the floor vase and the table arrangement) — the leafy
+look comes from seeded faceted clumps.
+
+![Landscape](21-landscape.png)
+
 ### Pyramid roof (gazebo)
 A **pyramid roof** furnishing (Framing) over an octagonal gazebo deck 12 ft
 across the flats: the plan draws the polygon wall line, the hips running up to

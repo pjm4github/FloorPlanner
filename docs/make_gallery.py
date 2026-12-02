@@ -554,6 +554,41 @@ def build_gazebo():
     return gwin
 
 
+def build_landscape():
+    """The 0398 planting on the Mesh part: a hedge border, a broadleaf and a
+    conifer tree, rounded and upright shrubs, a lit firepit, and the four
+    rebuilt potted plants/vases -- a garden for the 3D view."""
+    furn = []
+
+    def f(fid, kind, x, y, state=None):
+        d = {"id": fid, "level": "L1", "kind": kind,
+             "pos": [float(x), float(y)], "rotation": 0.0}
+        if state:
+            d["state"] = state
+        furn.append(d)
+
+    f("lt1", "tree", 150, 170, {"species": "broadleaf", "height_in": 300.0, "canopy_in": 190.0})
+    f("lt2", "tree", 560, 180, {"species": "conifer", "height_in": 360.0, "canopy_in": 150.0})
+    f("ls1", "shrub", 300, 470, {"shrub_form": "rounded"})
+    f("ls2", "shrub", 390, 470, {"shrub_form": "upright"})
+    f("lfp", "firepit", 350, 330, {"fuel": "wood", "lit": True})
+    f("lp1", "plant_floor", 110, 600, {"species": "fig"})
+    f("lp2", "plant_floor", 180, 600, {"species": "palm"})
+    f("lp3", "plant_floor", 250, 600, {"species": "snake"})
+    f("lp4", "floor_vase", 320, 600)
+    f("lp5", "table_arrangement", 400, 600)
+    vx = [("lhv0", -60, 60), ("lhv1", 700, 60), ("lhv2", 700, 540)]
+    verts = [{"id": i, "level": "L1", "x": float(x), "y": float(y)} for i, x, y in vx]
+    walls = [{"id": "lh1", "level": "L1", "v1": "lhv0", "v2": "lhv1", "type": "hedge"},
+             {"id": "lh2", "level": "L1", "v1": "lhv1", "v2": "lhv2", "type": "hedge"}]
+    doc = {"format": "floorplanner-design", "version": 6, "units": "inches",
+           "levels": [{"id": "L1", "name": "Garden", "elevation_in": 0.0, "height_in": 96.0}],
+           "vertices": verts, "walls": walls, "rooms": [], "furnishings": furn}
+    lwin = FP.MainWindow()
+    lwin.open_document(doc, interactive=False)
+    return lwin
+
+
 main_roof = build_roofs(win)
 
 # 17. roofs: the three forms, the dormer, the grips (Roof > Edit roof on)
@@ -608,5 +643,22 @@ if res.returncode != 0 or not os.path.exists(shot):
     sys.exit(1)
 print("saved", shot)
 os.remove(tmp)
+
+# 21. the LANDSCAPE: the new 0398 planting kinds -- a hedge border, broadleaf +
+#     conifer trees, shrubs, a lit firepit, and the rebuilt potted plants --
+#     rendered in the Qt Quick 3D view (fp3dq --shot, windows platform as above)
+land_win = build_landscape()
+tmpl = os.path.join(tempfile.gettempdir(), "fp_gallery_landscape.json")
+land_win.save_path(tmpl)
+shotl = os.path.join(GALLERY, "21-landscape.png")
+res = subprocess.run([sys.executable, "-m", "floorplanner.viewer.fp3dq", tmpl,
+                      "--shot", shotl, "--yaw", "35", "--pitch", "-18",
+                      "--zoom", "1.1", "--fov", "30", "--shot-delay", "1500"],
+                     env=env, capture_output=True, text=True, timeout=180)
+if res.returncode != 0 or not os.path.exists(shotl):
+    print("landscape 3D shot FAILED:", res.stdout[-400:], res.stderr[-400:])
+    sys.exit(1)
+print("saved", shotl)
+os.remove(tmpl)
 
 print("gallery complete")
