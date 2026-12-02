@@ -1125,20 +1125,15 @@ def test_furnishings_are_omitted_from_the_sheet_by_default():
         "a footprint was drawn although furnishings were off")
 
 
-def test_furnishings_draw_as_fully_annotated_dashed_footprints():
-    """Opted in: the footprint is a dashed rectangle (dash [2, 2], this
-    doc's only dashed linework -- no concept walls, no open edges, no
-    pocket/doorway) and it is FULLY ANNOTATED (Patrick, 0365) -- the
-    furnishing's name AND its clear W x D size in feet-and-inches, so the
-    architect can redraw it from the sheet alone."""
+def test_furnishings_draw_as_their_catalog_symbol_without_annotation():
+    """Opted in, a furnishing prints as its REAL catalog SVG SYMBOL (the same
+    top-view the canvas shows, `assets/furnishings`), NOT a reference box, and
+    carries NO name / size annotation (Patrick, 2026-12): the symbol speaks for
+    itself and the plan set stays readable."""
     _sheet_obj, rec = _furnish_sheet(_furnished_doc(), include_furnishings=True)
-    strings = rec.strings()
-    assert "SOFA" in strings
-    assert '7\'-0" x 3\'-0"' in strings, (
-        "the sofa's 84x36 footprint is not dimensioned for the architect")
-    assert any(n == "setDash" and a == ([2, 2],) for n, a in rec.calls)
-    # a closed quad: four footprint edges (text is drawString, not line)
-    assert sum(1 for n, _ in rec.calls if n == "line") == 4
+    assert rec.strings() == [], "a furnishing must carry no name / size text"
+    # the sofa's SVG is several shapes, drawn with drawPath -- not one line box
+    assert sum(1 for n, _ in rec.calls if n == "drawPath") >= 4
 
 
 def test_an_unknown_furnishing_kind_warns_but_still_draws():
@@ -1147,7 +1142,8 @@ def test_an_unknown_furnishing_kind_warns_but_still_draws():
     AND named in `warnings`, never silently absorbed."""
     sheet, rec = _furnish_sheet(_furnished_doc(kind="no_such_kind"),
                                 include_furnishings=True)
-    assert "NO_SUCH_KIND" in rec.strings()
+    assert rec.strings() == []                      # no annotation, even on the box
+    assert any(n == "line" for n, _ in rec.calls)   # the fallback footprint box
     assert len(sheet.warnings) == 1 and "no_such_kind" in sheet.warnings[0]
 
 
@@ -1168,26 +1164,17 @@ def test_furnishings_on_another_level_are_not_on_this_sheet():
     assert "SOFA" not in rec.strings()
 
 
-def test_a_rotated_furnishing_keeps_its_footprint_area():
-    """The footprint is the catalog's true width x depth however the item
-    is spun: a 90-degrees sofa covers the same page area as an unrotated
-    one, so the rotation math preserves the box (not a bug that collapses
-    or inflates it). Page-space area via the shoelace on the four drawn
-    footprint corners, read back from the recorder."""
-    def footprint_area(rotation):
+def test_a_rotated_furnishing_still_draws_its_whole_symbol():
+    """However the item is spun, its symbol draws in full -- the rotation math
+    drops no shape and inflates none: a 90-degrees sofa draws the same number of
+    SVG shapes as an unrotated one."""
+    def shape_count(rotation):
         _s, rec = _furnish_sheet(_furnished_doc(rotation=rotation),
                                  include_furnishings=True)
-        # each self.line records c.line(X1, Y1, X2, Y2); the four edges
-        # share corners, so the first point of each edge is a corner
-        corners = [(a[0], a[1]) for n, a in rec.calls if n == "line"]
-        area = 0.0
-        for (x1, y1), (x2, y2) in zip(corners, corners[1:] + corners[:1],
-                                      strict=True):
-            area += x1 * y2 - x2 * y1
-        return abs(area) / 2
+        return sum(1 for n, _ in rec.calls if n == "drawPath")
 
-    assert footprint_area(90.0) == pytest.approx(footprint_area(0.0))
-    assert footprint_area(0.0) > 0.0
+    assert shape_count(90.0) == shape_count(0.0)
+    assert shape_count(0.0) > 0
 
 
 def test_convert_with_furnishings_writes_a_pdf(tmp_path):
@@ -1226,17 +1213,13 @@ def _draw_walls_calls(doc):
     return rec
 
 
-def test_a_partition_wall_draws_faint_dashed_and_unfilled():
-    """Patrick, 0365: "the walls that are partitions should be faint dashed
-    lines." A partition body is stroked dashed in the faint partition ink
-    with NO fill -- never the solid gray poche a structural wall gets."""
+def test_a_partition_wall_is_not_printed():
+    """Patrick, 2026-12: a partition divides rooms in plan but is NOT printed on
+    the transmittal -- it is a non-structural divider, like a beam, and the plan
+    set is structure. It is skipped entirely, drawing nothing."""
     rec = _draw_walls_calls(_one_wall_doc("partition"))
-    assert any(n == "setDash" for n, _ in rec.calls), "the partition body is not dashed"
-    assert any(n == "setStrokeGray" and a == (fp2pdf.GRAY_PARTITION,)
-               for n, a in rec.calls), "not drawn in the faint partition ink"
-    assert any(n == "drawPath" for n, _ in rec.calls), "the body was never drawn"
-    assert not any(n == "setFillGray" and a == (fp2pdf.GRAY_POCHE,)
-                   for n, a in rec.calls), "a partition must not take the solid poche fill"
+    assert not any(n == "drawPath" for n, _ in rec.calls), "a partition must not draw"
+    assert not any(n == "line" for n, _ in rec.calls)
 
 
 def test_a_structural_wall_still_draws_solid_poche():

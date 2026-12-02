@@ -49,7 +49,9 @@ import argparse
 import importlib.util
 import json
 import math
+import re
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -154,6 +156,133 @@ def _furnishing_sizes() -> dict:
                 continue
         _furnishing_sizes_cache = out
     return _furnishing_sizes_cache
+
+
+_furnishing_svg_cache = None
+
+
+def _furnishing_svg(kind):
+    """The Path to a furnishing kind's plan SVG symbol (`assets/furnishings`),
+    from the manifest, cached -- or None. Qt-free: the PDF parses the SVG itself
+    (this module imports neither Qt nor floorplanner), so a furnishing prints as
+    its real catalog symbol rather than a reference box."""
+    global _furnishing_svg_cache
+    if _furnishing_svg_cache is None:
+        base = (Path(__file__).resolve().parent.parent.parent
+                / "assets" / "furnishings")
+        out = {}
+        try:
+            for ent in json.loads((base / "manifest.json").read_text(encoding="utf-8")):
+                fn = ent.get("file")
+                if fn:
+                    out[str(ent["id"])] = base / fn
+        except (OSError, ValueError, KeyError, TypeError):
+            out = {}
+        _furnishing_svg_cache = out
+    return _furnishing_svg_cache.get(kind)
+
+
+def _bez(pts, t):
+    """de Casteljau: point at parameter t on the bezier of control `pts`."""
+    while len(pts) > 1:
+        pts = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+               for a, b in zip(pts, pts[1:], strict=False)]
+    return pts[0]
+
+
+def _svg_path_loops(d, n=8):
+    """Flatten an SVG path `d` into point loops (one per M..Z), in viewBox
+    coords. Handles M/L/H/V/C/Q/Z (absolute + relative); curves are sampled to
+    `n` segments. Returns [] on an unsupported command (S/T/A/arc), so the rest
+    of the symbol still draws."""
+    toks = re.findall(r"[MmLlHhVvCcSsQqTtAaZz]|-?\d*\.?\d+(?:[eE]-?\d+)?", d)
+    loops, loop = [], []
+    i, cx, cy, sx, sy, cmd = 0, 0.0, 0.0, 0.0, 0.0, None
+
+    def num():
+        nonlocal i
+        v = float(toks[i])
+        i += 1
+        return v
+
+    try:
+        while i < len(toks):
+            if toks[i].isalpha():
+                cmd = toks[i]
+                i += 1
+            rel, C = cmd.islower(), cmd.upper()
+            if C == "M":
+                if loop:
+                    loops.append(loop)
+                    loop = []
+                x, y = num(), num()
+                if rel:
+                    x, y = x + cx, y + cy
+                cx, cy = sx, sy = x, y
+                loop.append((x, y))
+                cmd = "l" if rel else "L"
+            elif C == "L":
+                x, y = num(), num()
+                if rel:
+                    x, y = x + cx, y + cy
+                cx, cy = x, y
+                loop.append((x, y))
+            elif C == "H":
+                x = num()
+                cx = cx + x if rel else x
+                loop.append((cx, cy))
+            elif C == "V":
+                y = num()
+                cy = cy + y if rel else y
+                loop.append((cx, cy))
+            elif C in ("C", "Q"):
+                k = 6 if C == "C" else 4
+                v = [num() for _ in range(k)]
+                if rel:
+                    v = [v[j] + (cx if j % 2 == 0 else cy) for j in range(k)]
+                ctrl = [(cx, cy)] + [(v[j], v[j + 1]) for j in range(0, k, 2)]
+                for s in range(1, n + 1):
+                    loop.append(_bez(ctrl, s / n))
+                cx, cy = ctrl[-1]
+            elif C == "Z":
+                if loop:
+                    loops.append(loop)
+                    loop = []
+                cx, cy = sx, sy
+            else:
+                return []                     # S/T/A: leave the path to the box
+    except (IndexError, ValueError):
+        return []
+    if loop:
+        loops.append(loop)
+    return loops
+
+
+def _svg_loops(tag, el, n=28):
+    """A shape element -> (list of (x, y) point loops, is_closed) in viewBox
+    coords, or (None, False). Circles/ellipses are sampled to `n` points."""
+    g = el.get
+    if tag == "rect":
+        x, y = float(g("x", 0) or 0), float(g("y", 0) or 0)
+        w, h = float(g("width", 0) or 0), float(g("height", 0) or 0)
+        return [[(x, y), (x + w, y), (x + w, y + h), (x, y + h)]], True
+    if tag in ("circle", "ellipse"):
+        cx, cy = float(g("cx", 0) or 0), float(g("cy", 0) or 0)
+        rx = float(g("r", 0) or 0) if tag == "circle" else float(g("rx", 0) or 0)
+        ry = rx if tag == "circle" else float(g("ry", 0) or 0)
+        return [[(cx + rx * math.cos(2 * math.pi * k / n),
+                  cy + ry * math.sin(2 * math.pi * k / n)) for k in range(n)]], True
+    if tag == "line":
+        return [[(float(g("x1", 0) or 0), float(g("y1", 0) or 0)),
+                 (float(g("x2", 0) or 0), float(g("y2", 0) or 0))]], False
+    if tag in ("polygon", "polyline"):
+        nums = [float(v) for v in re.split(r"[\s,]+", g("points", "").strip()) if v]
+        loop = list(zip(nums[0::2], nums[1::2], strict=False))
+        return ([loop], tag == "polygon") if len(loop) >= 2 else (None, False)
+    if tag == "path":
+        loops = _svg_path_loops(g("d", ""))
+        return (loops, True) if loops else (None, False)
+    return None, False
 
 
 def parse_code(code: str) -> tuple[float, float]:
@@ -429,11 +558,12 @@ class Sheet:
             concept = self.is_concept(w)
             if concept and not self.inc_concept:
                 continue
-            # 0365: a PARTITION is a light, non-structural divider -- drawn
-            # as a faint dashed outline, not a solid poche body, the same way
-            # the editor draws it (walls.py) and the same unfilled-dashed path
-            # concept walls already take here.
-            partition = w.get("type") == "partition"
+            # A PARTITION divides rooms in plan but is NOT printed on the
+            # transmittal (Patrick, 2026-12): a non-structural divider, like a
+            # beam, and the plan set is structure. Skipped entirely.
+            if w.get("type") == "partition":
+                continue
+            partition = False
             p1, p2 = self.pt(w["v1"]), self.pt(w["v2"])
             dx, dy = p2[0] - p1[0], p2[1] - p1[1]
             L = math.hypot(dx, dy)
@@ -649,22 +779,13 @@ class Sheet:
 
     # ---------- furnishings (0365) ----------
     def draw_furnishings(self):
-        """Each furnishing on this level as a FULLY ANNOTATED reference
-        footprint -- a light dashed rectangle at the catalog's true width x
-        depth, centred on the record's `pos` and spun by its `rotation`, and
-        labelled inside with its NAME and its clear size (W x D in the
-        sheet's own feet-and-inches), the annotation rotating with the box.
-        Off unless the export opts in: a transmittal is structure, and
-        furniture drawn solid would fight the walls and openings it must not
-        obscure -- but when it IS drawn the architect redraws from this
-        sheet, so the furnishing carries its full callout, not just a name
-        (Patrick, 0365: "the framing furnishing MUST be fully annotated").
-
-        The footprint is the catalog NOMINAL size (a parametric furnishing
-        that resizes itself via `state` is drawn at its nominal box, named,
-        not silently sized wrong); an unknown kind draws at a 24x24 nominal
-        box and is named in a warning, the way an unrecognized `door_type`
-        is -- never absorbed silently."""
+        """Each furnishing on this level drawn as its REAL CATALOG SYMBOL -- the
+        same top-view the canvas shows (`assets/furnishings`), at true scale,
+        `pos` and `rotation` -- when the export opts in. NO name / size callout
+        and no item annotation: the symbol speaks for itself and the plan set
+        stays readable (Patrick, 2026-12). A furnishing whose symbol cannot be
+        parsed (or a kind not in the catalog) falls back to a light dashed
+        footprint box."""
         if not self.inc_furnishings:
             return
         sizes = _furnishing_sizes()
@@ -673,23 +794,22 @@ class Sheet:
             known = sizes.get(kind)
             if known is None:
                 self.warn(f"furnishing {kind!r}: not in the catalog, drawn "
-                          f"at a nominal 24x24 footprint")
-                name, w_in, d_in = str(kind or "?"), 24.0, 24.0
+                          f"at a nominal 24x24 footprint box")
+                w_in, d_in = 24.0, 24.0
             else:
-                name, w_in, d_in = known
+                _name, w_in, d_in = known
             try:
                 px, py = float(f["pos"][0]), float(f["pos"][1])
             except (KeyError, IndexError, TypeError, ValueError):
                 continue
             theta = math.radians(float(f.get("rotation", 0.0) or 0.0))
+            if self._draw_symbol(kind, px, py, theta, w_in, d_in):
+                continue
+            # fallback: a light dashed footprint box, no label
             cos_t, sin_t = math.cos(theta), math.sin(theta)
 
             def to_plan(lx, ly, cos_t=cos_t, sin_t=sin_t, px=px, py=py):
-                # local (centre origin) -> scene (Qt rotation, y-down) ->
-                # the sheet's own plan frame (y flipped up, as `pt()` does)
-                sx = lx * cos_t - ly * sin_t
-                sy = lx * sin_t + ly * cos_t
-                return px + sx, -(py + sy)
+                return px + lx * cos_t - ly * sin_t, -(py + lx * sin_t + ly * cos_t)
 
             corners = [to_plan(lx, ly) for lx, ly in
                        ((-w_in / 2, -d_in / 2), (w_in / 2, -d_in / 2),
@@ -697,19 +817,76 @@ class Sheet:
             for (ax, ay), (bx, by) in zip(
                     corners, corners[1:] + corners[:1], strict=True):
                 self.line(ax, ay, bx, by, w=0.5, gray=0.45, dash=[2, 2])
-            rot = -math.degrees(theta)        # the y-flip turns CW into CCW
-            if rot > 90 or rot <= -90:
-                rot += 180
-            # NAME over size, stacked along the item's own (rotated) depth
-            # axis so the callout reads with the footprint; the size is the
-            # architect's redraw reference, in the sheet's feet-and-inches
-            lines = [name.upper(), f"{ftin(w_in)} x {ftin(d_in)}"]
-            lh = 8.0 / self.k                 # 8 pt line pitch, in plan inches
-            top = -(len(lines) - 1) * lh / 2
-            for i, s in enumerate(lines):
-                lxp, lyp = to_plan(0.0, top + i * lh)
-                self.text(lxp, lyp, s, size=5.5 if i == 0 else 5.0,
-                          rot=rot, gray=0.3)
+
+    def _draw_symbol(self, kind, px, py, theta, w_in, d_in):
+        """Draw the furnishing's catalog SVG symbol at (`px`, `py`), rotated by
+        `theta` radians, its viewBox (inches) scaled to `w_in` x `d_in`. The
+        y-flip and rotation match the plan frame `pt()` uses. Returns True when
+        something was drawn, False to fall back to a footprint box."""
+        svg = _furnishing_svg(kind)
+        if svg is None or not svg.is_file():
+            return False
+        try:
+            root = ET.parse(str(svg)).getroot()
+        except (ET.ParseError, OSError, ValueError):
+            return False
+        try:
+            vb = root.get("viewBox")
+            if vb:
+                _ox, _oy, vw, vh = (float(v) for v in re.split(r"[\s,]+", vb.strip()))
+            else:
+                vw, vh = float(root.get("width", w_in)), float(root.get("height", d_in))
+        except (ValueError, TypeError):
+            return False
+        if vw <= 0 or vh <= 0:
+            return False
+        from reportlab.lib.colors import HexColor
+        skx, sky = w_in / vw, d_in / vh          # viewBox units -> real inches
+        cos_t, sin_t = math.cos(theta), math.sin(theta)
+
+        def tx(ux, uy):
+            lx, ly = (ux - vw / 2.0) * skx, (uy - vh / 2.0) * sky
+            return (self.X(px + lx * cos_t - ly * sin_t),
+                    self.Y(-(py + lx * sin_t + ly * cos_t)))
+
+        def col(s):
+            s = (s or "").strip().lower()
+            if not s or s in ("none", "transparent") or not s.startswith("#"):
+                return None
+            try:
+                return HexColor(s)
+            except (ValueError, TypeError):
+                return None
+
+        c, drew = self.c, False
+        for el in root.iter():
+            loops, closed = _svg_loops(el.tag.rsplit("}", 1)[-1], el)
+            if not loops:
+                continue
+            fc = col(el.get("fill", "none"))
+            sc = col(el.get("stroke"))
+            if fc is None and sc is None:
+                continue
+            c.saveState()
+            if fc is not None:
+                c.setFillColor(fc)
+            if sc is not None:
+                c.setStrokeColor(sc)
+                c.setLineWidth(0.5)
+            for loop in loops:
+                if len(loop) < 2:
+                    continue
+                p = c.beginPath()
+                p.moveTo(*tx(*loop[0]))
+                for ux, uy in loop[1:]:
+                    p.lineTo(*tx(ux, uy))
+                if closed:
+                    p.close()
+                c.drawPath(p, fill=1 if (fc is not None and closed) else 0,
+                           stroke=1 if sc is not None else 0)
+                drew = True
+            c.restoreState()
+        return drew
 
     # ---------- dimensions ----------
     def _features(self):
