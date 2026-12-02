@@ -4251,6 +4251,35 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
             by_type.setdefault("beam", []).append(_box(corners, bz0, bz1))
             n_wall += 1
             continue
+        # 0398 §3.3: a HEDGE renders as a RUN OF OVERLAPPING leafy CLUMPS (the
+        # stage-1 Mesh part's blob) instead of a smooth box -- a hedgerow. The
+        # clumps are ROUND in plan (so no rotation to the run is needed), stacked
+        # in a few layers to the hedge height, staggered row to row, and seeded
+        # from the wall id so the same hedge is the same mesh byte for byte. No
+        # opening cuts (a hedge has none); the mesh takes WALL_C["hedge"] green.
+        if wtype == "hedge":
+            hh = WALL_H.get("hedge", 48.0)
+            d = max(t * 1.7, 16.0)                  # clump plan diameter
+            rows = max(1, round(hh / (d * 0.78)))   # vertical layers
+            step = d * 0.6                          # overlap along the run
+            n = max(2, int(L / step) + 1)
+            sb = abs(hash(("hedge", w.get("id", "")))) & 0xFFFFFFFF
+            k = 0
+            for r in range(rows):
+                zc = z0 + hh * (r + 0.5) / rows
+                for i in range(n):
+                    s = L * (i + 0.5) / n + (step * 0.25 if r % 2 else -step * 0.25)
+                    s = min(max(s, d * 0.35), L - d * 0.35)
+                    cx, cy = p1[0] + ux * s, p1[1] + uy * s
+                    cl = CABGEO.clump("hedge-%s-%d" % (w.get("id", ""), k),
+                                      "hedge", (cx, cy, zc),
+                                      (d, d, d * 1.25), sb + k)
+                    by_type.setdefault("hedge", []).append(
+                        (np.array(cl.verts, dtype=float),
+                         np.array(cl.faces, dtype=int)))
+                    k += 1
+            n_wall += 1
+            continue
         cap = WALL_H.get(wtype)
         if cap is not None:
             z1 = min(z1, z0 + cap)
