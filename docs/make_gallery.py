@@ -16,12 +16,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
 from PyQt6.QtGui import QFont, QPixmap, QTextCursor
+from PyQt6.QtPdf import QPdfDocument
 from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QVBoxLayout,
                              QWidget)
 
 import FloorPlanner as FP
+from floorplanner.export import fp2pdf
 from floorplanner.annotations import (  # not re-exported by the package
     DatumItem, DimensionItem, LeaderItem, TextAnnotationItem, sync_annotation_visibility,
 )
@@ -660,5 +662,38 @@ if res.returncode != 0 or not os.path.exists(shotl):
     sys.exit(1)
 print("saved", shotl)
 os.remove(tmpl)
+
+# 23. the PDF export sheet: the demo plan exported to the architect's transmittal
+#     PDF and rasterised with QtPdf -- furnishings as their real catalog symbols
+#     (0405), walls FUSED at every junction (0409), the stair drawn from real
+#     geometry with its UP arrow + break line (0407/0408); partitions and
+#     furniture labels omitted, as the transmittal is structure
+pdf_win, _ = build()
+pdf_doc = pdf_win.design_document()
+tmpp = os.path.join(tempfile.gettempdir(), "fp_gallery_export.pdf")
+pdf_meta = {"title": "FLOORPLANNER DEMO — MAIN FLOOR",
+            "subtitle": "transmittal to the architect", "author": "FloorPlanner",
+            "assembly_note": "", "dim_note": ""}
+fp2pdf.convert(pdf_doc, tmpp, pdf_meta, include_furnishings=True)
+qpdf = QPdfDocument(None)
+qpdf.load(tmpp)
+if qpdf.status() != QPdfDocument.Status.Ready or qpdf.pageCount() < 1:
+    print("PDF export shot FAILED: status", qpdf.status())
+    sys.exit(1)
+pts = qpdf.pagePointSize(0)
+dpi = 130.0
+img = qpdf.render(0, QSize(round(pts.width() * dpi / 72.0),
+                           round(pts.height() * dpi / 72.0)))
+shotp = os.path.join(GALLERY, "23-pdf-export.png")
+if img.isNull() or not img.save(shotp):
+    print("PDF export shot FAILED: render/save")
+    sys.exit(1)
+print("saved", shotp)
+qpdf.close()
+del qpdf
+try:                                          # QtPdf may still hold the handle
+    os.remove(tmpp)
+except OSError:
+    pass
 
 print("gallery complete")

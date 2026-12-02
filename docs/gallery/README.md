@@ -162,3 +162,12 @@ a bump-out (bay / gazebo / turret) it welds into the surrounding roof — see
 [`PYRAMID_ROOF_SPECIFICATION.md`](../furnishing-spec/PYRAMID_ROOF_SPECIFICATION.md).
 
 ![Pyramid roof (gazebo)](22-pyramid-gazebo.png)
+
+### PDF export (transmittal to the architect)
+The plan exported to a scaled **PDF sheet** (File ▸ Export ▸ PDF): walls
+**fused** at every T/L/cross junction so the poché reads as one piece, each
+furnishing drawn as its **real catalog symbol** at true scale, and the stair
+from its real geometry with the UP arrow and a break line across the run.
+Partitions and furniture labels are omitted — the transmittal is structure.
+
+![PDF export](23-pdf-export.png)
