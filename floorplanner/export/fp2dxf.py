@@ -131,6 +131,8 @@ WALL_LAYER = {
     "exterior":  ("FP-WALLS", True),
     "interior":  ("FP-WALLS", True),
     "partition": ("FP-WALLS", True),
+    "dormer":    ("FP-WALLS", True),      # 0296: a dormer's minted face / cheeks
+    "beam":      ("FP-X-BEAM", False),    # a ceiling beam -- annotation layer only
     "railing":   ("FP-RAILS", True),
     "fence":     ("FP-X-FENCE", False),
     "hedge":     ("FP-X-HEDGE", False),
@@ -456,7 +458,10 @@ def emit_wall(ctx: Ctx, dxf: DxfR12, wall: dict, sidecar: dict) -> None:
     nx, ny = -uy, ux                       # unit normal
     t2 = ctx.wall_thickness(wall) / 2.0
 
-    layer, convert_ = WALL_LAYER[wall["type"]]
+    wt = wall.get("type", "interior")
+    if wt not in WALL_LAYER:               # never crash on a new wall type
+        ctx.warn(f"wall {wall['id']}: unknown type {wt!r}; drawn on FP-WALLS")
+    layer, convert_ = WALL_LAYER.get(wt, ("FP-WALLS", True))
     if ctx.wall_serves_only_concept(wall):
         layer, convert_ = "FP-X-CONCEPT", False
 
