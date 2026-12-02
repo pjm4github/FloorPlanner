@@ -657,7 +657,8 @@
         "rotation": { "type": "number", "default": 0 },
         "name":     { "description": "0394: a user-given name for the furnishing (the context menu's Name…). The renameable handle a Find lands on and the callout shows; the catalog kind name is separate. Optional; omitted when empty.", "type": "string" },
         "state":    { "description": "Per-kind extra state (stair flight/turn/direction, plant species, …). v4 spread these across the object; nesting keeps the base shape closed. The keys each parametric kind writes are DECLARED in $defs/stair_state, $defs/cabinet_state, $defs/appliance_state, $defs/fixture_state, $defs/dormer_state and $defs/pyramid_roof_state; this object stays open and the application validates it.", "type": "object", "additionalProperties": true },
-        "uid":      { "$ref": "#/$defs/uid" }
+        "uid":      { "$ref": "#/$defs/uid" },
+        "print_pdf": { "description": "0406: whether this furnishing is drawn in the PDF export. The context menu's 'Print in PDF' toggle; on for every item, so it is OMITTED when true and written false only to opt one out — framing (a dormer, a pyramid roof) needn't clutter a given sheet. PDF-only; the canvas and 3D ignore it.", "type": "boolean" }
       }
     },
 

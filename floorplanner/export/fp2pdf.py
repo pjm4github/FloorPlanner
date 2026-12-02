@@ -785,11 +785,17 @@ class Sheet:
         and no item annotation: the symbol speaks for itself and the plan set
         stays readable (Patrick, 2026-12). A furnishing whose symbol cannot be
         parsed (or a kind not in the catalog) falls back to a light dashed
-        footprint box."""
+        footprint box.
+
+        0406: a furnishing whose `print_pdf` is False (the context menu's
+        "Print in PDF" toggle, on by default) is skipped here -- it still shows
+        on the canvas, just not on this sheet."""
         if not self.inc_furnishings:
             return
         sizes = _furnishing_sizes()
         for f in self.furnishings:
+            if not f.get("print_pdf", True):   # 0406: per-item PDF opt-out
+                continue
             kind = f.get("kind")
             known = sizes.get(kind)
             if known is None:

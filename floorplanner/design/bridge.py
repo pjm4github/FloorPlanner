@@ -949,6 +949,8 @@ def _furnishings_of(items, lid, nid, rooms, poly, src=None):
         name = (getattr(it, "user_name", "") or "").strip()
         if name:                           # 0394 Phase B: the user-given name
             rec["name"] = name
+        if not bool(getattr(it, "print_pdf", True)):   # 0406: PDF opt-out
+            rec["print_pdf"] = False       # omitted when printing (the default)
         state = dict(it.extra_state())
         if state:
             rec["state"] = state
@@ -1641,6 +1643,7 @@ def _build_furnishings(scene, doc, lname, rep):
         item.floor = lname.get(fd["level"], DEFAULT_FLOOR)   # never the global
         item.doc_id = fd.get("id")                             # 0264
         item.user_name = (fd.get("name") or "").strip()        # 0394 Phase B
+        item.print_pdf = bool(fd.get("print_pdf", True))       # 0406: default on
         item._uid = _labels.adopt("F", fd.get("uid") or fd.get("id"))   # 0265/0316
         scene.addItem(item)
         fmap[fd["id"]] = item

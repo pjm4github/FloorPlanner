@@ -60,6 +60,12 @@ class FurnishingItem(QGraphicsItem):
         # base (tooltip, menus); this rides the file's optional `name` field and
         # wins in the callout/Find when set. Empty = unnamed.
         self.user_name = ""
+        # 0406: whether this furnishing prints in the PDF export. On by default
+        # for every item (the context menu's "Print in PDF" toggle); unchecking
+        # it skips just this item in the PDF, so framing (a dormer, a pyramid
+        # roof) needn't clutter a given sheet. Rides the design file's optional
+        # `print_pdf` field; absent means True. Canvas/3D ignore it.
+        self.print_pdf = True
         self.w = float(spec["width_in"])
         self.d = float(spec["depth_in"])
         self.price = float(spec.get("price", 0.0) or 0.0)
@@ -241,8 +247,12 @@ class FurnishingItem(QGraphicsItem):
         a_name = menu.addAction("Name…")
         menu.addSeparator()
         a_del = menu.addAction(f"Delete {self.name}")
+        a_print = add_print_pdf_action(menu, self)
         a_front, a_back = add_front_back_actions(menu)
         chosen = menu.exec(e.screenPos())
+        if handle_print_pdf(self, chosen, a_print):
+            e.accept()
+            return
         if handle_front_back(self, chosen, a_front, a_back):
             e.accept()
             return
@@ -845,9 +855,13 @@ class StairItem(FurnishingItem):
         a_ccw = menu.addAction("Rotate 90° CCW")
         menu.addSeparator()
         a_del = menu.addAction("Delete stairs")
+        a_print = add_print_pdf_action(menu, self)
         a_front, a_back = add_front_back_actions(menu)
         chosen = menu.exec(e.screenPos())
         if chosen is None:
+            e.accept()
+            return
+        if handle_print_pdf(self, chosen, a_print):
             e.accept()
             return
         if handle_front_back(self, chosen, a_front, a_back):
@@ -1593,9 +1607,13 @@ class DormerItem(FurnishingItem):
         a_ccw = menu.addAction("Rotate 90° CCW")
         menu.addSeparator()
         a_del = menu.addAction("Delete dormer")
+        a_print = add_print_pdf_action(menu, self)
         a_front, a_back = add_front_back_actions(menu)
         chosen = menu.exec(e.screenPos())
         if chosen is None:
+            e.accept()
+            return
+        if handle_print_pdf(self, chosen, a_print):
             e.accept()
             return
         if handle_front_back(self, chosen, a_front, a_back):

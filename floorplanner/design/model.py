@@ -167,7 +167,8 @@ class Room(_Node):
 class Furnishing(_Node):
     FIELDS: ClassVar = [("id", RAW), ("level", RAW), ("kind", RAW),
                         ("room", RAW), ("pos", RAW), ("rotation", RAW),
-                        ("name", RAW), ("state", RAW), ("uid", RAW)]
+                        ("name", RAW), ("state", RAW), ("uid", RAW),
+                        ("print_pdf", RAW)]
     id: Any = _MISSING
     level: Any = _MISSING
     kind: Any = _MISSING
@@ -177,6 +178,7 @@ class Furnishing(_Node):
     name: Any = _MISSING                 # 0394 Phase B: the user-given name
     state: Any = _MISSING
     uid: Any = _MISSING                  # 0316: the persisted session label (F<n>)
+    print_pdf: Any = _MISSING            # 0406: PDF opt-out (absent = True = print)
 
 
 @dataclass
