@@ -77,15 +77,20 @@ def test_the_helpers_stay_within_a_sane_triangle_budget():
     assert total <= 2500, total
 
 
-def test_no_existing_preset_emits_a_mesh_stage_one_is_invisible():
-    # the census: stage 1 adds the type and the helpers but no kind uses them,
-    # so every preset is still built from plain `Part`s -- nothing visible
-    # changes, and the existing furnishings tests remain the before/after check.
+def test_only_the_landscape_kinds_emit_a_mesh():
+    # the census: stage 1 added the type and helpers invisibly; stage 2 (0398
+    # §3) is the first to USE a Mesh, and ONLY for the landscape kinds. Every
+    # other preset is still built from plain `Part`s -- so the furnishings
+    # tests remain the before/after check for the unchanged kinds.
+    landscape = {"tree", "shrub", "firepit"}
     for kind, preset in cg.PRESETS.items():
         st = cg.normalize_state({}, preset)
         parts = cg.cabinet_parts(st, None, 96.0)
-        assert all(isinstance(p, cg.Part) for p in parts), kind
-        assert not any(isinstance(p, cg.Mesh) for p in parts), kind
+        has_mesh = any(isinstance(p, cg.Mesh) for p in parts)
+        if kind in landscape:
+            assert has_mesh, kind
+        else:
+            assert not has_mesh, kind
 
 
 def test_build_cabinet_emits_a_mesh_as_its_own_triangles(fp, qapp, monkeypatch):

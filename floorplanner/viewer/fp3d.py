@@ -2584,7 +2584,10 @@ def build_cabinet(preset, state, room_style, place, floor_z, ceiling_in=96.0):
             # -- place(x, d/2 - f), z above the level floor -- and the faces
             # pass straight through.
             verts = [(*place(x, d / 2.0 - f), floor_z + z) for x, f, z in part.verts]
-            solid = (np.array(verts, dtype=float), np.array(faces, dtype=int))
+            # the `d/2 - f` map is a REFLECTION, which reverses winding, so flip
+            # each triangle to keep the helpers' outward faces outward in world
+            tris = [(t[0], t[2], t[1]) for t in faces]
+            solid = (np.array(verts, dtype=float), np.array(tris, dtype=int))
         else:
             quad = [place(x, d / 2.0 - f) for x, f in part.quad]
             # 0338: a part's plan outline is a quad or any CONVEX ring (a toilet
