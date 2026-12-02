@@ -475,6 +475,7 @@
         "enclosure":          { "description": "0376 bathtub: how the tub is enclosed.", "enum": ["none", "glass", "curtain"] },
         "art":                { "description": "0376 Decor: the picture subject (wall_art, table_picture, picture_trio).", "enum": ["abstract", "landscape", "botanical", "mono"] },
         "vase_fill":          { "description": "0376 floor_vase: what stands in it.", "enum": ["branches", "empty"] },
+        "species":            { "description": "0398 §3.6 plant_floor: the plant's look (tree adds broadleaf/conifer).", "enum": ["fig", "palm", "snake", "broadleaf", "conifer"] },
         "trio_order":         { "description": "0377 picture_trio: 2-3-4 ascending (smallest left) or descending.", "enum": ["ascending", "descending"] },
         "trio_shape":         { "description": "0377 picture_trio: one height (widths 2:3:4) or stepped (widths and heights 2:3:4).", "enum": ["row", "stepped"] },
         "gap_in":             { "description": "0377 picture_trio: the gap between pictures.", "type": "number", "minimum": 0 }

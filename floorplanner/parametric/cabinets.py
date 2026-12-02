@@ -599,6 +599,10 @@ class CabinetKind(ParametricKind):
                      "floor_vase"):
             rows = [size("width_in", "Spread", 4.0, 60.0),
                     size("height_in", "Height", 6.0, 108.0)]
+            if model == "plant_floor":
+                rows.insert(0, ParamSpec("species", "Plant", ENUM, d["species"],
+                                         choices=cg.PLANT_SPECIES,
+                                         tooltip="The kind of plant: its leaves and habit."))
             if model == "floor_vase":
                 rows[0] = size("width_in", "Diameter", 6.0, 30.0)
                 rows += [ParamSpec("colour", "Colour", ENUM, d["colour"],
@@ -936,6 +940,8 @@ class CabinetKind(ParametricKind):
                 rows += [("Tub", dict(cg.TUB_STYLES)[st["tub_style"]]),
                          ("Shower", dict(cg.SHOWERS)[st["shower"]]),
                          ("Enclosure", dict(cg.ENCLOSURES)[st["enclosure"]])]
+            if st["model"] == "plant_floor":
+                rows.append(("Plant", dict(cg.PLANT_SPECIES)[st["species"]]))
             if st["model"] == "umbrella_table":
                 rows.append(("Table", f"{_fmt(st['size_in'])} in square, 4 chairs"))
             if st["model"] == "picture_trio":
