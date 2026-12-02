@@ -569,5 +569,6 @@ this table is not a second copy of it.
 | [`0401-report.md`](./0401-report.md) | report: the SITE-ROOM census (0397 §3, "census first"). GREEN. |
 | [`0402-report.md`](./0402-report.md) | the PAVING tool: a driveway / sidewalk / apron as an editable site room (0397 §3, R1–R7). AMBER. |
 | [`0403-report.md`](./0403-report.md) | 0398 §3.6: the four indoor plants/vases rebuilt on the Mesh part; plant_floor gains a species. AMBER. |
+| [`0404-report.md`](./0404-report.md) | 0398 §3.3: the hedge wall type renders as a run of leafy clumps in 3D. AMBER. |
 
 <!-- PAIRS:END -->
