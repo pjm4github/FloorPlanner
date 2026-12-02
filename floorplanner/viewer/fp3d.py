@@ -2591,11 +2591,10 @@ def build_cabinet(preset, state, room_style, place, floor_z, ceiling_in=96.0):
         if faces is not None:
             # 0398 §2: a Mesh part carries its own verts and triangles. Each
             # vertex (x, f, z) maps to the world the same way a quad corner does
-            # -- place(x, d/2 - f), z above the level floor -- and the faces
-            # pass straight through.
+            # -- place(x, d/2 - f), z above the level floor. That `d/2 - f` map is
+            # a REFLECTION, which reverses winding, so each triangle is flipped
+            # (0398 §3.6) to keep a helper's outward faces outward in the world.
             verts = [(*place(x, d / 2.0 - f), floor_z + z) for x, f, z in part.verts]
-            # the `d/2 - f` map is a REFLECTION, which reverses winding, so flip
-            # each triangle to keep the helpers' outward faces outward in world
             tris = [(t[0], t[2], t[1]) for t in faces]
             solid = (np.array(verts, dtype=float), np.array(tris, dtype=int))
         else:

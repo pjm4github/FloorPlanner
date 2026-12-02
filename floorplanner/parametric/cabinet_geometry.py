@@ -142,6 +142,8 @@ SHOWERS = (("none", "No shower"), ("single", "Showerhead"),
 ART_STYLES = (("abstract", "Abstract"), ("landscape", "Landscape"),
               ("botanical", "Botanical"), ("mono", "Black and white"))
 VASE_FILLS = (("branches", "Branches"), ("empty", "Empty"))
+# 0398 §3.6: the floor plant's three looks
+PLANT_SPECIES = (("fig", "Fiddle-leaf fig"), ("palm", "Palm"), ("snake", "Snake plant"))
 COMPUTERS = (("desktop", "Monitor, keyboard and mouse"),
              ("dual", "Two monitors, keyboard and mouse"),
              ("laptop", "Laptop"), ("none", "None"))
@@ -517,6 +519,7 @@ STATE_DEFAULTS = {
     # 0376
     "tub_style": "alcove", "enclosure": "none", "shower": "none",
     "art": "abstract", "vase_fill": "branches",
+    "species": "fig",            # 0398 §3.6 plant_floor; unions w/ tree species
     "trio_order": "ascending", "trio_shape": "row", "gap_in": 3.0,
     # mirror / wall unit
     "has_cabinet": True, "light_style": "bar",
@@ -528,8 +531,9 @@ STATE_DEFAULTS = {
     # 0397 §2.2: ceiling fan
     "span_in": 52.0, "blades": 5, "downrod_in": 0.0, "light": "kit",
     "fan_finish": "white", "blade_finish": "same",
-    # 0398 §3: landscape
-    "species": "broadleaf", "canopy_in": 168.0, "shrub_form": "rounded",
+    # 0398 §3: landscape (species shares the default at 0398 §3.6's `"species"`
+    # above -- the enum unions plant + tree species)
+    "canopy_in": 168.0, "shrub_form": "rounded",
     "firepit_shape": "round", "fuel": "wood",
 }
 FRONTS = ("doors", "drawer_over_doors", "drawers", "false_front")
@@ -562,6 +566,8 @@ _ENUMS = {
     "shower": tuple(k for k, _l in SHOWERS),
     "art": tuple(k for k, _l in ART_STYLES),
     "vase_fill": tuple(k for k, _l in VASE_FILLS),
+    # 0398 §3.6 plants + §3 landscape tree: one `species` enum, the union
+    "species": tuple(k for k, _l in PLANT_SPECIES) + ("broadleaf", "conifer"),
     "trio_order": tuple(k for k, _l in TRIO_ORDERS),
     "trio_shape": tuple(k for k, _l in TRIO_SHAPES),
     "lattice": ("none", "back", "back_and_sides"),
@@ -571,7 +577,6 @@ _ENUMS = {
     "light": ("none", "kit"),
     "fan_finish": ("white", "black", "nickel", "bronze"),
     "blade_finish": ("same", "wood"),
-    "species": ("broadleaf", "conifer"),
     "shrub_form": ("rounded", "upright"),
     "firepit_shape": ("round", "square"), "fuel": ("wood", "gas"),
 }
@@ -1765,11 +1770,19 @@ def _moved(parts, dx=0.0, flip_depth=None, df=0.0, dz=0.0):
     """Copies of `parts` shifted by `dx` / `dz`, and -- for the cabinets under
     an island, whose doors face the other way -- turned back to front about
     a cabinet `flip_depth` deep, then set `df` out from the island's edge."""
+    def mv(x, f):
+        return (x + dx, (df + flip_depth - f) if flip_depth is not None else f + df)
     out = []
     for p in parts:
-        quad = tuple((x + dx, (df + flip_depth - f) if flip_depth is not None
-                      else f + df) for x, f in p.quad)
-        out.append(Part(p.name, p.role, quad, p.z0 + dz, p.z1 + dz))
+        if getattr(p, "faces", None) is not None:        # 0398 §3.6: a Mesh moves
+            verts = tuple((*mv(x, f), z + dz) for x, f, z in p.verts)
+            # a flip is a reflection -- reverse the winding to keep it outward
+            faces = p.faces if flip_depth is None else tuple(
+                (t[0], t[2], t[1]) for t in p.faces)
+            out.append(Mesh(p.name, p.role, verts, faces))
+        else:
+            quad = tuple(mv(x, f) for x, f in p.quad)
+            out.append(Part(p.name, p.role, quad, p.z0 + dz, p.z1 + dz))
     return out
 
 
@@ -3011,26 +3024,88 @@ _FOLIAGE = ((0.0, 0.0, 0.34, 0.0, 0.14), (0.0, 0.0, 0.62, 0.12, 0.3),
             (-0.3, 0.42, 0.32, 0.62, 0.9))
 
 
-def _foliage(parts, cx, cf, r, z0, z1):
-    """A plant's head as overlapping clumps in two greens."""
-    for i, (dx, df, rr, a, b) in enumerate(_FOLIAGE):
-        _oval(parts, f"leaves-{i + 1}", "foliage" if i % 2 == 0 else "foliage_dark",
-              cx + dx * r, cf + df * r, rr * r, rr * r, z0 + (z1 - z0) * a,
-              z0 + (z1 - z0) * b, n=8)
+def _plant_ring(cx, cf, radius, n):
+    """`n` (x, f) points round a circle; n divisible by 4 puts a vertex on each
+    axis, so a disc built on it has an EXACT radius x 2 footprint and a near
+    edge at f = 0 -- how the rebuilt plants keep their old footprint."""
+    return [(cx + radius * math.cos(2.0 * math.pi * i / n),
+             cf + radius * math.sin(2.0 * math.pi * i / n)) for i in range(n)]
+
+
+def _plant_seed(st):
+    """A stable seed from a plant's state, so its clumps are the same mesh for
+    the same state (0398 §2.2)."""
+    return abs(hash((st.get("model"), st.get("species", ""), st.get("vase_fill", ""),
+                     round(st.get("width_in", 0.0), 1),
+                     round(st.get("height_in", 0.0), 1)))) % (2 ** 31)
+
+
+def _foliage(parts, cx, cf, r, z0, z1, seed=0):
+    """0398 §3.6: a plant's head REBUILT as faceted clumps (the Mesh part) in two
+    greens, kept inside radius `r`, with a thin disc at the head's waist pinning
+    the r x 2 footprint the ovals used to define."""
+    span = z1 - z0
+    base = z0 + span * 0.25
+    low = _plant_ring(cx, cf, r, 16)                     # the canopy's wide waist
+    high = _plant_ring(cx, cf, r * 0.34, 16)             # narrowing to a crown
+    parts.append(frustum("head", "foliage_dark", low, base, high, z1 - span * 0.05))
+    for i in range(16):                                  # clumps give it a leafy skin
+        g = random.Random(seed + 11 + i)
+        rr = r * 0.58 * math.sqrt(g.random())            # denser toward the rim
+        ang = 2.0 * math.pi * g.random()
+        px = cx + rr * math.cos(ang)
+        pf = cf + rr * math.sin(ang)
+        sz = r * (0.3 + 0.16 * g.random())
+        # a dome: the rim rides low, the middle rides high
+        pz = base + span * (0.15 + 0.6 * g.random()) * (1.0 - 0.45 * rr / r)
+        pz = min(max(pz, z0 + sz * 0.4), z1 - sz * 0.7)
+        parts.append(clump(f"leaf-{i}", "foliage" if i % 2 else "foliage_dark",
+                           (px, pf, pz), sz, seed + i, rough=0.32))
 
 
 def _plant_floor(parts, st):
-    """A large potted floor plant: a tapered pot, soil, a trunk, a head."""
+    """A large potted floor plant, its head REBUILT with the Mesh part (0398
+    §3.6). `species`: fig (a trunk and a broad leafy crown), palm (a trunk and
+    radiating fronds), or snake plant (upright splayed blades, no trunk)."""
     w, h = st["width_in"], st["height_in"]
-    c = w / 2.0
+    c, r = w / 2.0, w / 2.0
+    seed = _plant_seed(st)
+    species = st["species"]
     pot_r, pot_h = max(w * 0.3, 5.0), min(max(h * 0.24, 9.0), 20.0)
     _stack(parts, "pot", "terracotta", 0.0, c,
            [(0.0, pot_r * 0.72), (pot_h * 0.5, pot_r * 0.86), (pot_h - 1.2, pot_r),
             (pot_h, pot_r + 0.6)])
     _oval(parts, "soil", "soil", 0.0, c, pot_r - 0.8, pot_r - 0.8, pot_h - 1.0,
           pot_h + 0.1, n=12)
-    _oval(parts, "trunk", "fp_log", 0.0, c, 0.9, 0.9, pot_h, h * 0.5, n=8)
-    _foliage(parts, 0.0, c, w / 2.0, h * 0.36, h)
+    pin = _plant_ring(0.0, c, r, 16)                  # pins the width footprint
+    if species == "snake":
+        top = h * 0.98
+        crown = _plant_ring(0.0, c, r * 0.45, 16)       # a shallow domed crown
+        parts.append(frustum("spread", "foliage_dark", pin, top - r * 0.2, crown, top))
+        nb = 9
+        for i in range(nb):                           # flat blades splayed upward
+            ang = 2.0 * math.pi * i / nb
+            tx, tf = r * 0.72 * math.cos(ang), c + r * 0.72 * math.sin(ang)
+            base = (r * 0.06 * math.cos(ang), c + r * 0.06 * math.sin(ang), pot_h)
+            parts.append(rod(f"blade-{i}", "foliage" if i % 2 else "foliage_dark",
+                             base, (tx, tf, top), 1.3, sides=4))
+    elif species == "palm":
+        crown = h * 0.60
+        _oval(parts, "trunk", "fp_log", 0.0, c, 1.2, 1.2, pot_h, crown, n=8)
+        mid = crown + (h - crown) * 0.45
+        dome = _plant_ring(0.0, c, r * 0.5, 16)         # a shallow domed heart
+        parts.append(frustum("spread", "foliage_dark", pin, mid - r * 0.14, dome, mid + 1.0))
+        nf = 7
+        for i in range(nf):
+            ang = 2.0 * math.pi * i / nf
+            tx, tf = r * 0.72 * math.cos(ang), c + r * 0.72 * math.sin(ang)
+            parts.append(rod(f"frond-{i}", "foliage", (0.0, c, crown), (tx, tf, h - 1.5), 1.0))
+            parts.append(clump(f"tip-{i}", "foliage" if i % 2 else "foliage_dark",
+                               (tx * 0.85, c + (tf - c) * 0.85, h - 4.0),
+                               (r * 0.28, r * 0.28, 6.0), seed + i, rough=0.22))
+    else:                                             # fig
+        _oval(parts, "trunk", "fp_log", 0.0, c, 0.9, 0.9, pot_h, h * 0.5, n=8)
+        _foliage(parts, 0.0, c, r, h * 0.36, h, seed)
 
 
 def _plant_small(parts, st):
@@ -3042,26 +3117,29 @@ def _plant_small(parts, st):
            [(0.0, pot_r * 0.75), (pot_h * 0.6, pot_r), (pot_h, pot_r + 0.3)], n=10)
     _oval(parts, "soil", "soil", 0.0, c, pot_r - 0.5, pot_r - 0.5, pot_h - 0.6,
           pot_h + 0.05, n=10)
-    _foliage(parts, 0.0, c, w / 2.0, pot_h * 0.8, h)
+    _foliage(parts, 0.0, c, w / 2.0, pot_h * 0.8, h, _plant_seed(st))
 
 
 def _table_arrangement(parts, st):
-    """Cut flowers in a glass vase."""
+    """Cut flowers in a glass vase; blooms and greens REBUILT as clumps (0398
+    §3.6) on thin stems, a leafy collar pinning the width footprint."""
     w, h = st["width_in"], st["height_in"]
     c = w / 2.0
+    seed = _plant_seed(st)
     vase_h = h * 0.5
     _stack(parts, "vase", "glass", 0.0, c,
            [(0.0, w * 0.2), (vase_h * 0.5, w * 0.26), (vase_h, w * 0.18)], n=10)
+    pin = _plant_ring(0.0, c, w / 2.0, 16)
+    parts.append(frustum("greens", "foliage", pin, vase_h, pin, vase_h + h * 0.1))
     blooms = ((0.0, 0.0, "art_red"), (0.3, 0.12, "art_ochre"), (-0.28, 0.2, "art_cream"),
               (0.1, -0.32, "art_red"), (-0.14, -0.26, "art_ochre"), (0.26, -0.2, "art_cream"))
     for i, (dx, df, role) in enumerate(blooms, start=1):
         px, pf = dx * w, c + df * w
         top = h - (i % 3) * h * 0.07
-        _add(parts, f"stem-{i}", "foliage_dark", px - 0.15, px + 0.15, pf - 0.15,
-             pf + 0.15, vase_h, top - 1.2)
-        _oval(parts, f"bloom-{i}", role, px, pf, w * 0.16, w * 0.16, top - 1.6, top, n=8)
-    _oval(parts, "greens", "foliage", 0.0, c, w / 2.0, w / 2.0, vase_h,
-          vase_h + h * 0.14, n=8)
+        parts.append(rod(f"stem-{i}", "foliage_dark", (px * 0.3, c + (pf - c) * 0.3, vase_h),
+                         (px, pf, top - 1.4), 0.3, sides=4))
+        parts.append(clump(f"bloom-{i}", role, (px, pf, top - 0.8),
+                           (w * 0.24, w * 0.24, h * 0.12), seed + i, rough=0.3))
 
 
 VASE_BRANCH = 20.0             # how far the branches stand above the lip
@@ -3072,18 +3150,20 @@ def _floor_vase(parts, st):
     with tall branches standing in it or not (`vase_fill`)."""
     w, h = st["width_in"], st["height_in"]
     r, c = w / 2.0, w / 2.0
+    seed = _plant_seed(st)
     _stack(parts, "vase", "porcelain", 0.0, c,
            [(0.0, r * 0.5), (h * 0.08, r * 0.62), (h * 0.3, r * 0.92), (h * 0.5, r),
             (h * 0.68, r * 0.84), (h * 0.84, r * 0.52), (h * 0.95, r * 0.42), (h, r * 0.56)])
-    if st["vase_fill"] == "branches":
+    if st["vase_fill"] == "branches":                 # tufts REBUILT as clumps (§3.6)
         for i, (dx, df, extra) in enumerate(((0.0, 0.0, 1.0), (0.3, 0.1, 0.8),
                                              (-0.26, 0.16, 0.9), (0.08, -0.3, 0.7),
                                              (-0.18, -0.22, 0.6)), start=1):
             px, pf = dx * r, c + df * r
-            _add(parts, f"branch-{i}", "fp_log", px - 0.25, px + 0.25, pf - 0.25,
-                 pf + 0.25, h * 0.9, h + VASE_BRANCH * extra)
-            _oval(parts, f"tuft-{i}", "foliage_dark", px, pf, 1.6, 1.6,
-                  h + VASE_BRANCH * extra - 3.0, h + VASE_BRANCH * extra, n=6)
+            tip = h + VASE_BRANCH * extra
+            parts.append(rod(f"branch-{i}", "fp_log", (px * 0.2, c + (pf - c) * 0.2, h * 0.9),
+                             (px, pf, tip), 0.25, sides=5))
+            parts.append(clump(f"tuft-{i}", "foliage_dark", (px, pf, tip - 2.0),
+                               (3.6, 3.6, 4.0), seed + i, rough=0.3))
 
 
 def _lattice(parts, prefix, x0, x1, f0, f1, z0, z1, cell=9.0, slat=0.75):

@@ -246,12 +246,24 @@ def test_what_stands_on_a_table_stands_at_its_height():
         assert min(p.z0 for p in _parts(kind)) == 0.0, kind
 
 
-def test_plants_have_a_pot_and_a_green_head_and_a_vase_its_branches():
+def test_plants_have_a_pot_and_a_green_head_rebuilt_as_clumps():
+    # 0398 §3.6: the leafy head is now faceted clumps (the Mesh part), not ovals,
+    # but the pot, the greens above it and the footprint are unchanged.
     plant = _parts("plant_floor")
     assert {"terracotta", "soil", "foliage", "foliage_dark"} <= {p.role for p in plant}
+    assert any(isinstance(p, cg.Mesh) for p in plant), "the head is a Mesh now"
     pot_top = max(p.z1 for p in plant if p.role == "terracotta")
     assert min(p.z0 for p in plant if p.role.startswith("foliage")) > pot_top
-    assert _top(plant) == 60.0 and _top(_parts("plant_floor", height_in=84)) == 84.0
+    for h in (60, 84):                               # stands ~h tall; organic top
+        assert h * 0.9 <= _top(_parts("plant_floor", height_in=h)) <= h + 0.5
+
+    def mesh_sig(sp):
+        return tuple(round(co, 3) for p in _parts("plant_floor", species=sp)
+                     if isinstance(p, cg.Mesh) for v in p.verts for co in v)
+    assert len({mesh_sig("fig"), mesh_sig("palm"), mesh_sig("snake")}) == 3
+    assert not any(p.role == "fp_log" for p in _parts("plant_floor", species="snake")), \
+        "the snake plant has no trunk"
+
     vase = _parts("floor_vase")
     assert any(p.name.startswith("branch-") for p in vase)
     empty = _parts("floor_vase", vase_fill="empty")
@@ -260,6 +272,7 @@ def test_plants_have_a_pot_and_a_green_head_and_a_vase_its_branches():
     assert max(radii) == 6.0 and min(radii) < 3.5, "it has a belly and a neck"
     blooms = [p for p in _parts("table_arrangement") if p.name.startswith("bloom-")]
     assert len(blooms) >= 5 and len({p.role for p in blooms}) >= 3
+    assert all(isinstance(p, cg.Mesh) for p in blooms), "blooms are clumps now"
 
 
 def test_nonsense_falls_back():

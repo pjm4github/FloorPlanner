@@ -77,19 +77,23 @@ def test_the_helpers_stay_within_a_sane_triangle_budget():
     assert total <= 2500, total
 
 
-def test_only_the_landscape_kinds_emit_a_mesh():
-    # the census: stage 1 added the type and helpers invisibly; stage 2 (0398
-    # §3) is the first to USE a Mesh, and ONLY for the landscape kinds. Every
-    # other preset is still built from plain `Part`s -- so the furnishings
-    # tests remain the before/after check for the unchanged kinds.
-    landscape = {"tree", "shrub", "firepit"}
+# 0398 §3 + §3.6: the landscape KINDS (tree/shrub/firepit) and the rebuilt
+# indoor plants are the ONLY kinds that emit a Mesh; every OTHER preset is
+# still plain `Part`s, so the furnishings tests stay the before/after check.
+MESH_KINDS = {"tree", "shrub", "firepit",
+              "plant_floor", "plant_small", "table_arrangement", "floor_vase"}
+
+
+def test_only_the_mesh_kinds_emit_a_mesh():
+    # the census: every OTHER preset is still built from plain `Part`s
     for kind, preset in cg.PRESETS.items():
         st = cg.normalize_state({}, preset)
         parts = cg.cabinet_parts(st, None, 96.0)
         has_mesh = any(isinstance(p, cg.Mesh) for p in parts)
-        if kind in landscape:
-            assert has_mesh, kind
+        if kind in MESH_KINDS:
+            assert has_mesh, f"{kind} should emit a Mesh"
         else:
+            assert all(isinstance(p, cg.Part) for p in parts), kind
             assert not has_mesh, kind
 
 
