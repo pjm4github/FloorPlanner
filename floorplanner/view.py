@@ -1299,6 +1299,7 @@ class PlanView(QGraphicsView):
             a_concept = menu.addAction("New concept room…")
             menu.addSeparator()
             a_3d = menu.addAction("3D view…")
+            a_dollhouse = menu.addAction("Dollhouse View…")
             chosen = menu.exec(e.globalPos())
             at = self.mapToScene(e.pos())
             if chosen is a_paste:
@@ -1307,6 +1308,8 @@ class PlanView(QGraphicsView):
                 self.win.new_concept_room(at=grid_snap(at))
             elif chosen is a_3d:
                 self.win.show_3d_view()
+            elif chosen is a_dollhouse:
+                self.win.show_dollhouse_view()
             e.accept()
             return
         if self.blank(e.pos()):

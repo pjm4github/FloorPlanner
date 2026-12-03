@@ -77,6 +77,164 @@ class _CameraWalkEventFilter(QObject):
         return False
 
 
+class Plan3DWindow(QDialog):
+    """0410: a MODELESS 3D window with a floor selector, an open-top
+    (dollhouse) toggle and a Refresh button. It re-renders the ACTIVE document
+    on demand and, debounced, whenever the plan changes -- so the canvas stays
+    editable beside it and the model keeps up.
+
+    READ-ONLY by the same construction as `show_3d_view`: it only ever reads
+    `design_document()`, holds no scene reference, writes no file and cannot
+    move the dirty flag. One floor at a time (the selector's choice). A rebuild
+    returns the orbit to the home view -- the live camera pose is not read back
+    from QML (a known limitation; the camera reset lands right after an edit,
+    when you are on the canvas rather than orbiting)."""
+
+    def __init__(self, win, dollhouse=True, floor_name=None):
+        super().__init__(win)
+        self._win = win
+        self._body = None
+        self._last_key = None
+        self._building = False       # reentrancy guard for the widget swap
+        self.setModal(False)
+
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("Floor:"))
+        self.floor_combo = QComboBox()
+        for f in getattr(win, "floors", []):
+            self.floor_combo.addItem(f.name)
+        start = floor_name or win.active_floor
+        idx = self.floor_combo.findText(start)
+        if idx >= 0:
+            self.floor_combo.setCurrentIndex(idx)
+        bar.addWidget(self.floor_combo)
+        bar.addStretch(1)
+        self.open_top = QCheckBox("Open top (dollhouse)")
+        self.open_top.setChecked(dollhouse)
+        bar.addWidget(self.open_top)
+        self.refresh_btn = QPushButton("Refresh")
+        bar.addWidget(self.refresh_btn)
+
+        self._holder = QVBoxLayout()
+        root = QVBoxLayout(self)
+        root.setContentsMargins(6, 6, 6, 6)
+        root.addLayout(bar)
+        root.addLayout(self._holder, 1)
+
+        self.floor_combo.currentIndexChanged.connect(
+            lambda _i: self._rebuild(force=True))
+        self.open_top.toggled.connect(lambda _v: self._rebuild(force=True))
+        self.refresh_btn.clicked.connect(lambda: self._rebuild(force=True))
+
+        # Auto-refresh: a burst of scene changes coalesces into ONE rebuild once
+        # editing pauses (the same 180 ms dirty timer governs the undo walk; a
+        # longer wait here keeps mesh rebuilds rare), and a rebuild is skipped
+        # when the DOCUMENT is unchanged -- so selecting or panning, which never
+        # touch `design_document()`, costs nothing.
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(700)
+        self._timer.timeout.connect(self._rebuild)
+        win.scene.changed.connect(self._on_scene_changed)
+
+        self.resize(1100, 820)
+        self._rebuild(force=True)
+
+    def _on_scene_changed(self, *args):
+        # Never arm the auto-refresh while a rebuild is in flight -- a tick
+        # firing into a half-swapped Quick3D scene is the re-entrancy that
+        # crashes it (0xC0000409). It re-arms on the next change after.
+        if self.isVisible() and not self._building:
+            self._timer.start()
+
+    def _doc(self):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="design_from_scene:")
+            return self._win.design_document()
+
+    def _rebuild(self, force=False):
+        # ONE rebuild at a time. The widget swap below pumps the event loop
+        # (QML load, deferred delete), so without this guard the 700 ms timer
+        # -- or a fast second click on the floor/toggle -- re-enters here and
+        # tears a live Quick3D surface down under the one being built. Dropping
+        # the re-entrant call is safe: the control that caused it (or the next
+        # scene change) leaves the view current.
+        if self._building:
+            return
+        self._timer.stop()
+        try:
+            from floorplanner.viewer.fp3d import build_model
+        except ImportError:
+            self._win.status(self._win.VIEWER_HINT)
+            return
+        doc = self._doc()
+        name = self.floor_combo.currentText()
+        lid = next((L["id"] for L in doc.get("levels", [])
+                    if L.get("name") == name), None)
+        dollhouse = self.open_top.isChecked()
+        import json
+        key = (lid, dollhouse, json.dumps(doc, sort_keys=True, default=str))
+        if not force and key == self._last_key:
+            return
+        self._last_key = key
+        self._building = True
+        try:
+            model = build_model(doc, levels=[lid] if lid else None,
+                                roofs=not dollhouse, ceilings=not dollhouse)
+            self._install_body(model)
+            self.setWindowTitle(
+                f"{'Dollhouse' if dollhouse else '3D'} view — {name}")
+        finally:
+            self._building = False
+
+    def _install_body(self, model):
+        try:
+            from floorplanner.viewer.fp3dq import Plan3DQuickWidget
+        except ImportError:
+            self._win.status(self._win.VIEWER_HINT)
+            return
+        # TEAR THE OLD SCENE DOWN FIRST, and finish it, before building the new
+        # one -- there must never be two live Quick3D surfaces, and the old
+        # scene graph must be gone before the new upload starts, or the render
+        # thread can touch freed geometry (0xC0000409). `setSource(empty)`
+        # releases the scene graph on the GUI thread; forcing the DeferredDelete
+        # for THIS widget only (not a general processEvents) completes the C++
+        # teardown now, without re-entering any other handler.
+        old = self._body
+        self._body = None
+        if old is not None:
+            self._holder.removeWidget(old)
+            surf = getattr(old, "_surface", old)
+            try:
+                if hasattr(surf, "setSource"):
+                    surf.setSource(QUrl())
+            except RuntimeError:
+                pass
+            old.setParent(None)
+            old.deleteLater()
+            QApplication.sendPostedEvents(old, QEvent.Type.DeferredDelete)
+        try:
+            body = Plan3DQuickWidget(model, parent=self)
+        except ImportError:
+            self._win.status(self._win.VIEWER_HINT)
+            return
+        except RuntimeError as exc:
+            self._win.status(f"3D view could not load its scene: {exc}")
+            return
+        self._holder.addWidget(body)
+        self._body = body
+
+    def closeEvent(self, e):
+        try:
+            self._win.scene.changed.disconnect(self._on_scene_changed)
+        except (TypeError, RuntimeError):
+            pass
+        if getattr(self._win, "_plan_3d_window", None) is self:
+            self._win._plan_3d_window = None
+        super().closeEvent(e)
+
+
 class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                  ImageIOMixin, LevelsMixin):
     HINTS = {
@@ -213,6 +371,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self._provenance = None      # converted; provenance rides to P2.2's save
         self._doc_settings = {}      # document settings the walk does not model
         self._camera_3d_views = {}   # id(CameraItem) -> its live 3D view dialog
+        self._plan_3d_window = None  # 0410: the single modeless Dollhouse window
         self._camera_walk_captured = set()   # 0328: id(dialog) of any CAPTURED walk
         self._dirty_timer = QTimer(self)
         self._dirty_timer.setSingleShot(True)
@@ -512,6 +671,12 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.a_3d.setShortcut(QKeySequence("Ctrl+3"))
         self.a_3d.triggered.connect(self.show_3d_view)
         m_view.addAction(self.a_3d)
+        # 0410: Dollhouse view -- the active floor alone, open-top (no roof /
+        # ceiling overhead). A single-floor companion to 3D view, offered in
+        # the same two canvas popups that offer 3D view.
+        self.a_dollhouse = QAction("&Dollhouse View…", self)
+        self.a_dollhouse.triggered.connect(self.show_dollhouse_view)
+        m_view.addAction(self.a_dollhouse)
 
         # 0313: plan CAMERAS -- a placeable viewpoint that opens an elevation of
         # the wall it faces. "Place camera" starts the tool; "Show cameras" is
@@ -939,7 +1104,6 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         import warnings
         try:
             from floorplanner.viewer.fp3d import build_model
-            from floorplanner.viewer.fp3dq import Plan3DQuickWidget
         except ImportError:
             self.status(self.VIEWER_HINT)
             return None
@@ -990,8 +1154,21 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # mesh filter -- and `levels=` stays for D69's panel to ask for
         # one floor again; this call site simply stops asking.
         model = build_model(doc)
+        return self._open_plan_3d(model, "3D view")
+
+    def _open_plan_3d(self, model, title):
+        """Show a built `Model` in a modal, read-only Qt Quick 3D dialog and
+        return it (None when the viewer stack is unavailable -- the reason is
+        on the status bar). Shared by the whole-plan `show_3d_view` and the
+        single-floor `show_dollhouse_view`; the only differences between them
+        are the model handed in and the window title."""
+        try:
+            from floorplanner.viewer.fp3dq import Plan3DQuickWidget
+        except ImportError:
+            self.status(self.VIEWER_HINT)
+            return None
         dlg = QDialog(self)
-        dlg.setWindowTitle("3D view")
+        dlg.setWindowTitle(title)
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(0, 0, 0, 0)
         try:
@@ -1008,6 +1185,35 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         dlg.resize(1100, 780)
         dlg.exec()
         return dlg
+
+    def show_dollhouse_view(self):
+        """Open (or focus) the modeless DOLLHOUSE window: one floor seen from
+        above with an open top, plus a floor selector, an open-top toggle and a
+        Refresh button, that follows canvas edits (debounced).
+
+        Read-only by the same construction as `show_3d_view`. Only one such
+        window exists at a time; a second call raises the open one rather than
+        stacking another. The window maps the selected floor NAME to its level
+        id against `design_document()` itself (the name-is-not-the-id care
+        `build_model`'s `levels=` filter needs) and renders it with
+        `roofs=False, ceilings=False`."""
+        existing = self._plan_3d_window
+        if existing is not None:
+            try:
+                existing.raise_()
+                existing.activateWindow()
+                return existing
+            except RuntimeError:                 # the old window was torn down
+                self._plan_3d_window = None
+        try:
+            from floorplanner.viewer.fp3d import build_model  # noqa: F401
+        except ImportError:
+            self.status(self.VIEWER_HINT)
+            return None
+        w = Plan3DWindow(self, dollhouse=True, floor_name=self.active_floor)
+        self._plan_3d_window = w
+        w.show()
+        return w
 
     def show_camera_3d_view(self, camera):
         """A LIVE first-person 3D view rendered from `camera`'s pose, that
