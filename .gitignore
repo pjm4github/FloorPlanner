@@ -51,3 +51,8 @@ fixtures/incoming/build/
 # logs, throwaway generator scripts) -- transient reviewer scratch, like build/;
 # never source.
 artifacts/
+
+# a locally-rendered PDF of README.md (GitHub style, images inlined) for emailing
+# a transmittal copy. A generated view of the source, not source; rebuild any time
+# with a markdown->PDF renderer. Never committed.
+README.pdf

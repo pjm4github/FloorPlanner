@@ -349,43 +349,65 @@ import.
 
 
 1. **File ▸ Import ▸ Import Drawing - Menu.**
+
 ![00-import-drawing-dxf-menu.png](docs/evidence/chief-export/00-import-drawing-dxf-menu.png)
+
   Open the file menu and select import drawing (DXF)
 2. **File ▸ Import ▸ Import Drawing.**
+
    ![Import Drawing dialog](docs/evidence/chief-export/01-import-drawing-dialog.png)
+
    **Show Import Assistant: ON** · Show For Each File: off ·
    **Create CAD Blocks: OFF** — critical: blocks hide the individual lines
    from CAD to Walls.
+
 3. **Click next**
+
  ![01p5-import-drawing-dialog-next.png](docs/evidence/chief-export/01p5-import-drawing-dialog-next.png)
+
 4. **Import Assistant — entity handling.**
+
    ![Entity handling](docs/evidence/chief-export/02-import-assistant-entities.png)
+
    Convert lines with shared end points into **Polylines: OFF, Boxes:
    OFF** — critical: wall faces share endpoints at every corner by
    construction and must stay discrete LINEs. CAD blocks option is
    irrelevant (the file contains none); Hatch: off. click **Next**
+
 5. **Select Layers.**
+
    ![Select layers](docs/evidence/chief-export/03-select-layers.png)
+
    Leave **all layers checked**; leave the *Convert To* column **empty**
    (it's for terrain elevation data only). click **Next**
+
 6. **Layer Mapping.**
+
    ![Layer mapping](docs/evidence/chief-export/04-layer-mapping.png)
+
    Select **"Chief Architect layers by name"** with **"Import all layer
    attributes"** — this preserves the FP-* layers, colours and linetypes.
    (The default "single layer" flattens everything: wrong.)
 7. **Drawing Unit.**
+
    ![Drawing unit](docs/evidence/chief-export/05-drawing-unit.png)
+
    Unit: **in**, drawing is 1:1. Dimension-line options are moot: the
    plan's drawn dimensions arrive as plain lines and text on
    `FP-DIMENSIONS`, not as DXF dimension entities.
 
    After Finish, the drawing appears as coloured line work (black walls,
    red doors, blue windows, cyan rails):
+
    ![Imported CAD](docs/evidence/chief-export/06-imported-cad-plan-view.png)
+
 8. **CAD ▸ CAD to Walls… (Ctrl+F3).**
+
    ![CAD menu](docs/evidence/chief-export/07-cad-menu-cad-to-walls.png)
+
    The layer dropdowns list native and imported layers together — pick the
    **FP-** entries only:
+
    ![Layer dropdown](docs/evidence/chief-export/08-convert-dialog-layer-dropdown.png)
 
    | Slot | Layer |
@@ -402,13 +424,17 @@ import.
    `FP-ANNOTATIONS` / `FP-NOTES` — they are drawing, not walls. For the record, the first-session
    dialog below used the merged native `Windows`/`Doors` layers — with the
    FP- prefix this ambiguity no longer exists:
+
    ![First-run dialog](docs/evidence/chief-export/09-convert-dialog-first-run.png)
+
 9. **Result.** The first-attempt failure mode that motivated the door
    symbols — both doors arrived as `2640DH` windows (correct width and
    station, wrong class):
+
    ![Doors as windows](docs/evidence/chief-export/10-first-run-doors-as-windows.png)
 
    Converted plan (walls, rooms, auto-dimensions, auto roof) and 3D:
+
    ![Converted plan](docs/evidence/chief-export/11-converted-plan-floor1.png)
    ![3D](docs/evidence/chief-export/12-3d-view.png)
 
@@ -446,12 +472,16 @@ import.
     difference in 3D is expected and harmless to the plan.
 
     **d. Build the second floor.** **Build ▸ Floor ▸ Build New Floor…**
+
     ![Build Floor menu](docs/evidence/chief-export/13-build-floor-menu.png)
+
     Choose **"Derive new 2nd floor plan from the 1st floor plan"** and
     accept the floor defaults dialog that follows (*Finished Ceiling* is
     the field to set to floor 2's FloorPlanner height — 96" in the sample
     — if an exact match is wanted):
+
     ![2nd floor defaults](docs/evidence/chief-export/14-2nd-floor-defaults.png)
+
     Chief then **shows floor 2** (the status bar names the current
     floor). If it does not, move up with
     the **Up One Floor** toolbar button before going on: the import in
@@ -480,6 +510,7 @@ import.
     **h. Check the stack.** Turn on Chief's **Reference Floor** display
     (floor 1 shown greyed under floor 2): the upper walls should sit on
     the lower walls where FloorPlanner has them stacked.
+
     ![Floor 2 converted](docs/evidence/chief-export/15-floor2-converted.png)
 
     **A third floor** repeats d–h from floor 2 (*Build New Floor* derives
@@ -501,6 +532,7 @@ import.
    3. **Edit ▸ Delete Objects** → scope All Floors → check the **CAD**
       group but **uncheck Dimensions, Automatic and Dimensions, Manual**
       (those are live Chief objects, not import residue) → Delete.
+
       ![Delete Objects](docs/evidence/chief-export/16-delete-objects-cleanup.png)
 
       CAD to Walls *copies* rather than consumes, so this final sweep
