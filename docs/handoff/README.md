@@ -578,5 +578,6 @@ this table is not a second copy of it.
 | [`0410-report.md`](./0410-report.md) | a Dollhouse 3D view: one floor, open top, in a live control window. MERGED. |
 | [`0411-report.md`](./0411-report.md) | the camera-facing near-wall cut in the Dollhouse view, following the orbit. MERGED. |
 | [`0412-report.md`](./0412-report.md) | the plan's geographic site: location + North, a document datum with an on-screen compass and a title-block arrow. MERGED. |
+| [`0413-report.md`](./0413-report.md) | the North arrow on the plan: a surveyor's arrow you drag to turn North, and in the title block. MERGED. |
 
 <!-- PAIRS:END -->
