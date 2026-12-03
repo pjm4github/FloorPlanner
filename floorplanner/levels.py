@@ -268,6 +268,9 @@ class LevelsMixin:
             menu.addSeparator()
             a_3d = menu.addAction("3D view…")
             a_3d.triggered.connect(self.show_3d_view)
+            # 0410: single-floor, open-top companion to 3D view (active floor)
+            a_dollhouse = menu.addAction("Dollhouse View…")
+            a_dollhouse.triggered.connect(self.show_dollhouse_view)
         if global_pos is None:
             global_pos = self.view.mapToGlobal(
                 self.view.viewport().rect().center())

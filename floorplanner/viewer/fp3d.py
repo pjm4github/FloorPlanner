@@ -3679,13 +3679,20 @@ def _pyr_competitors(s):
 
 
 def build_model(doc, levels=None, furnishings=True, wall_height=None,
-                floors=True, openings=True, catalog=None, roofs=True):
+                floors=True, openings=True, catalog=None, roofs=True,
+                ceilings=True):
     """v5 design dict -> Model.  Pure numpy; no Qt, no floorplanner import.
 
     `catalog` is a (specs, materials, problems) triple as `load_catalog()`
     returns; it defaults to the repo's own.  It is a parameter so a test can
     hand in a catalog that is missing, or one naming a form nothing
-    implements, without moving files around on disk."""
+    implements, without moving files around on disk.
+
+    `ceilings` draws each room's ceiling / attic floor over it; set it False
+    (together with `roofs=False`) for a DOLLHOUSE view -- one floor seen from
+    above with an OPEN TOP, no lid overhead.  It is independent of `roofs`
+    because the ceiling pass is gated on `floors`, not `roofs` (a ceiling is
+    the attic floor a level owns, not part of the roof above it)."""
     model = Model()
 
     lv = {L["id"]: L for L in doc.get("levels", [])}
@@ -4124,7 +4131,7 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
     # pokes through. Each room triangle (triangulated above -- a room may be
     # non-convex) is clipped to the roof and fan-built into a thin slab whose
     # underside is the ceiling and whose top is the attic floor over it.
-    if floors and ceiling_jobs:
+    if floors and ceilings and ceiling_jobs:
         lifts = list(lifted_of.values())
         # which lifted roofs are dormers (a `host`): inside a dormer's
         # footprint the host roof is cut away, so it must not clamp the
@@ -5178,6 +5185,11 @@ def main(argv=None):
     ap.add_argument("--no-openings", action="store_true",
                     help="draw walls solid, ignoring doors and windows")
     ap.add_argument("--no-roofs", action="store_true")
+    ap.add_argument("--no-ceilings", action="store_true",
+                    help="omit room ceilings / attic floors (open top)")
+    ap.add_argument("--dollhouse", action="store_true",
+                    help="open-top single floor: implies --no-roofs and "
+                         "--no-ceilings (pair with --level to pick the floor)")
     ap.add_argument("--wall-height", type=float, default=None,
                     help='override level height, inches (default: the level\'s)')
     ap.add_argument("--edges", action="store_true",
@@ -5220,7 +5232,8 @@ def main(argv=None):
                         furnishings=not a.no_furnishings,
                         floors=not a.no_floors,
                         openings=not a.no_openings,
-                        roofs=not a.no_roofs,
+                        roofs=not (a.no_roofs or a.dollhouse),
+                        ceilings=not (a.no_ceilings or a.dollhouse),
                         wall_height=a.wall_height)
 
     s = model.stats

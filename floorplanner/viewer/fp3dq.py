@@ -724,6 +724,12 @@ def main(argv=None):
     ap.add_argument("--no-ao", action="store_true")
     ap.add_argument("--no-shadows", action="store_true")
     ap.add_argument("--no-furnishings", action="store_true")
+    ap.add_argument("--no-roofs", action="store_true")
+    ap.add_argument("--no-ceilings", action="store_true",
+                    help="omit room ceilings / attic floors (open top)")
+    ap.add_argument("--dollhouse", action="store_true",
+                    help="open-top single floor: implies --no-roofs and "
+                         "--no-ceilings (pair with --level to pick the floor)")
     ap.add_argument("--level", action="append", default=None)
     ap.add_argument("--shot", metavar="PATH",
                     help="render to PNG and exit (needs a real display; 0252-report.md)")
@@ -750,7 +756,9 @@ def main(argv=None):
     with open(a.design) as fh:
         doc = json.load(fh)
     model = build_model(doc, levels=a.level,
-                        furnishings=not a.no_furnishings)
+                        furnishings=not a.no_furnishings,
+                        roofs=not (a.no_roofs or a.dollhouse),
+                        ceilings=not (a.no_ceilings or a.dollhouse))
     print(f"{a.design}:{model_status(model)}")
     for n in model.notes:
         print(f"    - {n}")
