@@ -579,5 +579,7 @@ this table is not a second copy of it.
 | [`0411-report.md`](./0411-report.md) | the camera-facing near-wall cut in the Dollhouse view, following the orbit. MERGED. |
 | [`0412-report.md`](./0412-report.md) | the plan's geographic site: location + North, a document datum with an on-screen compass and a title-block arrow. MERGED. |
 | [`0413-report.md`](./0413-report.md) | the North arrow on the plan: a surveyor's arrow you drag to turn North, and in the title block. MERGED. |
+| [`0414-report.md`](./0414-report.md) | online geocoding of the site address (phase 2): look up lat/lon from a street address, and the N stands upright. MERGED. |
+| [`0415-ruling.md`](./0415-ruling.md) | ruling: the avatar, stage 1. A sphere that walks a path of waypoints in the 3D view, and a scenario file that holds the path. AMBER. Code builds it. |
 
 <!-- PAIRS:END -->
