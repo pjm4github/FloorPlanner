@@ -128,14 +128,20 @@ class NorthArrowItem(QGraphicsItem):
         painter.setPen(QPen(_INK, 0))
         painter.setBrush(QBrush(_INK))
         painter.drawPolygon(flag)
-        # the "N", upright beside the tip
+        # the "N", kept UPRIGHT in the scene (counter-rotate the item's own
+        # rotation) and set beside the tip, so it reads at any heading
         f = QFont()
         f.setBold(True)
         f.setPixelSize(int(N_IN))
+        painter.save()
+        painter.translate(top)                 # to the needle tip
+        painter.rotate(-self.rotation())       # cancel the heading -> upright
         painter.setFont(f)
         painter.setPen(QPen(_INK, 0))
-        painter.drawText(QRectF(FLAG_W * 0.3, -L / 2.0 - 3.0, N_IN * 1.3, N_IN * 1.3),
-                         Qt.AlignmentFlag.AlignCenter, "N")
+        painter.drawText(QRectF(4.0, -N_IN * 0.75, N_IN * 1.3, N_IN * 1.3),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         "N")
+        painter.restore()
         # selection box + rotate grip
         if self.isSelected():
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -196,6 +202,7 @@ class NorthArrowItem(QGraphicsItem):
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        from floorplanner.site_dialog import open_site_dialog
         open_site_dialog(self.win)
         e.accept()
 
@@ -205,20 +212,3 @@ class NorthArrowItem(QGraphicsItem):
             p = self.pos()
             self._write_site(pos=[round(p.x(), 3), round(p.y(), 3)])
         return super().itemChange(change, value)
-
-
-def open_site_dialog(win) -> None:
-    """Open the Site dialog on the window's `_site` datum. On OK, merge the
-    cleaned location/heading back into `_site` (keeping `pos`), re-sync the
-    on-plan arrow and mark the plan dirty. An external location API sets `_site`
-    the same way, bypassing the dialog."""
-    from floorplanner.parametric.dialog import ParametricDialog
-    from floorplanner.parametric.site_location import SITE_LOCATION
-
-    dlg = ParametricDialog(SITE_LOCATION, dict(win._site or {}), {}, win)
-    if dlg.exec() and dlg.result_state() is not None:
-        win._site = {**(win._site or {}), **SITE_LOCATION.to_state(dlg.result_state())}
-        if hasattr(win, "refresh_site_marker"):
-            win.refresh_site_marker()
-        if hasattr(win, "_mark_dirty"):
-            win._mark_dirty()

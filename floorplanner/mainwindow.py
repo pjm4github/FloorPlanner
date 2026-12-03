@@ -1580,7 +1580,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         """0412: open the Site dialog (location + North heading), editing
         doc["site"]. Also reachable by double-clicking the on-plan North arrow.
         An external location API would set `_site` the same way."""
-        from floorplanner.site_marker import open_site_dialog
+        from floorplanner.site_dialog import open_site_dialog
         open_site_dialog(self)
 
     def find_item(self):
