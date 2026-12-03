@@ -356,6 +356,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self._cameras_visible = True     # 0313: View ▸ Show cameras toggle
         self._site = {}                  # 0412: doc["site"] -- lat/lon + north_deg
         self._site_visible = True        # 0412: View ▸ Show north arrow toggle
+        self._north_item = None          # 0413: the on-plan North arrow (scene item)
         self.last_door = "3280"
         self.last_window = "3648"
         self.current_path = None
@@ -427,6 +428,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # snapshot() via design_from_scene, so undo rewinds it. Must exist before
         # the first snapshot() below reads it.
         self._removals = []
+        self.refresh_site_marker()       # 0413: the on-plan North arrow at startup
         self._committed_state = self.snapshot()
         self._saved_state = self._committed_state   # last on-disk/new baseline
         self._conversion = None      # P2.1 report, set when a legacy file was
@@ -1545,17 +1547,39 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                 it.setVisible(self._cameras_visible)
 
     def _set_site_visible(self, on):
-        """0412: View ▸ Show north arrow -- show or hide the site compass
-        overlay. The overlay is a VIEW foreground (screen-fixed), so it survives
-        every scene rebuild; a repaint is all that is needed."""
+        """0412/0413: View ▸ Show north arrow -- show or hide the on-plan North
+        arrow. Rebuilds (or removes) the scene item."""
         self._site_visible = bool(on)
-        self.view.viewport().update()
+        self.refresh_site_marker()
+
+    def refresh_site_marker(self):
+        """0413: (re)create the on-plan North arrow from `_site`, or remove it.
+
+        The arrow is NOT a serialized scene object -- its heading and position
+        are the document datum `doc["site"]`. So it is rebuilt here after every
+        scene rebuild (load, undo, new plan) and whenever the site changes. Safe
+        to call with no scene yet. A plan never dirties from this: the item syncs
+        from `_site` without writing back."""
+        old = getattr(self, "_north_item", None)
+        if old is not None:
+            try:                         # scene.clear() may already have freed it
+                sc = old.scene()
+                if sc is not None:
+                    sc.removeItem(old)
+            except RuntimeError:
+                pass
+        self._north_item = None
+        if not self._site_visible:
+            return
+        from floorplanner.site_marker import NorthArrowItem
+        item = NorthArrowItem(self)
+        self.scene.addItem(item)
+        self._north_item = item
 
     def edit_site(self):
         """0412: open the Site dialog (location + North heading), editing
-        doc["site"]. Opened by double-clicking the North-arrow overlay. On OK
-        the window's `_site` block is updated and the plan is marked dirty;
-        an external location API would set `_site` the same way."""
+        doc["site"]. Also reachable by double-clicking the on-plan North arrow.
+        An external location API would set `_site` the same way."""
         from floorplanner.site_marker import open_site_dialog
         open_site_dialog(self)
 
@@ -2697,6 +2721,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             self._site = dict(state.get("site") or {})
         finally:
             self._restoring = False
+        self.refresh_site_marker()       # 0413: re-sync the on-plan North arrow
         # 0282: the restored state IS the committed state. `load_data` is a
         # faithful apply (its own docstring), and the round trip is exact --
         # snapshot(load(state)) == state, pinned on the corpus by

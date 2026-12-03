@@ -1913,6 +1913,11 @@ def apply_design_to_scene(target, design, report=None, strict=False,
     rebase(target)
     rebase_weld_baseline(scene)        # ...and the weld counter, for the same reason
 
+    # 0413: the on-plan North arrow is not a serialized scene object -- rebuild
+    # it from the window's `_site` now that the scene has been replaced.
+    if win is not None and hasattr(win, "refresh_site_marker"):
+        win.refresh_site_marker()
+
     if rep["openings_failed"]:
         msg = ("apply_design_to_scene: %d opening(s) could not be placed: %s"
                % (len(rep["openings_failed"]), "; ".join(rep["openings_failed"])))
