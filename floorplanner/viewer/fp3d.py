@@ -3680,7 +3680,8 @@ def _pyr_competitors(s):
 
 def build_model(doc, levels=None, furnishings=True, wall_height=None,
                 floors=True, openings=True, catalog=None, roofs=True,
-                ceilings=True):
+                ceilings=True, cut_near_walls=False, view_azimuth_deg=0.0,
+                near_cut_in=42.0):
     """v5 design dict -> Model.  Pure numpy; no Qt, no floorplanner import.
 
     `catalog` is a (specs, materials, problems) triple as `load_catalog()`
@@ -3692,7 +3693,14 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
     (together with `roofs=False`) for a DOLLHOUSE view -- one floor seen from
     above with an OPEN TOP, no lid overhead.  It is independent of `roofs`
     because the ceiling pass is gated on `floors`, not `roofs` (a ceiling is
-    the attic floor a level owns, not part of the roof above it)."""
+    the attic floor a level owns, not part of the roof above it).
+
+    `cut_near_walls` lowers the EXTERIOR walls that FACE the camera to
+    `near_cut_in` inches, so you see over them into the rooms (0411, the
+    camera-facing dollhouse cut).  `view_azimuth_deg` is the compass direction
+    IN THIS FILE'S WORLD FRAME (x right, y = -plan_y) that the camera looks
+    FROM -- a wall is "near" when its outward normal is within ~72 deg of it.
+    The caller feeds the live orbit azimuth and rebuilds as it changes."""
     model = Model()
 
     lv = {L["id"]: L for L in doc.get("levels", [])}
@@ -4215,6 +4223,37 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
 
     above_cache = {lid: _storey_above(lid) for lid in lv} if ROOFCLIP is not None else {}
 
+    # 0411: the near-wall cut needs a centre to tell a wall's OUTWARD side from
+    # its inward one, and the camera's horizontal direction. Both are computed
+    # once from this view's own walls (not model.bbox, which isn't known yet).
+    near_cx = near_cy = 0.0
+    near_camdx = near_camdy = 0.0
+    if cut_near_walls:
+        _n = 0
+        for w in walls:
+            if w.get("level") not in lv:
+                continue
+            try:
+                a, b = pt(w["v1"]), pt(w["v2"])
+            except KeyError:
+                continue
+            near_cx += a[0] + b[0]
+            near_cy += a[1] + b[1]
+            _n += 2
+        if _n:
+            near_cx /= _n
+            near_cy /= _n
+        # `view_azimuth_deg` is the orbit yaw -- the origin node's
+        # eulerRotation.y that fp3dq pushes back. At yaw th the orbit camera's
+        # forward in QML is (-sin th, 0, -cos th) (the tested first-person
+        # convention in fp3dq.plan_to_qml_pose); the camera therefore SITS in
+        # the opposite, (sin th, 0, cos th), which maps to the fp3d world frame
+        # (x, -y) as (sin th, -cos th). A near wall -- between the camera and
+        # the rooms -- has its outward normal pointing that way, so that is the
+        # direction a wall must face to be cut.
+        _az = math.radians(view_azimuth_deg or 0.0)
+        near_camdx, near_camdy = math.sin(_az), -math.cos(_az)
+
     by_type = {}
     for w in walls:
         if w.get("level") not in lv:
@@ -4290,6 +4329,21 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
         cap = WALL_H.get(wtype)
         if cap is not None:
             z1 = min(z1, z0 + cap)
+
+        # 0411: a camera-facing EXTERIOR wall is cut down to `near_cut_in` so
+        # the view looks over it into the rooms. Outward normal = the left
+        # normal flipped to point away from the view centre; "facing" = within
+        # ~72 deg (cos 0.30) of the camera direction. Interior walls, and walls
+        # facing away, keep their full height. Lowering z1 here clips the
+        # openings below too (they are resolved against z1 next).
+        if cut_near_walls and wtype == "exterior":
+            mx, my = (p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5
+            if (mx - near_cx) * nx + (my - near_cy) * ny >= 0.0:
+                onx, ony = nx, ny
+            else:
+                onx, ony = -nx, -ny
+            if onx * near_camdx + ony * near_camdy > 0.30:
+                z1 = min(z1, z0 + near_cut_in)
 
         # resolve openings to (start, end, sill, head) along the wall
         cuts = []
