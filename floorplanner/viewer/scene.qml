@@ -102,6 +102,11 @@ Item {
             // OrbitCameraController goes on changing by mouse
             eulerRotation.x: cfg.pitch
             eulerRotation.y: cfg.yaw
+            // 0411: push the live orbit yaw to Python (the OrbitCameraController
+            // keeps changing eulerRotation.y by mouse) so it can recompute which
+            // exterior walls face the camera. Inert when orbitBridge has no
+            // callback (CLI, a shot, the camera view).
+            onEulerRotationChanged: if (typeof orbitBridge !== 'undefined' && orbitBridge) orbitBridge.yaw_changed(eulerRotation.y)
             PerspectiveCamera {
                 id: orbitCamera
                 z: cfg.distance * cfg.zoom

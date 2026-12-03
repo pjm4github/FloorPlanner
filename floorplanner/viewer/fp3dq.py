@@ -386,9 +386,30 @@ def model_status(model):
             + (f" · !{len(model.notes)}" if model.notes else ""))
 
 
+class OrbitBridge(QObject):
+    """0411: QML pushes the live orbit yaw here (the `origin` node's
+    `eulerRotation.y`) on every change, so the app can recompute which exterior
+    walls face the camera. `on_yaw` is an optional Python callback; with none
+    (the CLI, a shot, the camera view) the bridge is inert -- the scene behaves
+    exactly as before."""
+
+    def __init__(self, on_yaw=None):
+        super().__init__()
+        self._on_yaw = on_yaw
+
+    @pyqtSlot(float)
+    def yaw_changed(self, y):
+        if self._on_yaw is None:
+            return
+        try:
+            self._on_yaw(float(y))
+        except Exception:                       # noqa: BLE001 -- never raise into QML
+            pass
+
+
 def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
                       parent=None, yaw=0.0, pitch=0.0, zoom=1.0, fov=60.0,
-                      first_person=False, cam_pose=None):
+                      first_person=False, cam_pose=None, on_yaw=None):
     """The Qt Quick 3D scene for `model`, as a plain QWidget.
 
     Extracted from `main()` so the app can embed the same view it ships as a
@@ -586,31 +607,40 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     # The catalog's materials, read the same way build_model reads them --
     # data files, no floorplanner import.
     _materials = load_catalog()[1]
-    entries = []
-    for m in model.meshes:
-        if not len(m.faces):
-            continue
-        rough, metal = _pbr(m.name, _materials)
-        rgba = (m.color[0], m.color[1], m.color[2], 1.0)
-        g = _make_geometry(QQuick3DGeometry, QByteArray, QVector3D,
-                           m.verts - ctr, m.faces, rgba)
-        col = QColor.fromRgbF(*m.color[:3])
-        alpha = m.color[3] if len(m.color) > 3 else 1.0
-        entries.append(MeshEntry(g, col, float(alpha), rough, metal,
-                                 _emissive_rgb(m.name)))
 
-    # The plan's own light sources (0333 §3). Split by kind so scene.qml can
-    # build the right node for each with a plain Repeater3D (no per-item type
-    # switch). An empty `model.lights` leaves both lists empty, and the scene
-    # renders exactly as before -- the three directional lights, nothing added.
-    point_lights, spot_lights = [], []
-    for lt in getattr(model, "lights", []):
-        pos, rgb, brightness, kind, cone = _light_to_qml(lt, ctr)
-        (spot_lights if kind == "spot" else point_lights).append(
-            LightEntry(pos, QColor.fromRgbF(*rgb), brightness, cone))
+    def _build_scene(model):
+        """The MeshEntry list and the split light lists for one model, centred
+        on the ORIGINAL `ctr` so a reload keeps the same framing. 0411: factored
+        out so `reload(model)` can rebuild the geometry in place -- new meshes
+        into the SAME widget, leaving the camera (the `origin` node) untouched,
+        which the dollhouse floor-switch widget swap cannot do."""
+        ents = []
+        for m in model.meshes:
+            if not len(m.faces):
+                continue
+            rough, metal = _pbr(m.name, _materials)
+            rgba = (m.color[0], m.color[1], m.color[2], 1.0)
+            g = _make_geometry(QQuick3DGeometry, QByteArray, QVector3D,
+                               m.verts - ctr, m.faces, rgba)
+            col = QColor.fromRgbF(*m.color[:3])
+            alpha = m.color[3] if len(m.color) > 3 else 1.0
+            ents.append(MeshEntry(g, col, float(alpha), rough, metal,
+                                  _emissive_rgb(m.name)))
+        # The plan's own light sources (0333 §3), split by kind so scene.qml
+        # builds the right node for each with a plain Repeater3D. Empty lists
+        # leave the scene the three directional lights, exactly as before.
+        pls, sls = [], []
+        for lt in getattr(model, "lights", []):
+            pos, rgb, brightness, kind, cone = _light_to_qml(lt, ctr)
+            (sls if kind == "spot" else pls).append(
+                LightEntry(pos, QColor.fromRgbF(*rgb), brightness, cone))
+        return ents, pls, sls
+
+    entries, point_lights, spot_lights = _build_scene(model)
 
     pose = Pose(*plan_to_qml_pose(*cam_pose, ctr)) if cam_pose is not None else Pose()
     walk_bridge = WalkBridge()
+    orbit_bridge = OrbitBridge(on_yaw)
 
     cfg = Cfg(span * 1.25, ao, shadows, model_status(model), yaw, pitch, zoom, fov,
               first_person=first_person)
@@ -625,6 +655,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         view.rootContext().setContextProperty("cfg", cfg)
         view.rootContext().setContextProperty("pose", pose)
         view.rootContext().setContextProperty("walkBridge", walk_bridge)
+        view.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         view.setSource(url)
         holder = QWidget.createWindowContainer(view, parent)
@@ -642,6 +673,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         w.rootContext().setContextProperty("cfg", cfg)
         w.rootContext().setContextProperty("pose", pose)
         w.rootContext().setContextProperty("walkBridge", walk_bridge)
+        w.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         w.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         w.setSource(url)
         surface = w
@@ -655,10 +687,35 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     # only from here, so without this attribute they are collected out from
     # under a live scene and the view goes black (or takes the process with
     # it). The widget owns them for exactly as long as it exists.
-    w._keep = (entries, point_lights, spot_lights, cfg, pose, walk_bridge)
+    w._keep = (entries, point_lights, spot_lights, cfg, pose, walk_bridge,
+               orbit_bridge)
     w._pose = pose
     w.walk_bridge = walk_bridge
     w._surface = surface                    # what a shot grabs (QQuickWidget or QQuickView)
+
+    def reload(new_model):
+        """0411: rebuild the MESHES in place from `new_model`, into the same
+        widget -- the `planMeshes` / light context properties are reset and the
+        Repeater3D rebinds, while the camera (`origin`) is left exactly where
+        the user orbited it. Framing (`ctr`/`span`/`cfg`) is unchanged, so this
+        is for a SAME-FOOTPRINT re-mesh (the near-wall cut as the view turns, a
+        refresh after an edit) -- a different floor still wants a fresh widget.
+
+        A few recent generations of the OLD geometry are held alive
+        (`_keep_old`, bounded) so the render thread is done with the old meshes
+        before Python drops them -- the freed-geometry hazard the floor-switch
+        teardown also guards against, here across back-to-back live re-cuts."""
+        ne, npl, nsl = _build_scene(new_model)
+        rc = surface.rootContext()
+        rc.setContextProperty("planMeshes", ne)
+        rc.setContextProperty("planPointLights", npl)
+        rc.setContextProperty("planSpotLights", nsl)
+        w._keep_old.append(w._keep)
+        del w._keep_old[:-3]                 # keep the last 3 generations
+        w._keep = (ne, npl, nsl, cfg, pose, walk_bridge, orbit_bridge)
+
+    w._keep_old = []
+    w.reload = reload
 
     def set_camera_pose(px, py, wz, rot_deg, pitch_deg=None):
         """Push a new plan pose into the live first-person camera -- a handful
@@ -730,6 +787,11 @@ def main(argv=None):
     ap.add_argument("--dollhouse", action="store_true",
                     help="open-top single floor: implies --no-roofs and "
                          "--no-ceilings (pair with --level to pick the floor)")
+    ap.add_argument("--cut-near-walls", action="store_true",
+                    help="lower the exterior walls facing the camera (0411)")
+    ap.add_argument("--view-azimuth", type=float, default=0.0,
+                    help="compass direction (deg) the camera looks FROM, for "
+                         "--cut-near-walls")
     ap.add_argument("--level", action="append", default=None)
     ap.add_argument("--shot", metavar="PATH",
                     help="render to PNG and exit (needs a real display; 0252-report.md)")
@@ -758,7 +820,9 @@ def main(argv=None):
     model = build_model(doc, levels=a.level,
                         furnishings=not a.no_furnishings,
                         roofs=not (a.no_roofs or a.dollhouse),
-                        ceilings=not (a.no_ceilings or a.dollhouse))
+                        ceilings=not (a.no_ceilings or a.dollhouse),
+                        cut_near_walls=a.cut_near_walls,
+                        view_azimuth_deg=a.view_azimuth)
     print(f"{a.design}:{model_status(model)}")
     for n in model.notes:
         print(f"    - {n}")

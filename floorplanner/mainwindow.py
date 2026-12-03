@@ -85,10 +85,13 @@ class Plan3DWindow(QDialog):
 
     READ-ONLY by the same construction as `show_3d_view`: it only ever reads
     `design_document()`, holds no scene reference, writes no file and cannot
-    move the dirty flag. One floor at a time (the selector's choice). A rebuild
-    returns the orbit to the home view -- the live camera pose is not read back
-    from QML (a known limitation; the camera reset lands right after an edit,
-    when you are on the canvas rather than orbiting)."""
+    move the dirty flag. One floor at a time (the selector's choice).
+
+    0411: a "Cut near walls" toggle lowers the exterior walls facing the camera
+    and re-cuts AS YOU ORBIT -- the live yaw comes back from QML (`on_yaw`) and
+    the re-cut is an IN-PLACE mesh reload, so the camera is preserved. A
+    STRUCTURAL change (floor, open-top, an auto-refresh after an edit) still
+    rebuilds the widget and returns the orbit to the home view."""
 
     def __init__(self, win, dollhouse=True, floor_name=None):
         super().__init__(win)
@@ -96,6 +99,8 @@ class Plan3DWindow(QDialog):
         self._body = None
         self._last_key = None
         self._building = False       # reentrancy guard for the widget swap
+        self._yaw = 0.0              # 0411: the live orbit yaw, fed from QML
+        self._cut_az = None          # the azimuth the near-wall cut last used
         self.setModal(False)
 
         bar = QHBoxLayout()
@@ -109,6 +114,9 @@ class Plan3DWindow(QDialog):
             self.floor_combo.setCurrentIndex(idx)
         bar.addWidget(self.floor_combo)
         bar.addStretch(1)
+        # 0411: cut the exterior walls facing the camera, re-cut as you orbit
+        self.cut_near = QCheckBox("Cut near walls")
+        bar.addWidget(self.cut_near)
         self.open_top = QCheckBox("Open top (dollhouse)")
         self.open_top.setChecked(dollhouse)
         bar.addWidget(self.open_top)
@@ -124,6 +132,7 @@ class Plan3DWindow(QDialog):
         self.floor_combo.currentIndexChanged.connect(
             lambda _i: self._rebuild(force=True))
         self.open_top.toggled.connect(lambda _v: self._rebuild(force=True))
+        self.cut_near.toggled.connect(lambda _v: self._rebuild(force=True))
         self.refresh_btn.clicked.connect(lambda: self._rebuild(force=True))
 
         # Auto-refresh: a burst of scene changes coalesces into ONE rebuild once
@@ -136,6 +145,14 @@ class Plan3DWindow(QDialog):
         self._timer.setInterval(700)
         self._timer.timeout.connect(self._rebuild)
         win.scene.changed.connect(self._on_scene_changed)
+
+        # 0411: the live near-wall re-cut as the view turns. The yaw feed is
+        # chatty, so it only arms this short throttle; the re-cut is IN PLACE
+        # (reload, camera preserved), not a widget swap.
+        self._recut_timer = QTimer(self)
+        self._recut_timer.setSingleShot(True)
+        self._recut_timer.setInterval(120)
+        self._recut_timer.timeout.connect(self._recut_now)
 
         self.resize(1100, 820)
         self._rebuild(force=True)
@@ -173,15 +190,19 @@ class Plan3DWindow(QDialog):
         lid = next((L["id"] for L in doc.get("levels", [])
                     if L.get("name") == name), None)
         dollhouse = self.open_top.isChecked()
+        cut = self.cut_near.isChecked()
         import json
-        key = (lid, dollhouse, json.dumps(doc, sort_keys=True, default=str))
+        key = (lid, dollhouse, cut,
+               json.dumps(doc, sort_keys=True, default=str))
         if not force and key == self._last_key:
             return
         self._last_key = key
+        self._cut_az = self._yaw if cut else None
         self._building = True
         try:
             model = build_model(doc, levels=[lid] if lid else None,
-                                roofs=not dollhouse, ceilings=not dollhouse)
+                                roofs=not dollhouse, ceilings=not dollhouse,
+                                cut_near_walls=cut, view_azimuth_deg=self._yaw)
             self._install_body(model)
             self.setWindowTitle(
                 f"{'Dollhouse' if dollhouse else '3D'} view — {name}")
@@ -215,7 +236,8 @@ class Plan3DWindow(QDialog):
             old.deleteLater()
             QApplication.sendPostedEvents(old, QEvent.Type.DeferredDelete)
         try:
-            body = Plan3DQuickWidget(model, parent=self)
+            body = Plan3DQuickWidget(model, parent=self,
+                                     on_yaw=self._on_orbit_yaw)
         except ImportError:
             self._win.status(self._win.VIEWER_HINT)
             return
@@ -224,6 +246,44 @@ class Plan3DWindow(QDialog):
             return
         self._holder.addWidget(body)
         self._body = body
+
+    def _on_orbit_yaw(self, yaw):
+        """0411: the live orbit yaw, pushed from QML as the view turns. Store
+        it; if the near-wall cut is on, arm the throttle to re-cut for the new
+        camera direction."""
+        self._yaw = float(yaw)
+        if self.cut_near.isChecked():
+            self._recut_timer.start()
+
+    def _recut_now(self):
+        """Re-cut the near walls for the current view IN PLACE (reload, so the
+        camera is preserved -- the whole point of doing this on orbit). Only
+        when the cut is on, a body exists, no widget swap is mid-flight, and the
+        view actually turned enough to change which walls are near."""
+        if (self._body is None or self._building
+                or not self.cut_near.isChecked()):
+            return
+        reload_fn = getattr(self._body, "reload", None)
+        if reload_fn is None:
+            return
+        if self._cut_az is not None:
+            d = abs((self._yaw - self._cut_az + 180.0) % 360.0 - 180.0)
+            if d < 6.0:                      # not worth a re-mesh yet
+                return
+        try:
+            from floorplanner.viewer.fp3d import build_model
+        except ImportError:
+            return
+        doc = self._doc()
+        name = self.floor_combo.currentText()
+        lid = next((L["id"] for L in doc.get("levels", [])
+                    if L.get("name") == name), None)
+        dollhouse = self.open_top.isChecked()
+        self._cut_az = self._yaw
+        model = build_model(doc, levels=[lid] if lid else None,
+                            roofs=not dollhouse, ceilings=not dollhouse,
+                            cut_near_walls=True, view_azimuth_deg=self._yaw)
+        reload_fn(model)
 
     def closeEvent(self, e):
         try:
