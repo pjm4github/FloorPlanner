@@ -583,14 +583,18 @@
     },
 
     "site": {
-      "description": "0412. The plan's geographic SITE: where it is on the earth and which way is North, for sun / shadow studies, site plans and an external location API. OPTIONAL and SINGULAR (one site per document); absent until set. `north_deg` is the compass bearing, CLOCKWISE, of plan-up (the top of the canvas): 0 = North is up, 90 = North points right. It maps a true-north solar azimuth into the plan's own x-right / y-down frame. lat/lon are decimal degrees; a later phase derives them from a bundled offline city/state/ZIP table. The object stays open so that phase (and an external location API) can add fields without a schema bump.",
+      "description": "0412/0414. The plan's geographic SITE: where it is on the earth and which way is North, for sun / shadow studies, site plans and an external location API. OPTIONAL and SINGULAR (one site per document); absent until set. `north_deg` is the compass bearing, CLOCKWISE, of plan-up (the top of the canvas): 0 = North is up, 90 = North points right. It maps a true-north solar azimuth into the plan's own x-right / y-down frame. lat/lon are decimal degrees, entered by hand or filled by the Site dialog's ONLINE lookup (0414) of the street address (OpenStreetMap Nominatim; no offline catalogue). The object stays open so an external location API can add fields without a schema bump.",
       "type": "object",
       "additionalProperties": true,
       "properties": {
         "lat":       { "description": "Latitude, decimal degrees, positive north.", "type": "number", "minimum": -90, "maximum": 90 },
         "lon":       { "description": "Longitude, decimal degrees, positive east.", "type": "number", "minimum": -180, "maximum": 180 },
         "north_deg": { "description": "Compass bearing, clockwise, of plan-up. 0 = North up, 90 = North to the right.", "type": "number", "minimum": 0, "maximum": 360, "default": 0 },
-        "pos":       { "description": "0413. Plan coordinates [x, y] of the on-plan North-arrow symbol. Presentation only (where the arrow is drawn); the heading is north_deg. Absent = a default corner position.", "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+        "pos":       { "description": "0413. Plan coordinates [x, y] of the on-plan North-arrow symbol. Presentation only (where the arrow is drawn); the heading is north_deg. Absent = a default corner position.", "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+        "street":    { "description": "0414. Street address line (free text). The Site dialog's online lookup geocodes the assembled address to lat/lon.", "type": "string" },
+        "city":      { "description": "0414. City / town (free text).", "type": "string" },
+        "state":     { "description": "0414. State / province (free text).", "type": "string" },
+        "zip":       { "description": "0414. Postal / ZIP code (free text).", "type": "string" }
       }
     },
 
