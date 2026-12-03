@@ -1,11 +1,26 @@
 # Floor Planner
 
+> ## Design the life, not just the layout.
+> A home is not a drawing — it's every morning you'll spend in it. Floor Planner
+> is a free, open tool for prototyping how a space will *feel* — light, sound,
+> reach and routine — **before you commit a single wall.** Draw it, walk it,
+> live it on screen; change your mind for free.
+
+**Open source (MIT)** — the source, the plan-file schema and the headless
+tools are all on GitHub:
+[**Repository & tools**](https://github.com/pjm4github/FloorPlanner) ·
+[**Plan-file JSON Schema (v6)**](floorplanner/design/design-schema.v6.json) ·
+[**Every command**](docs/COMMANDS.md) ·
+[**Feature gallery**](docs/gallery/README.md)
+
 A 2D architectural floor-plan editor in Python and PyQt6 — walls, doors and
 windows, rooms that own their walls, true-scale furnishings, roofs with
 dormers, annotations and measurements, multi-floor plans, a 3D view, and
 exports to PDF plan sheets and Chief Architect. Run `python FloorPlanner.py`
 (or the `floorplanner` console script). Everything the app and its tools do is
 listed, with an example each, in **[`docs/COMMANDS.md`](docs/COMMANDS.md)**.
+
+## Introduction
 
 The goal of the tool is to make **a complete architectural design tool** that is accessible to an average user that doesn't want to spend the money or time to buy a professional tool for building a complete set of architectural building documents but rather wants to spend the time emersed in a concept called a “living ergonomics sandbox”. This is a tool that treats a home not as a floor plan but as a set of lived experiences you can prototype before committing to walls, furniture, windows, or orientation and decorations.
 
@@ -38,11 +53,13 @@ a version‑5 file opens unchanged and is written back as 6; a v1–v4
 `floorplanner-json` plan is converted on open and reported. The model behind
 it is [`docs/DESIGN_MODEL_v5.md`](docs/DESIGN_MODEL_v5.md): a room owns an
 outline of shared vertices, walls are bindings onto its edges, and vertices
-are the only coordinates in the file.
+are the only coordinates in the file. The document's full block hierarchy and
+the common fields of each object are in
+**[Plan file & data model](#plan-file--data-model)** below.
 
 ![Floor Planner screenshot](docs/screenshot.png)
 
-📸 **[Feature gallery](docs/gallery/)** — a screenshot per feature.
+📸 **[Feature gallery](docs/gallery/README.md)** — a screenshot per feature.
 
 ## Features
 
@@ -115,15 +132,18 @@ are the only coordinates in the file.
   match — and its name where set, in one small font and a settable colour
   (*Show ▸ Item callout colour…*, default blue). The **Malformed design
   file** report says the same labels and **zooms to** a reported row.
-- **Furnishings** — a bundled CC0 library of 96 top-view symbols across
-  Living, Dining, Kitchen (appliances, base, wall and pantry cabinets,
-  islands), Bedroom, Bathroom (fixtures and vanity bases), Laundry, Office /
-  Storage, Garage (cars, boat and trailer, tractor, mower), Shop, Sunroom,
-  HVAC (furnaces, water heaters, tanks, the electric panel, a car charger, a
-  battery wall) and Framing (stairs, an elevator, a **post**). Drag one from
-  the right-hand palette and it lands at **true scale** (a 16' SUV takes up
-  16'); placed items move with 1" snap and rotate via a grab handle (Ctrl =
-  snap to the configured increment).
+- **Furnishings** — a bundled CC0 library of **133 top-view symbols** across
+  sixteen palette sections: Living, Dining, Kitchen (appliances, base, wall and
+  pantry cabinets, islands), Bedroom, Bathroom (fixtures and vanity bases),
+  Laundry, Lighting, Office / Storage, Decor, Garage (cars, boat and trailer,
+  tractor, mower), Shop, Sunroom, HVAC (furnaces, water heaters, tanks, the
+  electric panel, a car charger, a battery wall), Outdoor & Landscape (grill,
+  pergola, firepit, trees, shrubs, hedges, planters) and Framing (stairs, an
+  elevator, a dormer, a pyramid roof, a **post**). Drag one from the right-hand
+  palette and it lands at **true scale** (a 16' SUV takes up 16'); placed items
+  move with 1" snap and rotate via a grab handle (Ctrl = snap to the configured
+  increment). The full list is the **[furnishings catalog](#furnishings-catalog)**
+  below.
 - **Stairs** — the Framing stairs symbol draws the right number of steps for
   the ceiling height of the room it sits in and shows an **UP / DN** arrow;
   right-click for a full flight, a half flight to a landing that ends or
@@ -225,6 +245,27 @@ python fp_macro.py --out den.json --svg den.svg --macro "
   WALL 240 180 0 180 ext  WALL 0 180 0 0 ext
   ROOM Den 120 90  DOOR 120 0 3680  PLACE sofa 120 140 0"
 ```
+
+The high-level, dialog-free commands an AI reaches for most (full list,
+including the v2 input language, in
+[`docs/macro_language.md`](docs/macro_language.md)):
+
+| Command | Does |
+|---|---|
+| `WALL x1 y1 x2 y2 [ext\|int]` | add a wall (default exterior) |
+| `DOOR x y code` · `WINDOW x y code` | cut an opening into the wall under (x,y); `code` is `WWHH` inches (`3680` = 36"×80") |
+| `ROOM name x y` | name the enclosed area containing (x,y); it then owns its walls |
+| `PLACE kind x y [rot]` | add a furnishing (a catalog id — `sofa`, `bed_queen`, `range`, …) centred at (x,y), `rot` in degrees |
+| `DORMER x y width eaves ridge [dx dy]` | a gable dormer whose face stands at (x,y) on the roof there |
+| `TEXT x y "text"` · `LEADER x1 y1 x2 y2 "text"` · `DATUM x y` | a text, a leader, the level datum |
+| `SELECT x y` · `SELECTALL` · `DESELECT` · `ROTATE deg` · `MOVETO x y` · `DELETE` | selection & editing |
+| `OPEN path` · `SAVE path` · `NEW` · `SHOT path` · `ZOOMFIT` · `WAIT` | files, snapshots, view |
+| Tool letters `S E I D W R G M T L N` | Select / Exterior / Interior / Door / Window / Room / roof rid**g**e / dor**m**er / Text / measure (**L**) / leader (**N**) |
+
+A macro whose first non-blank line is `; fpmacro 2` is the **v2** language —
+one command per line, every modifier on every drag, and the whole file checked
+before anything runs; the same commands appear there prefixed with `@`
+(`@WALL`, `@PLACE`, …).
 
 The SVG snapshot plus `--summary full` let a downstream AI see and reason
 about a change before issuing the next macro. The token reference, the v2
@@ -565,15 +606,115 @@ produces, are checked in at [`fixtures/chief-export/`](fixtures/chief-export/)
 and pinned by `tests/test_fp2dxf.py` — regenerating them without stating why
 is a regression, not routine maintenance.
 
-## Asset pipeline
+## Plan file & data model
 
-All SVG artwork (toolbar icons, furnishing symbols, `manifest.json`,
-`groups.json`) is generated by `_gen_assets.py` — edit it and re-run to
-change or extend the library. Every furnishing SVG uses a viewBox in
-inches matching its real footprint, which is what makes true-scale
-placement work; see `assets/furnishings/README.md` for how to add your
-own symbols. `docs/make_gallery.py` rebuilds the hero screenshot above and
-the [feature gallery](docs/gallery/), and `examples/make_examples.py`
+A saved plan is a single JSON document — a **version-6 `floorplanner-design`**
+file validated by [`floorplanner/design/design-schema.v6.json`](floorplanner/design/design-schema.v6.json)
+(prose: [`docs/design-schema.v6.md`](docs/design-schema.v6.md), model:
+[`docs/DESIGN_MODEL_v5.md`](docs/DESIGN_MODEL_v5.md)). The guiding rule: **a
+room owns an outline of shared vertices, walls are bindings onto those edges,
+and vertices are the only coordinates in the file** — move a vertex and every
+wall and room outline that holds it follows. All coordinates are in **inches**,
+x-right and y-down.
+
+### Document hierarchy
+
+```
+floorplanner-design (v6)
+├─ format / version / units      — identity (required)
+├─ settings                      — snap, costs, units, Show-layer flags
+├─ levels[]                      — the floors (required): elevation + height
+├─ vertices[]                    — THE coordinates (required): every corner
+├─ walls[]                       — bindings between two vertices (required)
+│   └─ openings[]                — doors & windows carried on the wall
+├─ rooms[]                       — outlines of vertex-edges (required)
+├─ furnishings[]                 — catalog items placed at a point
+├─ groups[]                      — saved multi-selections
+├─ roofs[]                       — ridges, forms, dormers, hips
+├─ annotations                   — texts, measurements, leaders, the datum
+├─ reference_images[] / cameras[]
+├─ removals[]                    — audit of deleted items
+└─ provenance                    — who/what wrote the file
+```
+
+Required top-level blocks: `format`, `version`, `units`, `levels`, `vertices`,
+`walls`, `rooms`. Everything else is optional and additive — a **v5** file
+(before roofs/annotations existed) validates unchanged and is written back as
+v6; a legacy **v1–v4 `floorplanner-json`** plan is converted on open.
+
+### Common fields of the core objects
+
+Every object carries a short string `id` (unique within the file, re-derived on
+save) and most carry a stable `uid`. A `level` field ties the object to a floor.
+
+| Object | Required | Also common |
+|---|---|---|
+| **vertex** | `id`, `level`, `x`, `y` | `locked`, `name` |
+| **wall** | `id`, `level`, `v1`, `v2`, `type` | `thickness_in`, `left`/`right` (the rooms it bounds), `finish_left`/`finish_right`, `openings[]`, `name` |
+| **opening** | `id`, `kind`, `code`, `anchor` | `sill_in`, `head_in`, `door_type`, `hinge`, `swings_toward` |
+| **room** | `id`, `level`, `name`, `outline`, `placement` | `category`, `holes`, `area_accounting`, `nominal_size`, `label`, `properties` |
+| **furnishing** | `id`, `level`, `kind`, `pos` | `rotation`, `room`, `name`, `state` (per-kind params), `print_pdf` |
+| **level** | `id`, `name` | `elevation_in`, `height_in`, `kind` (`storey`/`site`), `reference` |
+
+Key enums: a **wall** `type` is `exterior · interior · partition · railing ·
+fence · hedge · retaining · beam · dormer`; an **opening** `kind` is `door ·
+window · cased · pass_through · gate`; a **room** `category` is `interior ·
+exterior · site · concept` (concept rooms are not part of the buildable plan
+and are quarantined by the exporters). A **furnishing** `kind` is a catalog id
+from the library below, and its `state` holds the parametric settings for
+generated items (a cabinet's doors, a stair's flights).
+
+## Furnishings catalog
+
+A bundled **CC0** library of **133 top-view symbols**, each an SVG whose
+`viewBox` is its real footprint **in inches** — which is exactly what makes
+true-scale placement work (place a 16' SUV and it occupies 16' on the plan).
+Every entry carries `width_in` / `depth_in` / `height_in`, an `elevation_in`
+(0 for floor-bearing, non-zero for wall-hung items), a 3D `form`, a `material`,
+and a `price` (filled by **AI ▸ Update furnishing prices…**). The palette's
+expandable sections come from `groups.json`; the full record of each item is in
+[`assets/furnishings/manifest.json`](assets/furnishings/manifest.json) and the
+field contract is [`assets/furnishings/README.md`](assets/furnishings/README.md).
+
+- **Living** (10) — Sofa, Loveseat, Armchair, Coffee Table, Side Table, Sofa Table 4', TV Stand, Wall TV 75", Gas Fireplace 4', Dog Crate 36"
+- **Dining** (5) — Dining Table 6', Round Table 4', Dining Chair, Buffet 5', China Hutch 5'
+- **Kitchen** (24) — Refrigerator, Range / Stove, Range Hood 30", Over-Range 30", Microwave, Dishwasher, Kitchen Sink, Pedal Bin, Kitchen Island 6', Island w/ Sink 7', Kitchen Desk, Base Cabinet 24"/36", Corner Base 36", Drawer Base 18", Sink Base 36", Wall Cabinet 24"/30"/36", Corner Wall Cabinet, Ceiling Cabinet, Tall Cabinet, Pantry 18"/24"/36"
+- **Bedroom** (6) — Twin / Full / Queen / King Bed, Nightstand, Dresser
+- **Bathroom** (12) — Toilet, Bathtub 5', Shower 36", Luxury Walk-in Shower, Luxury Glass Shower 5'×4', Bath Vanity 30", Double Vanity 48", Vanity Base 24"/36", Lit Vanity Mirror 36", Medicine Cabinet 30", Grab Bar 24"
+- **Laundry** (2) — Washer, Dryer
+- **Lighting** (7) — Ceiling Light, Recessed Light, Pendant Light, Linear Light 4', Wall Sconce, Table Lamp, Ceiling Fan 52"
+- **Office / Storage** (6) — Desk 5', Corner Desk 5', Office Desk & Chair, Office Chair, Bookshelf 3', Wardrobe 4'
+- **Decor** (7) — Floor Plant (Large), Potted Plant (Small), Floor Vase, Table Arrangement, Wall Painting 36", Picture Arrangement 2-3-4, Table Picture 8×10
+- **Garage** (14) — Car, SUV, Motorcycle, Bicycle, Boat 14', Boat Trailer, Garden Tractor + Loader, Riding Mower + Snowblower, Lawn Mower, Snow Blower, Wheelbarrow, Workbench 6', Storage Shelves, Trash Can
+- **Shop** (8) — Table Saw, Bandsaw, Cutoff Saw, Drill Press, Jointer 5', Lathe 5', Planer, Tool Chest
+- **Sunroom** (9) — Whirlpool, Swim Spa, Sauna 6', Lounge Chair, Wicker Chair (+ Small), Wicker Loveseat, Wicker Table 20", Umbrella Table
+- **HVAC** (13) — Gas / Electric / Oil Furnace, Gas / Electric Water Heater, Heat Exchanger, Gas Tank, Oil Tank, Water Softener, Well Pump, Electric Panel, Car Charger, Battery Wall
+- **Outdoor & Landscape** (5) — Gas Grill 4-burner, Pergola 12', Firepit, Tree, Shrub
+- **Framing** (5) — Stairs (flight), Residential Elevator, Post 6×6, Dormer, Pyramid Roof
+
+### Generating & extending the library
+
+**Everything under `assets/`** — the toolbar icons, every furnishing SVG, the
+furnishing `assets/furnishings/README.md`, `manifest.json`, `materials.json`
+and `groups.json` — **is generated by [`_gen_assets.py`](_gen_assets.py).** Never
+hand-edit a file in there; a hand edit is overwritten on the next run. To change
+or add a symbol, edit the generator and re-run it:
+
+```bash
+python _gen_assets.py          # rewrites assets/ from the generator's catalog
+```
+
+To add your own furnishing: add its entry to the catalog in `_gen_assets.py`
+(`id`, `name`, `category`, the real `width_in` / `depth_in` / `height_in` in
+inches — height has **no default** on purpose, a wrong one is worse than a stop
+— plus `form`, `material` and `price`), draw or emit its top-view SVG with a
+`viewBox` of `0 0 WIDTH DEPTH` **in inches**, and list it in the `groups.json`
+sections it belongs to. Re-run the generator and it appears in the palette at
+true scale. Parametric items (cabinets, stairs) build their geometry live from
+`floorplanner/parametric/`, so they need no fixed SVG.
+
+`docs/make_gallery.py` rebuilds the hero screenshot above and the
+[feature gallery](docs/gallery/README.md), and `examples/make_examples.py`
 regenerates the sample files and previews.
 
 ## Development

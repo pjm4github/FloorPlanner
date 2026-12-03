@@ -2001,10 +2001,23 @@ def main():
             '<path d="M6.5 7.5 A12 12 0 0 1 18.5 19.5" fill="none" '
             'stroke="#1f2937" stroke-width="1.2" stroke-dasharray="2.5,2"/>'],
         "window": [
-            '<rect x="2.5" y="9" width="19" height="6" fill="#f8fafc" '
-            'stroke="#1f2937" stroke-width="1.4"/>',
-            '<line x1="2.5" y1="12" x2="21.5" y2="12" stroke="#1f2937" '
-            'stroke-width="1"/>'],
+            # plan window-in-wall symbol: the wall faces run in from each edge,
+            # a jamb bracket stands at each end, and the glazing line spans
+            # between them -- reads as  ]-----[  (not the solid interior-wall bar)
+            '<line x1="2.5" y1="9" x2="6" y2="9" stroke="#1f2937" '
+            'stroke-width="1.6"/>',
+            '<line x1="2.5" y1="15" x2="6" y2="15" stroke="#1f2937" '
+            'stroke-width="1.6"/>',
+            '<line x1="6" y1="8" x2="6" y2="16" stroke="#1f2937" '
+            'stroke-width="1.6"/>',
+            '<line x1="18" y1="8" x2="18" y2="16" stroke="#1f2937" '
+            'stroke-width="1.6"/>',
+            '<line x1="18" y1="9" x2="21.5" y2="9" stroke="#1f2937" '
+            'stroke-width="1.6"/>',
+            '<line x1="18" y1="15" x2="21.5" y2="15" stroke="#1f2937" '
+            'stroke-width="1.6"/>',
+            '<line x1="6" y1="12" x2="18" y2="12" stroke="#1f2937" '
+            'stroke-width="1.3"/>'],
         "room": [
             # speech-bubble callout with a tail at the lower left
             '<path d="M6 3.5 H18 Q21 3.5 21 6.5 V12 Q21 15 18 15 H12.5 '
