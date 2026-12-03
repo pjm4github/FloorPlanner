@@ -322,7 +322,7 @@ class Design(_Node):
                         ("groups", _list(Group)), ("reference_images", RAW),
                         ("annotations", RAW), ("roofs", _list(Roof)),
                         ("cameras", _list(Camera)), ("removals", RAW),
-                        ("provenance", Provenance)]
+                        ("site", RAW), ("provenance", Provenance)]
     format: Any = _MISSING
     version: Any = _MISSING
     units: Any = _MISSING
@@ -338,4 +338,5 @@ class Design(_Node):
     roofs: Any = _MISSING
     cameras: Any = _MISSING
     removals: Any = _MISSING          # 0394 Phase C: the removal audit log
+    site: Any = _MISSING              # 0412: the geographic site (lat/lon + North)
     provenance: Any = _MISSING

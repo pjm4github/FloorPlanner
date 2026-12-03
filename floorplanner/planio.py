@@ -73,6 +73,9 @@ class PlanIOMixin:
             # item, so carry it onto the window by hand (the undo path re-asserts
             # it in _restore_state; this covers a plain apply).
             self._removals = [dict(e) for e in (data.get("removals") or [])]
+            # 0412: the site datum rides the document the same way -- side-state,
+            # carried onto the window by hand (the undo path re-asserts it too).
+            self._site = dict(data.get("site") or {})
             return
         self.apply_project_to_scene(Project.from_dict(data), keep_backdrop)
 
@@ -106,6 +109,7 @@ class PlanIOMixin:
             # that carries one keeps it across a re-save (P2.2)
             self._provenance = data.get("provenance")
             self._removals = [dict(e) for e in (data.get("removals") or [])]  # 0394 Phase C
+            self._site = dict(data.get("site") or {})                          # 0412
             # boundary=True adds I15 (outline completeness), which is a
             # DOCUMENT-BOUNDARY check by measurement: it fires on correct
             # mid-drag transients if run per mutation, so a load is exactly
@@ -137,6 +141,7 @@ class PlanIOMixin:
         self._conversion = rep
         self._provenance = design.to_dict().get("provenance")
         self._removals = []              # 0394 Phase C: a legacy file carries no trail
+        self._site = {}                  # 0412: a legacy file carries no site
         self._report(conversion_report(rep, int(data.get("version", 0))),
                      interactive, "Converted to the v5 format")
         return rep
@@ -885,6 +890,7 @@ class PlanIOMixin:
         self._provenance = None
         self._doc_settings = {}
         self._removals = []              # 0394 Phase C: a new plan has no trail
+        self._site = {}                  # 0412: a new plan has no site
         self._reset_undo()
 
     def new_plan(self):
@@ -901,6 +907,7 @@ class PlanIOMixin:
         self._provenance = None
         self._doc_settings = {}
         self._removals = []              # 0394 Phase C: a new plan has no trail
+        self._site = {}                  # 0412: a new plan has no site
         self._reset_undo()
 
     def _is_dirty(self) -> bool:
