@@ -67,15 +67,16 @@ class PlanIOMixin:
         Opening a FILE is `open_document` -- that is where migration, the dirty
         flag and the conversion report live."""
         if data.get("format") == "floorplanner-design":
+            # 0412/0413: the site datum is side-state the scene cannot hold, and
+            # the on-plan North arrow is rebuilt from it inside
+            # apply_design_to_scene -- so set it FIRST, before the apply.
+            self._site = dict(data.get("site") or {})
             apply_design_to_scene(self, Design.from_dict(data),
                                   keep_backdrop=keep_backdrop)
             # 0394 Phase C: the removal log rides the document but is not a scene
             # item, so carry it onto the window by hand (the undo path re-asserts
             # it in _restore_state; this covers a plain apply).
             self._removals = [dict(e) for e in (data.get("removals") or [])]
-            # 0412: the site datum rides the document the same way -- side-state,
-            # carried onto the window by hand (the undo path re-asserts it too).
-            self._site = dict(data.get("site") or {})
             return
         self.apply_project_to_scene(Project.from_dict(data), keep_backdrop)
 
@@ -104,12 +105,12 @@ class PlanIOMixin:
         self.scene._v5_source = data.get("format") == "floorplanner-design"
         if data.get("format") == "floorplanner-design":
             design = Design.from_dict(data)
+            self._site = dict(data.get("site") or {})  # 0413: before the apply (it rebuilds the arrow)
             apply_design_to_scene(self, design)
             # provenance is written ONCE at import and never mutated; a v5 file
             # that carries one keeps it across a re-save (P2.2)
             self._provenance = data.get("provenance")
             self._removals = [dict(e) for e in (data.get("removals") or [])]  # 0394 Phase C
-            self._site = dict(data.get("site") or {})                          # 0412
             # boundary=True adds I15 (outline completeness), which is a
             # DOCUMENT-BOUNDARY check by measurement: it fires on correct
             # mid-drag transients if run per mutation, so a load is exactly
@@ -891,6 +892,8 @@ class PlanIOMixin:
         self._doc_settings = {}
         self._removals = []              # 0394 Phase C: a new plan has no trail
         self._site = {}                  # 0412: a new plan has no site
+        if hasattr(self, "refresh_site_marker"):
+            self.refresh_site_marker()   # 0413: fresh default North arrow
         self._reset_undo()
 
     def new_plan(self):
@@ -908,6 +911,8 @@ class PlanIOMixin:
         self._doc_settings = {}
         self._removals = []              # 0394 Phase C: a new plan has no trail
         self._site = {}                  # 0412: a new plan has no site
+        if hasattr(self, "refresh_site_marker"):
+            self.refresh_site_marker()   # 0413: fresh default North arrow
         self._reset_undo()
 
     def _is_dirty(self) -> bool:

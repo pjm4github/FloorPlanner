@@ -83,26 +83,6 @@ def test_site_document_validates_against_the_schema(win):
     assert not errs, errs
 
 
-# -- the on-screen compass (Qt, offscreen) ----------------------------------
-def test_north_arrow_rect_sits_inside_the_viewport():
-    from PyQt6.QtCore import QRectF
-    from floorplanner.site_marker import north_arrow_rect
-    vp = QRectF(0, 0, 900, 650)
-    assert vp.contains(north_arrow_rect(vp))
-
-
-def test_draw_north_arrow_runs(qapp):
-    from PyQt6.QtCore import QRectF
-    from PyQt6.QtGui import QImage, QPainter
-    from floorplanner.site_marker import draw_north_arrow
-    img = QImage(220, 220, QImage.Format.Format_ARGB32)
-    p = QPainter(img)
-    try:
-        draw_north_arrow(p, QRectF(0, 0, 220, 220), 35.0)
-    finally:
-        p.end()
-
-
 # -- the PDF title-block arrow ----------------------------------------------
 def test_title_block_north_arrow_draws():
     pytest.importorskip("reportlab")

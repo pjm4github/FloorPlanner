@@ -589,7 +589,8 @@
       "properties": {
         "lat":       { "description": "Latitude, decimal degrees, positive north.", "type": "number", "minimum": -90, "maximum": 90 },
         "lon":       { "description": "Longitude, decimal degrees, positive east.", "type": "number", "minimum": -180, "maximum": 180 },
-        "north_deg": { "description": "Compass bearing, clockwise, of plan-up. 0 = North up, 90 = North to the right.", "type": "number", "minimum": 0, "maximum": 360, "default": 0 }
+        "north_deg": { "description": "Compass bearing, clockwise, of plan-up. 0 = North up, 90 = North to the right.", "type": "number", "minimum": 0, "maximum": 360, "default": 0 },
+        "pos":       { "description": "0413. Plan coordinates [x, y] of the on-plan North-arrow symbol. Presentation only (where the arrow is drawn); the heading is north_deg. Absent = a default corner position.", "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
       }
     },
 

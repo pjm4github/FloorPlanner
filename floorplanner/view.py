@@ -288,24 +288,6 @@ class PlanView(QGraphicsView):
                 painter.drawText(QPointF(xleft, y - 2.0 / lod), f"{int(y // 12)}'")
                 y += GRID_MAJOR
 
-    def paintEvent(self, e):
-        """0412: the North-arrow overlay, painted over the scene in the
-        top-right corner (device coords, so it is screen-fixed and survives
-        every scene rebuild). Toggled by View ▸ Show north arrow."""
-        super().paintEvent(e)
-        if not getattr(self.win, "_site_visible", True):
-            return
-        from PyQt6.QtGui import QPainter
-
-        from floorplanner.site_marker import draw_north_arrow
-        p = QPainter(self.viewport())
-        try:
-            north = float((getattr(self.win, "_site", None) or {}).get(
-                "north_deg", 0.0) or 0.0)
-            draw_north_arrow(p, self.viewport().rect(), north)
-        finally:
-            p.end()
-
     # -- snapping helpers ---------------------------------------------------------
     def _snap_start(self, sp: QPointF) -> QPointF:
         # A6 (0207-report.md): SCENE-SPACE, never divided by the zoom -- where
@@ -1374,16 +1356,6 @@ class PlanView(QGraphicsView):
         # already added the final point via mousePressEvent)
         if self.win.tool == TOOL_PAVING and self._paving_spec is not None:
             self.paving_finish()
-            e.accept()
-            return
-        # 0412: a double-click on the North-arrow overlay opens the Site dialog;
-        # anywhere else falls through to the scene (an item's own editor).
-        from floorplanner.site_marker import north_arrow_rect
-        if (getattr(self.win, "_site_visible", True)
-                and e.button() == Qt.MouseButton.LeftButton
-                and north_arrow_rect(self.viewport().rect()).contains(
-                    QPointF(e.position()))):
-            self.win.edit_site()
             e.accept()
             return
         super().mouseDoubleClickEvent(e)
