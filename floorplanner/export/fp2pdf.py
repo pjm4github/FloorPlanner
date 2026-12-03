@@ -1632,6 +1632,42 @@ class Sheet:
             c.restoreState()
 
     # ---------- title block ----------
+    def _title_north_arrow(self, cx, cy, r, north_deg):
+        """0412: a small compass in the title block. `north_deg` is the compass
+        bearing, CLOCKWISE, of plan-up; the plan is drawn plan-up = sheet-up, so
+        on the sheet (reportlab y UP) the North direction is (sin, cos) from up
+        -- 0 points the needle up the sheet, 90 to the right. A filled North
+        half, an open South half, and an 'N' past the tip."""
+        import math
+        c = self.c
+        th = math.radians(float(north_deg or 0.0))
+        ux, uy = math.sin(th), math.cos(th)        # toward North, sheet y-up
+        px, py = -uy, ux                            # perpendicular (barb width)
+        w = r * 0.30
+        c.saveState()
+        c.setLineWidth(0.8)
+        c.setStrokeGray(0.2)
+        c.circle(cx, cy, r)
+        north = c.beginPath()
+        north.moveTo(cx + ux * r, cy + uy * r)
+        north.lineTo(cx + px * w, cy + py * w)
+        north.lineTo(cx, cy)
+        north.lineTo(cx - px * w, cy - py * w)
+        north.close()
+        c.setFillGray(0.15)
+        c.drawPath(north, fill=1, stroke=1)
+        south = c.beginPath()
+        south.moveTo(cx - ux * (r * 0.72), cy - uy * (r * 0.72))
+        south.lineTo(cx + px * w, cy + py * w)
+        south.lineTo(cx, cy)
+        south.lineTo(cx - px * w, cy - py * w)
+        south.close()
+        c.drawPath(south, fill=0, stroke=1)
+        c.setFont("Helvetica-Bold", 6)
+        c.setFillGray(0.1)
+        c.drawCentredString(cx + ux * (r + 5.0), cy + uy * (r + 5.0) - 2.0, "N")
+        c.restoreState()
+
     def title_block(self, sheet_no, total):
         c = self.c
         m = self.meta
@@ -1677,6 +1713,12 @@ class Sheet:
         c.setFont("Helvetica", 7)
         c.drawRightString(cols[4] - 10, y0 + TITLE_H - 16,
                           f"SHEET {sheet_no} OF {total}")
+        # 0412: the site's North arrow, centre-bottom of the last cell -- drawn
+        # only when the plan carries a site, so a siteless export is unchanged.
+        site = self.doc.get("site") or {}
+        if site:
+            self._title_north_arrow((cols[3] + cols[4]) / 2.0, y0 + 20.0, 12.0,
+                                    site.get("north_deg", 0.0))
         c.restoreState()
 
     def render(self, sheet_no, total):

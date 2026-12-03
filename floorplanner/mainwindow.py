@@ -354,6 +354,8 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.tool = TOOL_SELECT
         self._room_sticky = False        # one-shot Room tool unless Ctrl-set
         self._cameras_visible = True     # 0313: View ▸ Show cameras toggle
+        self._site = {}                  # 0412: doc["site"] -- lat/lon + north_deg
+        self._site_visible = True        # 0412: View ▸ Show north arrow toggle
         self.last_door = "3280"
         self.last_window = "3648"
         self.current_path = None
@@ -756,6 +758,13 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.a_show_cameras.setChecked(self._cameras_visible)
         self.a_show_cameras.toggled.connect(self._set_cameras_visible)
         m_view.addAction(self.a_show_cameras)
+        # 0412: the North arrow overlay -- the plan's site heading, double-click
+        # to open the Site dialog (location + North).
+        self.a_show_site = QAction("Show &north arrow", self)
+        self.a_show_site.setCheckable(True)
+        self.a_show_site.setChecked(self._site_visible)
+        self.a_show_site.toggled.connect(self._set_site_visible)
+        m_view.addAction(self.a_show_site)
 
         # 0263: the Show menu -- annotations, measurements and the items'
         # callouts, each its own switch; the measurement units; the callout
@@ -1534,6 +1543,21 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         for it in self.scene.items():
             if isinstance(it, CameraItem):
                 it.setVisible(self._cameras_visible)
+
+    def _set_site_visible(self, on):
+        """0412: View ▸ Show north arrow -- show or hide the site compass
+        overlay. The overlay is a VIEW foreground (screen-fixed), so it survives
+        every scene rebuild; a repaint is all that is needed."""
+        self._site_visible = bool(on)
+        self.view.viewport().update()
+
+    def edit_site(self):
+        """0412: open the Site dialog (location + North heading), editing
+        doc["site"]. Opened by double-clicking the North-arrow overlay. On OK
+        the window's `_site` block is updated and the plan is marked dirty;
+        an external location API would set `_site` the same way."""
+        from floorplanner.site_marker import open_site_dialog
+        open_site_dialog(self)
 
     def find_item(self):
         """0316: Edit ▸ Find item (Ctrl+F) -- a non-modal dialog that finds an
@@ -2669,6 +2693,8 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             # authoritatively from the target snapshot, so undo/redo rewinds the
             # trail in step with the plan (whichever restore path above ran).
             self._removals = [dict(e) for e in (state.get("removals") or [])]
+            # 0412: the site datum is side-state too; rewind it with the plan.
+            self._site = dict(state.get("site") or {})
         finally:
             self._restoring = False
         # 0282: the restored state IS the committed state. `load_data` is a
