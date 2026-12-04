@@ -582,5 +582,6 @@ this table is not a second copy of it.
 | [`0414-report.md`](./0414-report.md) | online geocoding of the site address (phase 2): look up lat/lon from a street address, and the N stands upright. MERGED. |
 | [`0415-ruling.md`](./0415-ruling.md) | ruling: the avatar, stage 1. A sphere that walks a path of waypoints in the 3D view, and a scenario file that holds the path. AMBER. Code builds it. |
 | [`0416-report.md`](./0416-report.md) | the plan's location (address + lat/lon) in the PDF title block. MERGED. |
+| [`0417-report.md`](./0417-report.md) | the sun on the plan (phase 3a): a time-of-day slider drives the 3D sun and its shadows, saved in a scenario file. MERGED. |
 
 <!-- PAIRS:END -->
