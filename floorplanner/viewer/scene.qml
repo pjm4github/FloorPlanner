@@ -131,11 +131,11 @@ Item {
             fieldOfView: cfg.fov
         }
 
-        DirectionalLight {                       // key, casts the shadows
-            eulerRotation.x: -42
-            eulerRotation.y: -35
-            brightness: 1.15
-            castsShadow: cfg.shadows
+        DirectionalLight {                       // key = the SUN (phase 3a), casts the shadows
+            eulerRotation.x: sun.pitch           // -altitude; driven live by the time of day
+            eulerRotation.y: sun.yaw             // 180 - azimuth + north; default -35 (SW)
+            brightness: sun.brightness           // ~0 below the horizon (night)
+            castsShadow: cfg.shadows && sun.brightness > 0.01
             shadowFactor: 65
             shadowMapQuality: Light.ShadowMapQualityHigh
             csmNumSplits: 2

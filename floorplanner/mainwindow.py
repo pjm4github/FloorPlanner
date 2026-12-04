@@ -123,11 +123,45 @@ class Plan3DWindow(QDialog):
         self.refresh_btn = QPushButton("Refresh")
         bar.addWidget(self.refresh_btn)
 
+        # 0417 (phase 3a): the sun-study row -- a date, a time-of-day slider and
+        # a UTC offset drive the key light from the plan's lat/lon, with a live
+        # alt/az readout. Enabled only when the site carries real coordinates.
+        self._sun_syncing = False
+        sun_bar = QHBoxLayout()
+        sun_bar.addWidget(QLabel("Sun — date:"))
+        self.sun_date = QDateEdit()
+        self.sun_date.setCalendarPopup(True)
+        self.sun_date.setDisplayFormat("yyyy-MM-dd")
+        sun_bar.addWidget(self.sun_date)
+        sun_bar.addWidget(QLabel("time:"))
+        self.sun_time = QSlider(Qt.Orientation.Horizontal)
+        self.sun_time.setRange(0, 24 * 60 - 1)
+        self.sun_time.setMinimumWidth(200)
+        sun_bar.addWidget(self.sun_time, 1)
+        self.sun_time_lbl = QLabel("12:00")
+        self.sun_time_lbl.setMinimumWidth(42)
+        sun_bar.addWidget(self.sun_time_lbl)
+        sun_bar.addWidget(QLabel("UTC"))
+        self.sun_tz = QDoubleSpinBox()
+        self.sun_tz.setRange(-14.0, 14.0)
+        self.sun_tz.setSingleStep(0.5)
+        self.sun_tz.setDecimals(1)
+        sun_bar.addWidget(self.sun_tz)
+        self.sun_readout = QLabel("")
+        self.sun_readout.setMinimumWidth(180)
+        sun_bar.addWidget(self.sun_readout)
+
         self._holder = QVBoxLayout()
         root = QVBoxLayout(self)
         root.setContentsMargins(6, 6, 6, 6)
         root.addLayout(bar)
+        root.addLayout(sun_bar)
         root.addLayout(self._holder, 1)
+
+        self.sun_date.dateChanged.connect(lambda _d: self._on_sun_control_changed())
+        self.sun_time.valueChanged.connect(lambda _v: self._on_sun_control_changed())
+        self.sun_tz.valueChanged.connect(lambda _v: self._on_sun_control_changed())
+        self.sync_sun_controls()
 
         self.floor_combo.currentIndexChanged.connect(
             lambda _i: self._rebuild(force=True))
@@ -235,9 +269,11 @@ class Plan3DWindow(QDialog):
             old.setParent(None)
             old.deleteLater()
             QApplication.sendPostedEvents(old, QEvent.Type.DeferredDelete)
+        s = self._current_sun()                  # 0417: start the fresh widget lit
+        sun_arg = s[:3] if s is not None else None
         try:
             body = Plan3DQuickWidget(model, parent=self,
-                                     on_yaw=self._on_orbit_yaw)
+                                     on_yaw=self._on_orbit_yaw, sun=sun_arg)
         except ImportError:
             self._win.status(self._win.VIEWER_HINT)
             return
@@ -246,6 +282,8 @@ class Plan3DWindow(QDialog):
             return
         self._holder.addWidget(body)
         self._body = body
+        self._update_sun_enabled()
+        self._apply_sun_live()
 
     def _on_orbit_yaw(self, yaw):
         """0411: the live orbit yaw, pushed from QML as the view turns. Store
@@ -254,6 +292,72 @@ class Plan3DWindow(QDialog):
         self._yaw = float(yaw)
         if self.cut_near.isChecked():
             self._recut_timer.start()
+
+    # ----- the sun study (0417, phase 3a) ---------------------------------
+    def _current_sun(self):
+        """(euler_x, euler_y, brightness, altitude, azimuth) for the plan's site
+        at the scenario's moment, or None when the site has no coordinates."""
+        coords = self._win.site_coords()
+        if coords is None:
+            return None
+        from floorplanner import sun as _sun
+        scn = self._win.active_scenario()
+        lat, lon, north = coords
+        return _sun.studio_sun(lat, lon, north, scn.local_datetime(),
+                               scn.utc_offset_hours)
+
+    def _on_sun_control_changed(self):
+        if self._sun_syncing:
+            return
+        self._write_scenario_from_controls()
+        self._win._scenario_dirty = True
+        self._apply_sun_live()
+
+    def _write_scenario_from_controls(self):
+        import datetime as _dt
+        scn = self._win.active_scenario()
+        qd = self.sun_date.date()
+        scn.date = _dt.date(qd.year(), qd.month(), qd.day())
+        scn.time_min = int(self.sun_time.value())
+        scn.utc_offset_hours = float(self.sun_tz.value())
+
+    def sync_sun_controls(self):
+        """Set the sun controls FROM the scenario without writing back (so a
+        load or a New Scenario does not dirty it). Called at open and whenever
+        the scenario changes under the window."""
+        scn = self._win.active_scenario()
+        self._sun_syncing = True
+        try:
+            self.sun_date.setDate(QDate(scn.date.year, scn.date.month, scn.date.day))
+            self.sun_time.setValue(int(scn.time_min))
+            self.sun_tz.setValue(float(scn.utc_offset_hours))
+        finally:
+            self._sun_syncing = False
+        self._update_sun_enabled()
+        self._apply_sun_live()
+
+    def _update_sun_enabled(self):
+        has = self._win.site_coords() is not None
+        for w in (self.sun_date, self.sun_time, self.sun_tz):
+            w.setEnabled(has)
+        if not has:
+            self.sun_readout.setText("Set the site's lat/lon (double-click the "
+                                     "north arrow) to study the sun")
+
+    def _apply_sun_live(self):
+        """Push the current sun into the live scene (no rebuild) and update the
+        time label and the alt/az readout."""
+        v = int(self.sun_time.value())
+        self.sun_time_lbl.setText(f"{v // 60:02d}:{v % 60:02d}")
+        s = self._current_sun()
+        if s is None:
+            return
+        pitch, yaw, bright, alt, az = s
+        self.sun_readout.setText(f"Sun: {alt:.0f}° alt, {az:.0f}° az"
+                                 if alt > 0.0 else f"Night (sun {alt:.0f}°)")
+        body = self._body
+        if body is not None and hasattr(body, "set_sun"):
+            body.set_sun(pitch, yaw, bright)
 
     def _recut_now(self):
         """Re-cut the near walls for the current view IN PLACE (reload, so the
@@ -357,6 +461,9 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self._site = {}                  # 0412: doc["site"] -- lat/lon + north_deg
         self._site_visible = True        # 0412: View ▸ Show north arrow toggle
         self._north_item = None          # 0413: the on-plan North arrow (scene item)
+        self._scenario = None            # 0417 (3a): the active sun-study scenario (lazy)
+        self._scenario_path = None       # its file on disk, or None if never saved
+        self._scenario_dirty = False     # its OWN unsaved flag, separate from the plan
         self.last_door = "3280"
         self.last_window = "3648"
         self.current_path = None
@@ -606,6 +713,23 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         a_saveas.setShortcut(QKeySequence.StandardKey.SaveAs)
         a_saveas.triggered.connect(self.save_plan_as)
         m_file.addAction(a_saveas)
+        m_file.addSeparator()
+        # THE SUN-STUDY SCENARIO (0417, phase 3a): a small JSON sidecar to the
+        # plan holding the day + time of day the sun is drawn for, with its own
+        # unsaved flag. New/Open/Save/Save As, app-level per 0415 R15.
+        m_scenario = m_file.addMenu("Sce&nario")
+        a_scn_new = QAction("&New scenario", self)
+        a_scn_new.triggered.connect(self.scenario_new)
+        m_scenario.addAction(a_scn_new)
+        a_scn_open = QAction("&Open scenario…", self)
+        a_scn_open.triggered.connect(lambda: self.scenario_open())
+        m_scenario.addAction(a_scn_open)
+        a_scn_save = QAction("&Save scenario", self)
+        a_scn_save.triggered.connect(self.scenario_save)
+        m_scenario.addAction(a_scn_save)
+        a_scn_saveas = QAction("Save scenario &as…", self)
+        a_scn_saveas.triggered.connect(lambda: self.scenario_save_as())
+        m_scenario.addAction(a_scn_saveas)
         m_file.addSeparator()
         # THE EXPORT SUBMENU (0072-ruling.md §4, unblocked by 0116-ruling.md):
         # a REAL `addMenu`, not a label containing "▸" -- the DXF action's own
@@ -1582,6 +1706,123 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         An external location API would set `_site` the same way."""
         from floorplanner.site_dialog import open_site_dialog
         open_site_dialog(self)
+
+    # ----- the sun-study scenario (0417, phase 3a) -------------------------
+    def site_coords(self):
+        """(lat, lon, north_deg) when the plan's site carries real coordinates,
+        else None. Both-zero is treated as unset (no house sits at 0,0), the
+        same rule the PDF title block uses."""
+        site = self._site or {}
+        try:
+            lat, lon = float(site.get("lat")), float(site.get("lon"))
+        except (TypeError, ValueError):
+            return None
+        if abs(lat) < 1e-6 and abs(lon) < 1e-6:
+            return None
+        return lat, lon, float(site.get("north_deg", 0.0) or 0.0)
+
+    def active_scenario(self):
+        """The current sun-study scenario, created with sensible defaults (today,
+        noon, a UTC offset derived from the site longitude) the first time it is
+        asked for."""
+        from floorplanner import scenario as _sc
+        from floorplanner.sun import utc_offset_for_longitude
+        if self._scenario is None:
+            coords = self.site_coords()
+            offset = utc_offset_for_longitude(coords[1]) if coords else 0.0
+            self._scenario = _sc.Scenario(utc_offset_hours=offset)
+        return self._scenario
+
+    def mark_scenario_dirty(self):
+        self._scenario_dirty = True
+
+    def _scenario_dir(self):
+        import os
+        for p in (self._scenario_path, self.current_path):
+            if p:
+                return os.path.dirname(p)
+        return ""
+
+    def _sync_sun_window(self):
+        """Refresh the 3D window's sun controls from the scenario, if it is open."""
+        win3d = getattr(self, "_plan_3d_window", None)
+        if win3d is not None and hasattr(win3d, "sync_sun_controls"):
+            win3d.sync_sun_controls()
+
+    def scenario_new(self):
+        from floorplanner import scenario as _sc
+        from floorplanner.sun import utc_offset_for_longitude
+        coords = self.site_coords()
+        offset = utc_offset_for_longitude(coords[1]) if coords else 0.0
+        self._scenario = _sc.Scenario(utc_offset_hours=offset)
+        self._scenario_path = None
+        self._scenario_dirty = False
+        self._sync_sun_window()
+        self.status("New sun-study scenario.")
+
+    def scenario_open(self, path=None, interactive=True):
+        """Open a scenario file. On a plan-match mismatch it warns but still
+        opens (minimal R6; the full warn-what-no-longer-fits is 0415)."""
+        import json
+        from floorplanner import scenario as _sc
+        if path is None:
+            from PyQt6.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Open Scenario", self._scenario_dir(),
+                "Scenario files (*.scenario.json *.json)")
+            if not path:
+                return False
+        try:
+            sc = _sc.load(path)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            self._scenario_note(f"Could not open scenario: {exc}", interactive, warn=True)
+            return False
+        self._scenario = sc
+        self._scenario_path = path
+        self._scenario_dirty = False
+        if not sc.matches_plan(self.snapshot()):
+            self._scenario_note(
+                "This scenario was saved for a different plan; it still opens.",
+                interactive, warn=False)
+        self._sync_sun_window()
+        self.status(f"Opened scenario: {path}")
+        return True
+
+    def scenario_save(self):
+        if self._scenario_path is None:
+            return self.scenario_save_as()
+        return self._scenario_write(self._scenario_path)
+
+    def scenario_save_as(self, path=None):
+        if path is None:
+            from PyQt6.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Save Scenario As", self._scenario_dir(),
+                "Scenario files (*.scenario.json *.json)")
+            if not path:
+                return False
+        return self._scenario_write(path)
+
+    def _scenario_write(self, path):
+        from floorplanner import scenario as _sc
+        try:
+            _sc.save(self.active_scenario(), path, snapshot=self.snapshot())
+        except OSError as exc:
+            self._scenario_note(f"Could not save scenario: {exc}", True, warn=True)
+            return False
+        self._scenario_path = path
+        self._scenario_dirty = False
+        self.status(f"Saved scenario: {path}")
+        return True
+
+    def _scenario_note(self, msg, interactive, warn):
+        """A message box when interactive, else onto `_import_errors` (headless)."""
+        if interactive:
+            from PyQt6.QtWidgets import QMessageBox
+            (QMessageBox.warning if warn else QMessageBox.information)(
+                self, "Scenario", msg)
+        elif hasattr(self, "_import_errors"):
+            self._import_errors.append(msg)
 
     def find_item(self):
         """0316: Edit ▸ Find item (Ctrl+F) -- a non-modal dialog that finds an
