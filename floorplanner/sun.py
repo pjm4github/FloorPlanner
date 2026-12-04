@@ -13,10 +13,16 @@ Pure and Qt-free, so it tests without a display. Two jobs:
   shine FROM the sun. Derived against `fp3dq.plan_to_qml_pose`'s frame (plan
   (px, py-down) -> world (px, -py, z-up); `_to_qt3d` (x,y,z)->(x,z,-y); a node
   at euler (x=p, y=yaw) has forward (-cos p sin yaw, sin p, -cos p cos yaw)).
-  World +y is plan-up, which points at compass bearing `north_deg`. The sun's
-  downward travel vector, mapped into that frame, solves to a remarkably plain
-  pair: pitch = -altitude, yaw = 180 - azimuth + north_deg. See the module
-  tests for the cardinal cases that pin the signs.
+  The north arrow (`site_marker.py`) is a glyph that points at NORTH and is
+  rotated CLOCKWISE by `north_deg`, so on the plan north sits `north_deg`
+  clockwise from plan-up -- i.e. plan-up's own compass bearing is `-north_deg`.
+  The sun's downward travel vector, mapped into that frame, solves to a
+  remarkably plain pair: pitch = -altitude, yaw = 180 - azimuth - north_deg.
+  (The `+north_deg` of 0417 was the wrong sign: correct at north_deg 0, but it
+  rotated the sky the wrong way on a plan whose north is turned, flipping the
+  sun to the opposite side -- a full 180 at north_deg 90. Verified in-engine by
+  the cardinal shadow directions.) See the module tests for the cases that pin
+  the signs.
 
 `local_to_utc` turns a civil clock reading (a naive local datetime + a UTC
 offset in hours) into the UTC instant the position is computed for. The offset
@@ -156,11 +162,12 @@ def is_daytime(altitude_deg: float) -> bool:
 def key_light_euler(altitude_deg: float, azimuth_deg: float,
                     north_deg: float) -> tuple[float, float]:
     """(euler_x, euler_y) for the key `DirectionalLight` so it shines from a sun
-    at (`altitude_deg`, `azimuth_deg`) over a plan whose up points at compass
-    bearing `north_deg`. pitch = -altitude, yaw = 180 - azimuth + north_deg
-    (see the module docstring for the derivation, the tests for the signs)."""
+    at (`altitude_deg`, `azimuth_deg`) over a plan whose north arrow is turned
+    `north_deg` clockwise from up. pitch = -altitude, yaw = 180 - azimuth -
+    north_deg (see the module docstring for the derivation, the tests for the
+    signs)."""
     euler_x = -float(altitude_deg)
-    euler_y = (180.0 - float(azimuth_deg) + float(north_deg)) % 360.0
+    euler_y = (180.0 - float(azimuth_deg) - float(north_deg)) % 360.0
     return euler_x, euler_y
 
 

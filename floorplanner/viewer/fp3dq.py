@@ -411,10 +411,17 @@ class OrbitBridge(QObject):
 #: no sun study drives nothing and the scene looks exactly as it always has.
 KEY_LIGHT_DEFAULT = (-42.0, -35.0, 1.15)
 
+#: the sky's default (phase 3b): a white background, full fill, no stars, the
+#: moon hidden, a white key light. A view with no study looks EXACTLY as it did
+#: before 3b -- every night effect multiplies out to the old scene.
+#: (sky_color, key_color, fill, star, moon_visible, m_pitch, m_yaw, m_frac, m_limb)
+SKY_DEFAULT = ("#ffffff", "#ffffff", 1.0, 0.0, False, 0.0, 0.0, 0.0, 0.0)
+
 
 def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
                       parent=None, yaw=0.0, pitch=0.0, zoom=1.0, fov=60.0,
-                      first_person=False, cam_pose=None, on_yaw=None, sun=None):
+                      first_person=False, cam_pose=None, on_yaw=None, sun=None,
+                      sky=None, stars=None):
     """The Qt Quick 3D scene for `model`, as a plain QWidget.
 
     Extracted from `main()` so the app can embed the same view it ships as a
@@ -506,6 +513,29 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         @pyqtProperty(float, constant=True)
         def coneDeg(self):
             return self._cone
+
+    class StarEntry(QObject):
+        """One catalog star on the sky dome (phase 3b), already placed in the
+        y-up QML frame (`sky.star_scene`). `size`/`bright` come from the star's
+        magnitude -- brighter stars are bigger and whiter."""
+
+        def __init__(self, x, y, z, size, bright):
+            super().__init__()
+            self._p = QVector3D(float(x), float(y), float(z))
+            self._s = float(size)
+            self._b = float(bright)
+
+        @pyqtProperty(QVector3D, constant=True)
+        def position(self):
+            return self._p
+
+        @pyqtProperty(float, constant=True)
+        def size(self):
+            return self._s
+
+        @pyqtProperty(float, constant=True)
+        def bright(self):
+            return self._b
 
     class Cfg(QObject):
         """Scalars QML reads at load."""
@@ -638,6 +668,74 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         def brightness(self):
             return self._b
 
+    class Sky(QObject):
+        """The NIGHT state (phase 3b), pushed live beside the key light (`Sun`):
+        the background colour, the fill level, how bright the stars are, and the
+        moon disc's visibility/aim/phase. Every field has a NOTIFY, so the sky
+        darkens, the stars fade in and the moon re-aims with no mesh rebuild as
+        the time slider moves. The defaults (`SKY_DEFAULT`) reproduce the old
+        daytime scene exactly."""
+
+        changed = pyqtSignal()
+
+        def __init__(self, sky_color, key_color, fill, star, moon_visible,
+                     moon_pitch, moon_yaw, moon_fraction, moon_limb):
+            super().__init__()
+            self._sky = QColor(sky_color)
+            self._key = QColor(key_color)
+            self._fill = float(fill)
+            self._star = float(star)
+            self._mv = bool(moon_visible)
+            self._mp, self._my = float(moon_pitch), float(moon_yaw)
+            self._mf, self._ml = float(moon_fraction), float(moon_limb)
+
+        def set_sky(self, sky_color, key_color, fill, star, moon_visible,
+                    moon_pitch, moon_yaw, moon_fraction, moon_limb):
+            self._sky = QColor(sky_color)
+            self._key = QColor(key_color)
+            self._fill = float(fill)
+            self._star = float(star)
+            self._mv = bool(moon_visible)
+            self._mp, self._my = float(moon_pitch), float(moon_yaw)
+            self._mf, self._ml = float(moon_fraction), float(moon_limb)
+            self.changed.emit()
+
+        @pyqtProperty(QColor, notify=changed)
+        def skyColor(self):
+            return self._sky
+
+        @pyqtProperty(QColor, notify=changed)
+        def keyColor(self):
+            return self._key
+
+        @pyqtProperty(float, notify=changed)
+        def fillBrightness(self):
+            return self._fill
+
+        @pyqtProperty(float, notify=changed)
+        def starBrightness(self):
+            return self._star
+
+        @pyqtProperty(bool, notify=changed)
+        def moonVisible(self):
+            return self._mv
+
+        @pyqtProperty(float, notify=changed)
+        def moonPitch(self):
+            return self._mp
+
+        @pyqtProperty(float, notify=changed)
+        def moonYaw(self):
+            return self._my
+
+        @pyqtProperty(float, notify=changed)
+        def moonFraction(self):
+            return self._mf
+
+        @pyqtProperty(float, notify=changed)
+        def moonLimb(self):
+            return self._ml
+
     # The catalog's materials, read the same way build_model reads them --
     # data files, no floorplanner import.
     _materials = load_catalog()[1]
@@ -679,6 +777,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     cfg = Cfg(span * 1.25, ao, shadows, model_status(model), yaw, pitch, zoom, fov,
               first_person=first_person)
     sun_bridge = Sun(*(sun if sun is not None else KEY_LIGHT_DEFAULT))
+    sky_bridge = Sky(*(sky if sky is not None else SKY_DEFAULT))
+    star_entries = [StarEntry(*s) for s in (stars or [])]
     url = QUrl.fromLocalFile(QML_PATH)
 
     if container:
@@ -690,6 +790,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         view.rootContext().setContextProperty("cfg", cfg)
         view.rootContext().setContextProperty("pose", pose)
         view.rootContext().setContextProperty("sun", sun_bridge)
+        view.rootContext().setContextProperty("sky", sky_bridge)
+        view.rootContext().setContextProperty("skyStars", star_entries)
         view.rootContext().setContextProperty("walkBridge", walk_bridge)
         view.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
@@ -709,6 +811,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         w.rootContext().setContextProperty("cfg", cfg)
         w.rootContext().setContextProperty("pose", pose)
         w.rootContext().setContextProperty("sun", sun_bridge)
+        w.rootContext().setContextProperty("sky", sky_bridge)
+        w.rootContext().setContextProperty("skyStars", star_entries)
         w.rootContext().setContextProperty("walkBridge", walk_bridge)
         w.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         w.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
@@ -725,10 +829,13 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     # under a live scene and the view goes black (or takes the process with
     # it). The widget owns them for exactly as long as it exists.
     w._keep = (entries, point_lights, spot_lights, cfg, pose, walk_bridge,
-               orbit_bridge, sun_bridge)
+               orbit_bridge, sun_bridge, sky_bridge, star_entries)
     w._pose = pose
     w.walk_bridge = walk_bridge
     w.sun_bridge = sun_bridge
+    w.sky_bridge = sky_bridge
+    w._star_entries = star_entries
+    w._star_gens = []                       # hold a few generations past teardown
     w._surface = surface                    # what a shot grabs (QQuickWidget or QQuickView)
 
     def set_sun(pitch, yaw, brightness):
@@ -740,6 +847,35 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
             pass
 
     w.set_sun = set_sun
+
+    def set_sky(sky_color, key_color, fill, star, moon_visible,
+                moon_pitch, moon_yaw, moon_fraction, moon_limb):
+        """Push the night state (phase 3b) into the live scene -- background,
+        fill, star brightness and the moon disc, all property writes, no mesh
+        rebuild. Safe (no-op) after teardown."""
+        try:
+            sky_bridge.set_sky(sky_color, key_color, fill, star, moon_visible,
+                               moon_pitch, moon_yaw, moon_fraction, moon_limb)
+        except RuntimeError:
+            pass
+
+    w.set_sky = set_sky
+
+    def set_stars(star_list):
+        """Replace the star dome (phase 3b): the sky rotates with the clock, so
+        each time change re-places the dots. A Repeater3D rebuild of a few dozen
+        points; a few old generations are held alive so the render thread is
+        done with them before Python drops them (the freed-node hazard)."""
+        try:
+            ne = [StarEntry(*s) for s in (star_list or [])]
+            surface.rootContext().setContextProperty("skyStars", ne)
+            w._star_gens.append(w._star_entries)
+            del w._star_gens[:-3]
+            w._star_entries = ne
+        except RuntimeError:
+            pass
+
+    w.set_stars = set_stars
 
     def reload(new_model):
         """0411: rebuild the MESHES in place from `new_model`, into the same
@@ -760,7 +896,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         rc.setContextProperty("planSpotLights", nsl)
         w._keep_old.append(w._keep)
         del w._keep_old[:-3]                 # keep the last 3 generations
-        w._keep = (ne, npl, nsl, cfg, pose, walk_bridge, orbit_bridge, sun_bridge)
+        w._keep = (ne, npl, nsl, cfg, pose, walk_bridge, orbit_bridge,
+                   sun_bridge, sky_bridge, w._star_entries)
 
     w._keep_old = []
     w.reload = reload
