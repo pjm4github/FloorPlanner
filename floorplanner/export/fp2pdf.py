@@ -1665,6 +1665,31 @@ class Sheet:
                             tipy + py * -4.0 + uy * 3.0 - 2.5, "N")
         c.restoreState()
 
+    @staticmethod
+    def _site_address_line(site):
+        """The one-line postal address from a `site` block, '' if none."""
+        street = (site.get("street") or "").strip()
+        city = (site.get("city") or "").strip()
+        locality = " ".join(p for p in ((site.get("state") or "").strip(),
+                                        (site.get("zip") or "").strip()) if p)
+        return ", ".join(p for p in (street, city, locality) if p)
+
+    @staticmethod
+    def _site_latlon_line(site):
+        """The 'LAT/LON  nn.nnnnn, nn.nnnnn' line from a `site` block, '' when no
+        coordinates are set. Both-zero is treated as unset (no house is at 0,0),
+        so a site that carries only a North heading shows no coordinates."""
+        lat, lon = site.get("lat"), site.get("lon")
+        if lat is None and lon is None:
+            return ""
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError):
+            return ""
+        if abs(lat) < 1e-6 and abs(lon) < 1e-6:
+            return ""
+        return f"LAT/LON  {lat:.5f}, {lon:.5f}"
+
     def title_block(self, sheet_no, total):
         c = self.c
         m = self.meta
@@ -1676,12 +1701,26 @@ class Sheet:
                 MARGIN + 13.4 * 72, PAGE[0] - MARGIN]
         for x in cols[1:-1]:
             c.line(x, y0, x, y0 + TITLE_H)
+        # 0416: the plan's location rides the title cell, under the subtitle --
+        # only when the plan carries a site, so a siteless export is unchanged
+        # (title and the reference note keep their original baselines).
+        site = self.doc.get("site") or {}
+        addr = self._site_address_line(site)
+        latlon = self._site_latlon_line(site)
+        has_geo = bool(addr or latlon)
         c.setFont("Helvetica-Bold", 13)
-        c.drawString(cols[0] + 8, y0 + TITLE_H - 18, m["title"])
+        c.drawString(cols[0] + 8, y0 + TITLE_H - (16 if has_geo else 18), m["title"])
         c.setFont("Helvetica", 7.5)
-        c.drawString(cols[0] + 8, y0 + TITLE_H - 32, m["subtitle"])
+        c.drawString(cols[0] + 8, y0 + TITLE_H - (28 if has_geo else 32), m["subtitle"])
+        if has_geo:
+            c.setFont("Helvetica", 6.5)
+            yy = y0 + TITLE_H - 38
+            for line in (addr, latlon):
+                if line:
+                    c.drawString(cols[0] + 8, yy, line)
+                    yy -= 9.0
         c.setFont("Helvetica", 7)
-        c.drawString(cols[0] + 8, y0 + 8,
+        c.drawString(cols[0] + 8, y0 + (5 if has_geo else 8),
                      "DESIGN REFERENCE ONLY - NOT FOR CONSTRUCTION")
         c.setFont("Helvetica-Bold", 11)
         c.drawString(cols[1] + 8, y0 + TITLE_H - 18,
