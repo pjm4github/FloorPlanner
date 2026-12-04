@@ -583,5 +583,6 @@ this table is not a second copy of it.
 | [`0415-ruling.md`](./0415-ruling.md) | ruling: the avatar, stage 1. A sphere that walks a path of waypoints in the 3D view, and a scenario file that holds the path. AMBER. Code builds it. |
 | [`0416-report.md`](./0416-report.md) | the plan's location (address + lat/lon) in the PDF title block. MERGED. |
 | [`0417-report.md`](./0417-report.md) | the sun on the plan (phase 3a): a time-of-day slider drives the 3D sun and its shadows, saved in a scenario file. MERGED. |
+| [`0418-report.md`](./0418-report.md) | the night on the plan (phase 3b): the moon, moonlit shadows, a phased moon disc and a real bright-star sky — plus a sun-azimuth fix for a turned north arrow. MERGED. |
 
 <!-- PAIRS:END -->
