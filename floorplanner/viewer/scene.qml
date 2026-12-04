@@ -82,7 +82,7 @@ Item {
         camera: cfg.firstPerson ? fpCamera : orbitCamera
 
         environment: SceneEnvironment {
-            clearColor: "#ffffff"
+            clearColor: sky.skyColor             // 3b: white day -> warm dusk -> night
             backgroundMode: SceneEnvironment.Color
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
@@ -131,24 +131,84 @@ Item {
             fieldOfView: cfg.fov
         }
 
-        DirectionalLight {                       // key = the SUN (phase 3a), casts the shadows
+        DirectionalLight {                       // key = the SUN by day, the MOON by night (3a/3b)
             eulerRotation.x: sun.pitch           // -altitude; driven live by the time of day
-            eulerRotation.y: sun.yaw             // 180 - azimuth + north; default -35 (SW)
-            brightness: sun.brightness           // ~0 below the horizon (night)
+            eulerRotation.y: sun.yaw             // 180 - azimuth - north; default -35 (SW)
+            brightness: sun.brightness           // ~0 below the horizon; dim & cool for the moon
+            color: sky.keyColor                  // warm low sun / white noon / cool moonlight
             castsShadow: cfg.shadows && sun.brightness > 0.01
             shadowFactor: 65
             shadowMapQuality: Light.ShadowMapQualityHigh
             csmNumSplits: 2
         }
-        DirectionalLight {                       // fill, no shadows
+        DirectionalLight {                       // fill, no shadows -- dims at night (3b)
             eulerRotation.x: -12
             eulerRotation.y: 140
-            brightness: 0.35
+            brightness: 0.35 * sky.fillBrightness
         }
-        DirectionalLight {                       // sky bounce from below
+        DirectionalLight {                       // sky bounce from below -- dims at night (3b)
             eulerRotation.x: 80
-            brightness: 0.18
-            color: "#d3e4b4"
+            brightness: 0.18 * sky.fillBrightness
+            // 3b: a daytime grass-green bounce that neutralises toward night, so
+            // a moonlit scene reads cool, not olive. (keyColor is cool at night.)
+            color: sky.fillBrightness > 0.5 ? "#d3e4b4" : "#c6cfd8"
+        }
+
+        // 3b: the star dome. Catalog stars that are up (skyStars, placed by
+        // sky.star_scene in this frame), each a tiny unlit emissive dot far out
+        // on a sphere. They fade in through twilight (sky.starBrightness) and
+        // vanish by day, so a daytime scene has no dots.
+        Repeater3D {
+            model: skyStars
+            Model {
+                source: "#Sphere"
+                position: modelData.position.times(cfg.distance * 12.0)
+                visible: sky.starBrightness > 0.01
+                readonly property real sr: cfg.distance * 0.0022 * modelData.size
+                scale: Qt.vector3d(sr, sr, sr)
+                castsShadows: false
+                receivesShadows: false
+                materials: PrincipledMaterial {
+                    lighting: PrincipledMaterial.NoLighting
+                    baseColor: "#000000"
+                    // emissive carries the whole dot (unlit); a healthy boost so
+                    // a magnitude-2 star still reads against the night sky.
+                    readonly property real e: Math.min(
+                        1.6, modelData.bright * sky.starBrightness * 1.8)
+                    emissiveFactor: Qt.vector3d(e, e, Math.min(1.6, e * 1.08))
+                }
+            }
+        }
+
+        // 3b: the MOON disc at its sky position, drawn at the current phase by
+        // the moon_phase shader. The mount's +Z points at the moon (same aim as
+        // the key light when the moon is the key), so a quad out along it sits
+        // where the moonlight comes from; the 180 flip turns its face back to
+        // the scene. Hidden by day / when the moon is down (sky.moonVisible).
+        Node {
+            visible: sky.moonVisible
+            eulerRotation.x: sky.moonPitch
+            eulerRotation.y: sky.moonYaw
+            readonly property real moonR: cfg.distance * 12.0
+            Model {
+                source: "#Rectangle"
+                position: Qt.vector3d(0, 0, parent.moonR)
+                eulerRotation.y: 180                 // face back toward the scene
+                readonly property real ms: parent.moonR * 0.0009
+                scale: Qt.vector3d(ms, ms, ms)
+                castsShadows: false
+                receivesShadows: false
+                materials: CustomMaterial {
+                    shadingMode: CustomMaterial.Unlit
+                    cullMode: Material.NoCulling
+                    sourceBlend: CustomMaterial.SrcAlpha
+                    destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                    property real moonFraction: sky.moonFraction
+                    property real moonLimb: sky.moonLimb
+                    property color moonColor: "#f4f1e6"
+                    fragmentShader: "moon_phase.frag"
+                }
+            }
         }
 
         // The plan's own light fixtures (0333 §3). One node per entry in the

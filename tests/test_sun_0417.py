@@ -90,8 +90,12 @@ def test_key_light_euler_cardinals():
     assert sun.key_light_euler(45.0, 180.0, 0.0) == (-45.0, 0.0)      # south
     assert sun.key_light_euler(10.0, 90.0, 0.0) == (-10.0, 90.0)      # east
     assert sun.key_light_euler(30.0, 270.0, 0.0) == (-30.0, 270.0)    # west
-    # a north heading rotates the whole sky with the plan
-    assert sun.key_light_euler(45.0, 180.0, 90.0) == (-45.0, 90.0)
+    # A turned north arrow rotates the whole sky with the plan. north_deg is the
+    # CLOCKWISE turn of the (north-pointing) glyph from plan-up, so the sky turns
+    # by -north_deg: yaw = 180 - azimuth - north_deg (0418 sign fix -- +north_deg
+    # put the sun on the wrong side of a turned plan, a full 180 at north 90).
+    assert sun.key_light_euler(45.0, 180.0, 90.0) == (-45.0, (180.0 - 180.0 - 90.0) % 360.0)
+    assert sun.key_light_euler(45.0, 180.0, 90.0) == (-45.0, 270.0)
 
 
 def test_south_sun_casts_shadows_north():
@@ -109,6 +113,18 @@ def test_east_sun_casts_shadows_west():
     fx, _fy, fz = _forward(ex, ey)
     assert fx < -0.5                      # world_x < 0 == west (plan-right is east)
     assert abs(-fz) < 1e-6                # no north/south component for a due-east sun
+
+
+def test_turned_north_puts_the_sun_on_the_right_side():
+    # 0418 regression: a plan whose north arrow is turned 90 deg clockwise points
+    # north to plan-RIGHT (world +x). A due-SOUTH sun is then on the plan-LEFT
+    # (world -x), so its light must TRAVEL toward +x and cast shadows to the
+    # right. The 0417 +north_deg sign put the sun on the wrong (right) side -- the
+    # 180-degree flip Patrick saw (sun into the dining room, backwards).
+    ex, ey = sun.key_light_euler(45.0, 180.0, 90.0)
+    fx, fy, _fz = _forward(ex, ey)
+    assert fy < 0.0                       # still shines downward
+    assert fx > 0.5                       # light travels toward +world_x (shadow to the right)
 
 
 # -- studio_sun: the one-moment bundle the 3D view consumes -----------------

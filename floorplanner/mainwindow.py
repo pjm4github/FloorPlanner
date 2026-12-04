@@ -269,11 +269,14 @@ class Plan3DWindow(QDialog):
             old.setParent(None)
             old.deleteLater()
             QApplication.sendPostedEvents(old, QEvent.Type.DeferredDelete)
-        s = self._current_sun()                  # 0417: start the fresh widget lit
-        sun_arg = s[:3] if s is not None else None
+        st = self._current_sky()                 # 0417/0418: start the fresh widget lit
+        sun_arg = st.as_sun() if st is not None else None
+        sky_arg = self._sky_tuple(st) if st is not None else None
+        stars_arg = self._star_dots() if st is not None else None
         try:
             body = Plan3DQuickWidget(model, parent=self,
-                                     on_yaw=self._on_orbit_yaw, sun=sun_arg)
+                                     on_yaw=self._on_orbit_yaw, sun=sun_arg,
+                                     sky=sky_arg, stars=stars_arg)
         except ImportError:
             self._win.status(self._win.VIEWER_HINT)
             return
@@ -293,18 +296,41 @@ class Plan3DWindow(QDialog):
         if self.cut_near.isChecked():
             self._recut_timer.start()
 
-    # ----- the sun study (0417, phase 3a) ---------------------------------
-    def _current_sun(self):
-        """(euler_x, euler_y, brightness, altitude, azimuth) for the plan's site
-        at the scenario's moment, or None when the site has no coordinates."""
+    # ----- the sun & night study (0417 phase 3a / 0418 phase 3b) ----------
+    def _current_sky(self):
+        """The full `SkyState` for the plan's site at the scenario's moment --
+        the key light (sun by day, moon by night), the sky colour, the fill,
+        the stars and the moon disc -- or None when the site has no
+        coordinates."""
         coords = self._win.site_coords()
         if coords is None:
             return None
+        from floorplanner import sky as _sky
+        scn = self._win.active_scenario()
+        lat, lon, north = coords
+        return _sky.sky_state(lat, lon, north, scn.local_datetime(),
+                              scn.utc_offset_hours)
+
+    def _star_dots(self):
+        """Unit-vector dome positions for the catalog stars that are up, for the
+        plan's site at the scenario's moment ([] when there is no site). The
+        QML scales them out onto the sky dome."""
+        coords = self._win.site_coords()
+        if coords is None:
+            return []
+        from floorplanner import sky as _sky
         from floorplanner import sun as _sun
         scn = self._win.active_scenario()
         lat, lon, north = coords
-        return _sun.studio_sun(lat, lon, north, scn.local_datetime(),
-                               scn.utc_offset_hours)
+        when = _sun.local_to_utc(scn.local_datetime(), scn.utc_offset_hours)
+        return _sky.star_scene(lat, lon, north, when, 1.0, min_altitude=-1.0)
+
+    @staticmethod
+    def _sky_tuple(st):
+        """The `sky=` build kwarg / `set_sky` arguments from a `SkyState`."""
+        return (st.sky_color, st.key_color, st.fill_brightness,
+                st.star_brightness, st.moon_visible, st.moon_pitch,
+                st.moon_yaw, st.moon_fraction, st.moon_limb_angle)
 
     def _on_sun_control_changed(self):
         if self._sun_syncing:
@@ -345,19 +371,34 @@ class Plan3DWindow(QDialog):
                                      "north arrow) to study the sun")
 
     def _apply_sun_live(self):
-        """Push the current sun into the live scene (no rebuild) and update the
-        time label and the alt/az readout."""
+        """Push the current sky into the live scene (no rebuild) and update the
+        time label and the readout. The key light is the sun by day and the moon
+        by night (0418); the background, the fill, the stars and the moon disc
+        ride along through `set_sky`/`set_stars` (ignored by a view too old to
+        have them)."""
         v = int(self.sun_time.value())
         self.sun_time_lbl.setText(f"{v // 60:02d}:{v % 60:02d}")
-        s = self._current_sun()
-        if s is None:
+        st = self._current_sky()
+        if st is None:
             return
-        pitch, yaw, bright, alt, az = s
-        self.sun_readout.setText(f"Sun: {alt:.0f}° alt, {az:.0f}° az"
-                                 if alt > 0.0 else f"Night (sun {alt:.0f}°)")
+        if st.is_day:
+            self.sun_readout.setText(
+                f"Sun: {st.sun_alt:.0f}° alt, {st.sun_az:.0f}° az")
+        elif st.moon_alt > 0.0:
+            self.sun_readout.setText(
+                f"Night · Moon {st.moon_alt:.0f}° alt, "
+                f"{st.moon_fraction * 100:.0f}% lit")
+        else:
+            self.sun_readout.setText(f"Night (sun {st.sun_alt:.0f}°, moon down)")
         body = self._body
-        if body is not None and hasattr(body, "set_sun"):
-            body.set_sun(pitch, yaw, bright)
+        if body is None:
+            return
+        if hasattr(body, "set_sun"):
+            body.set_sun(*st.as_sun())
+        if hasattr(body, "set_sky"):
+            body.set_sky(*self._sky_tuple(st))
+        if hasattr(body, "set_stars"):
+            body.set_stars(self._star_dots())
 
     def _recut_now(self):
         """Re-cut the near walls for the current view IN PLACE (reload, so the
