@@ -407,9 +407,14 @@ class OrbitBridge(QObject):
             pass
 
 
+#: the key light's default aim and brightness -- a SW afternoon sun. A view with
+#: no sun study drives nothing and the scene looks exactly as it always has.
+KEY_LIGHT_DEFAULT = (-42.0, -35.0, 1.15)
+
+
 def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
                       parent=None, yaw=0.0, pitch=0.0, zoom=1.0, fov=60.0,
-                      first_person=False, cam_pose=None, on_yaw=None):
+                      first_person=False, cam_pose=None, on_yaw=None, sun=None):
     """The Qt Quick 3D scene for `model`, as a plain QWidget.
 
     Extracted from `main()` so the app can embed the same view it ships as a
@@ -604,6 +609,35 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         def pitch(self):
             return self._pitch
 
+    class Sun(QObject):
+        """The key light's aim and brightness, pushed LIVE (phase 3a) as the sun
+        study's time of day moves -- like Pose, every field has a NOTIFY so the
+        key `DirectionalLight` re-aims with no mesh rebuild. `pitch`/`yaw` are its
+        `eulerRotation.x`/`.y` (from `sun.key_light_euler`); `brightness` drops
+        to ~0 when the sun is below the horizon (night)."""
+
+        changed = pyqtSignal()
+
+        def __init__(self, pitch, yaw, brightness):
+            super().__init__()
+            self._p, self._y, self._b = float(pitch), float(yaw), float(brightness)
+
+        def set_sun(self, pitch, yaw, brightness):
+            self._p, self._y, self._b = float(pitch), float(yaw), float(brightness)
+            self.changed.emit()
+
+        @pyqtProperty(float, notify=changed)
+        def pitch(self):
+            return self._p
+
+        @pyqtProperty(float, notify=changed)
+        def yaw(self):
+            return self._y
+
+        @pyqtProperty(float, notify=changed)
+        def brightness(self):
+            return self._b
+
     # The catalog's materials, read the same way build_model reads them --
     # data files, no floorplanner import.
     _materials = load_catalog()[1]
@@ -644,6 +678,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
 
     cfg = Cfg(span * 1.25, ao, shadows, model_status(model), yaw, pitch, zoom, fov,
               first_person=first_person)
+    sun_bridge = Sun(*(sun if sun is not None else KEY_LIGHT_DEFAULT))
     url = QUrl.fromLocalFile(QML_PATH)
 
     if container:
@@ -654,6 +689,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         view.rootContext().setContextProperty("planSpotLights", spot_lights)
         view.rootContext().setContextProperty("cfg", cfg)
         view.rootContext().setContextProperty("pose", pose)
+        view.rootContext().setContextProperty("sun", sun_bridge)
         view.rootContext().setContextProperty("walkBridge", walk_bridge)
         view.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
@@ -672,6 +708,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         w.rootContext().setContextProperty("planSpotLights", spot_lights)
         w.rootContext().setContextProperty("cfg", cfg)
         w.rootContext().setContextProperty("pose", pose)
+        w.rootContext().setContextProperty("sun", sun_bridge)
         w.rootContext().setContextProperty("walkBridge", walk_bridge)
         w.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         w.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
@@ -688,10 +725,21 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     # under a live scene and the view goes black (or takes the process with
     # it). The widget owns them for exactly as long as it exists.
     w._keep = (entries, point_lights, spot_lights, cfg, pose, walk_bridge,
-               orbit_bridge)
+               orbit_bridge, sun_bridge)
     w._pose = pose
     w.walk_bridge = walk_bridge
+    w.sun_bridge = sun_bridge
     w._surface = surface                    # what a shot grabs (QQuickWidget or QQuickView)
+
+    def set_sun(pitch, yaw, brightness):
+        """Push a new key-light aim + brightness into the live scene (phase 3a)
+        -- three property writes, no mesh rebuild. Safe (no-op) after teardown."""
+        try:
+            sun_bridge.set_sun(pitch, yaw, brightness)
+        except RuntimeError:
+            pass
+
+    w.set_sun = set_sun
 
     def reload(new_model):
         """0411: rebuild the MESHES in place from `new_model`, into the same
@@ -712,7 +760,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         rc.setContextProperty("planSpotLights", nsl)
         w._keep_old.append(w._keep)
         del w._keep_old[:-3]                 # keep the last 3 generations
-        w._keep = (ne, npl, nsl, cfg, pose, walk_bridge, orbit_bridge)
+        w._keep = (ne, npl, nsl, cfg, pose, walk_bridge, orbit_bridge, sun_bridge)
 
     w._keep_old = []
     w.reload = reload
