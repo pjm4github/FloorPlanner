@@ -584,5 +584,10 @@ this table is not a second copy of it.
 | [`0416-report.md`](./0416-report.md) | the plan's location (address + lat/lon) in the PDF title block. MERGED. |
 | [`0417-report.md`](./0417-report.md) | the sun on the plan (phase 3a): a time-of-day slider drives the 3D sun and its shadows, saved in a scenario file. MERGED. |
 | [`0418-report.md`](./0418-report.md) | the night on the plan (phase 3b): the moon, moonlit shadows, a phased moon disc and a real bright-star sky — plus a sun-azimuth fix for a turned north arrow. MERGED. |
+| [`0419-report.md`](./0419-report.md) | the planetarium night sky (phase 3c): a skybox of the Milky Way and stars that comes out as the sky darkens. MERGED. |
+| [`0420-ruling.md`](./0420-ruling.md) | ruling: the soundscape, stage S1. Looping sounds placed on the plan, heard from the walk camera, on while the view is captured. AMBER. Code builds it. |
+| [`0421-ruling.md`](./0421-ruling.md) | ruling: where the soundscape clips come from. Amends 0420 R5–R10. GREEN to fetch for audition; the clips enter the library only on Patrick's pick. |
+| [`0422-ruling.md`](./0422-ruling.md) | ruling: the ears. Patrick's decision on 0420's open question, and R3 made an API. Amends 0420 R3 only. |
+| [`0423-ruling.md`](./0423-ruling.md) | ruling: the sound picker. A dialog that lists each sound, plays CC0 candidates, and downloads the one the user selects. AMBER. Replaces 0421 R6; amends 0421 R7, R8. |
 
 <!-- PAIRS:END -->
