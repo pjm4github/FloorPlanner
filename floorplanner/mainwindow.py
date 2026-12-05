@@ -312,25 +312,18 @@ class Plan3DWindow(QDialog):
                               scn.utc_offset_hours)
 
     def _star_dots(self):
-        """Unit-vector dome positions for the catalog stars that are up, for the
-        plan's site at the scenario's moment ([] when there is no site). The
-        QML scales them out onto the sky dome."""
-        coords = self._win.site_coords()
-        if coords is None:
-            return []
-        from floorplanner import sky as _sky
-        from floorplanner import sun as _sun
-        scn = self._win.active_scenario()
-        lat, lon, north = coords
-        when = _sun.local_to_utc(scn.local_datetime(), scn.utc_offset_hours)
-        return _sky.star_scene(lat, lon, north, when, 1.0, min_altitude=-1.0)
+        """3c: the night sky is a skybox light probe (the Milky Way + stars are
+        in the texture), not discrete dots, so there are none to place. Kept as a
+        method because the widget still takes a `stars=` list / `set_stars`."""
+        return []
 
     @staticmethod
     def _sky_tuple(st):
         """The `sky=` build kwarg / `set_sky` arguments from a `SkyState`."""
         return (st.sky_color, st.key_color, st.fill_brightness,
                 st.star_brightness, st.moon_visible, st.moon_pitch,
-                st.moon_yaw, st.moon_fraction, st.moon_limb_angle)
+                st.moon_yaw, st.moon_fraction, st.moon_limb_angle,
+                st.dome_quat)
 
     def _on_sun_control_changed(self):
         if self._sun_syncing:
