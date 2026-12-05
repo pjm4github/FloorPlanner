@@ -82,8 +82,24 @@ Item {
         camera: cfg.firstPerson ? fpCamera : orbitCamera
 
         environment: SceneEnvironment {
+            id: sceneEnv
             clearColor: sky.skyColor             // 3b: white day -> warm dusk -> night
-            backgroundMode: SceneEnvironment.Color
+            // 3c: the planetarium sky is a NATIVE SKYBOX (an equirectangular
+            // light probe), not a mesh. It switches on only at night and the
+            // probe's SOURCE is empty by day, so the texture never loads in the
+            // plain 3D view. probeExposure rides sky.starBrightness (the dusk
+            // fade); probeOrientation wheels it with sidereal time.
+            property bool nightSky: sky.starBrightness > 0.01
+            backgroundMode: nightSky ? SceneEnvironment.SkyBox
+                                     : SceneEnvironment.Color
+            lightProbe: nightSky ? skyProbe : null
+            probeExposure: Math.max(0.0, sky.starBrightness)
+            probeOrientation: sky.domeEuler
+            Texture {
+                id: skyProbe
+                source: sceneEnv.nightSky ? "sky_equirect.png" : ""
+                mappingMode: Texture.LightProbe
+            }
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
             // The whole reason to be here: two lines of ambient occlusion.
@@ -152,32 +168,6 @@ Item {
             // 3b: a daytime grass-green bounce that neutralises toward night, so
             // a moonlit scene reads cool, not olive. (keyColor is cool at night.)
             color: sky.fillBrightness > 0.5 ? "#d3e4b4" : "#c6cfd8"
-        }
-
-        // 3b: the star dome. Catalog stars that are up (skyStars, placed by
-        // sky.star_scene in this frame), each a tiny unlit emissive dot far out
-        // on a sphere. They fade in through twilight (sky.starBrightness) and
-        // vanish by day, so a daytime scene has no dots.
-        Repeater3D {
-            model: skyStars
-            Model {
-                source: "#Sphere"
-                position: modelData.position.times(cfg.distance * 12.0)
-                visible: sky.starBrightness > 0.01
-                readonly property real sr: cfg.distance * 0.0022 * modelData.size
-                scale: Qt.vector3d(sr, sr, sr)
-                castsShadows: false
-                receivesShadows: false
-                materials: PrincipledMaterial {
-                    lighting: PrincipledMaterial.NoLighting
-                    baseColor: "#000000"
-                    // emissive carries the whole dot (unlit); a healthy boost so
-                    // a magnitude-2 star still reads against the night sky.
-                    readonly property real e: Math.min(
-                        1.6, modelData.bright * sky.starBrightness * 1.8)
-                    emissiveFactor: Qt.vector3d(e, e, Math.min(1.6, e * 1.08))
-                }
-            }
         }
 
         // 3b: the MOON disc at its sky position, drawn at the current phase by

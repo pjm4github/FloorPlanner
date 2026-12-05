@@ -415,7 +415,8 @@ KEY_LIGHT_DEFAULT = (-42.0, -35.0, 1.15)
 #: moon hidden, a white key light. A view with no study looks EXACTLY as it did
 #: before 3b -- every night effect multiplies out to the old scene.
 #: (sky_color, key_color, fill, star, moon_visible, m_pitch, m_yaw, m_frac, m_limb)
-SKY_DEFAULT = ("#ffffff", "#ffffff", 1.0, 0.0, False, 0.0, 0.0, 0.0, 0.0)
+SKY_DEFAULT = ("#ffffff", "#ffffff", 1.0, 0.0, False, 0.0, 0.0, 0.0, 0.0,
+               (1.0, 0.0, 0.0, 0.0))
 
 
 def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
@@ -439,7 +440,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     Raises `ImportError` if Qt Quick 3D is unavailable, and `RuntimeError` if
     the QML document fails to load (the caller reports either)."""
     from PyQt6.QtCore import QByteArray, QUrl
-    from PyQt6.QtGui import QColor, QVector3D
+    from PyQt6.QtGui import QColor, QQuaternion, QVector3D
     from PyQt6.QtQuick3D import QQuick3DGeometry
     from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
@@ -679,7 +680,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         changed = pyqtSignal()
 
         def __init__(self, sky_color, key_color, fill, star, moon_visible,
-                     moon_pitch, moon_yaw, moon_fraction, moon_limb):
+                     moon_pitch, moon_yaw, moon_fraction, moon_limb,
+                     dome_quat=(1.0, 0.0, 0.0, 0.0)):
             super().__init__()
             self._sky = QColor(sky_color)
             self._key = QColor(key_color)
@@ -688,9 +690,11 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
             self._mv = bool(moon_visible)
             self._mp, self._my = float(moon_pitch), float(moon_yaw)
             self._mf, self._ml = float(moon_fraction), float(moon_limb)
+            self._dq = QQuaternion(*(float(c) for c in dome_quat))
 
         def set_sky(self, sky_color, key_color, fill, star, moon_visible,
-                    moon_pitch, moon_yaw, moon_fraction, moon_limb):
+                    moon_pitch, moon_yaw, moon_fraction, moon_limb,
+                    dome_quat=(1.0, 0.0, 0.0, 0.0)):
             self._sky = QColor(sky_color)
             self._key = QColor(key_color)
             self._fill = float(fill)
@@ -698,6 +702,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
             self._mv = bool(moon_visible)
             self._mp, self._my = float(moon_pitch), float(moon_yaw)
             self._mf, self._ml = float(moon_fraction), float(moon_limb)
+            self._dq = QQuaternion(*(float(c) for c in dome_quat))
             self.changed.emit()
 
         @pyqtProperty(QColor, notify=changed)
@@ -735,6 +740,16 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         @pyqtProperty(float, notify=changed)
         def moonLimb(self):
             return self._ml
+
+        @pyqtProperty(QQuaternion, notify=changed)
+        def domeQuat(self):
+            return self._dq
+
+        @pyqtProperty(QVector3D, notify=changed)
+        def domeEuler(self):
+            # the skybox light probe is oriented by EULER angles, not a
+            # quaternion; derive them from the dome orientation.
+            return self._dq.conjugated().toEulerAngles()
 
     # The catalog's materials, read the same way build_model reads them --
     # data files, no floorplanner import.
@@ -849,13 +864,20 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     w.set_sun = set_sun
 
     def set_sky(sky_color, key_color, fill, star, moon_visible,
-                moon_pitch, moon_yaw, moon_fraction, moon_limb):
-        """Push the night state (phase 3b) into the live scene -- background,
-        fill, star brightness and the moon disc, all property writes, no mesh
-        rebuild. Safe (no-op) after teardown."""
+                moon_pitch, moon_yaw, moon_fraction, moon_limb,
+                dome_quat=(1.0, 0.0, 0.0, 0.0)):
+        """Push the night state (phase 3b/3c) into the live scene -- background,
+        fill, star brightness, the moon disc and the sky-dome orientation, all
+        property writes, no mesh rebuild. Safe (no-op) after teardown.
+
+        `dome_quat` MUST be accepted here: `mainwindow._sky_tuple` sends it, and a
+        missing parameter raises a TypeError inside the live-update slot, which
+        PyQt turns into a HARD ABORT (exit 0xC0000409) -- it is not a GPU/render
+        crash, D-0419."""
         try:
             sky_bridge.set_sky(sky_color, key_color, fill, star, moon_visible,
-                               moon_pitch, moon_yaw, moon_fraction, moon_limb)
+                               moon_pitch, moon_yaw, moon_fraction, moon_limb,
+                               dome_quat)
         except RuntimeError:
             pass
 

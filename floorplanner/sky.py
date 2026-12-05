@@ -28,11 +28,12 @@ import datetime as _dt
 import math
 from dataclasses import dataclass
 
+from . import celestial as _cel
 from . import moon as _moon
 from . import stars as _stars
 from . import sun as _sun
 
-__all__ = ["SkyState", "sky_state", "star_scene",
+__all__ = ["SkyState", "sky_state", "star_scene", "dome_quaternion",
            "MOON_BRIGHTNESS", "STAR_DOME_RADIUS_FACTOR"]
 
 #: the key light's brightness at a full moon, high in the sky -- a gentle wash
@@ -95,6 +96,9 @@ class SkyState:
     moon_alt: float
     moon_az: float
     is_day: bool
+    # 3c: the sky-dome orientation quaternion (w, x, y, z) for the textured
+    # planetarium sphere -- the real sky rotated into the site's horizon frame.
+    dome_quat: tuple = (1.0, 0.0, 0.0, 0.0)
 
     def as_sun(self) -> tuple[float, float, float]:
         """The `(pitch, yaw, brightness)` the 3a `set_sun` live push wants --
@@ -151,7 +155,81 @@ def sky_state(lat_deg: float, lon_deg: float, north_deg: float,
         moon_visible=moon_visible, moon_pitch=moon_pitch, moon_yaw=moon_yaw,
         moon_fraction=phase.fraction, moon_limb_angle=limb,
         sun_alt=sun_alt, sun_az=sun_az, moon_alt=moon_alt, moon_az=moon_az,
-        is_day=sun_up)
+        is_day=sun_up,
+        dome_quat=dome_quaternion(lat_deg, lon_deg, north_deg, when))
+
+
+def _horizon_dir(ra_deg, dec_deg, lat_deg, lst, north_deg):
+    """QML-frame unit vector (y up) toward a star at (ra, dec) -- the SAME
+    mapping `star_scene` uses for a dot, so the textured dome and the dots
+    agree."""
+    alt, az = _cel.equatorial_to_horizontal(ra_deg, dec_deg, lat_deg, lst)
+    yaw = math.radians((180.0 - az - north_deg) % 360.0)
+    a = math.radians(alt)
+    return (math.cos(a) * math.sin(yaw), math.sin(a), math.cos(a) * math.cos(yaw))
+
+
+def _eq_sphere_dir(ra_deg, dec_deg):
+    """The point for (ra, dec) on the UN-rotated equirectangular texture sphere:
+    declination is latitude about +y (north celestial pole at +y), right
+    ascension is longitude about +y from +z toward +x. This is the convention
+    `sky_texture` lays the image in and the Qt `#Sphere` is assumed to sample;
+    any residual flip is corrected once, in the generator, not here."""
+    ra = math.radians(ra_deg)
+    dec = math.radians(dec_deg)
+    return (math.cos(dec) * math.sin(ra), math.sin(dec), math.cos(dec) * math.cos(ra))
+
+
+def _quat_from_matrix(m):
+    """(w, x, y, z) from a 3x3 proper-rotation matrix (list of rows)."""
+    t = m[0][0] + m[1][1] + m[2][2]
+    if t > 0.0:
+        s = math.sqrt(t + 1.0) * 2.0
+        w = 0.25 * s
+        x = (m[2][1] - m[1][2]) / s
+        y = (m[0][2] - m[2][0]) / s
+        z = (m[1][0] - m[0][1]) / s
+    elif m[0][0] > m[1][1] and m[0][0] > m[2][2]:
+        s = math.sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]) * 2.0
+        w = (m[2][1] - m[1][2]) / s
+        x = 0.25 * s
+        y = (m[0][1] + m[1][0]) / s
+        z = (m[0][2] + m[2][0]) / s
+    elif m[1][1] > m[2][2]:
+        s = math.sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]) * 2.0
+        w = (m[0][2] - m[2][0]) / s
+        x = (m[0][1] + m[1][0]) / s
+        y = 0.25 * s
+        z = (m[1][2] + m[2][1]) / s
+    else:
+        s = math.sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]) * 2.0
+        w = (m[1][0] - m[0][1]) / s
+        x = (m[0][2] + m[2][0]) / s
+        y = (m[1][2] + m[2][1]) / s
+        z = 0.25 * s
+    n = math.sqrt(w * w + x * x + y * y + z * z) or 1.0
+    return (w / n, x / n, y / n, z / n)
+
+
+def dome_quaternion(lat_deg: float, lon_deg: float, north_deg: float,
+                    when_utc: _dt.datetime) -> tuple[float, float, float, float]:
+    """The `(w, x, y, z)` quaternion that rotates the equirectangular sky-texture
+    sphere into the site's horizon frame at `when_utc`, so the real sky (Milky
+    Way, Sirius, Vega, the Dipper) sits where it truly is and wheels with the
+    clock. Solved to match `star_scene`'s own placement exactly."""
+    import numpy as np
+    lst = _cel.lst_deg(when_utc, lon_deg)
+    pts = [(0.0, 0.0), (90.0, 0.0), (10.0, 80.0)]          # non-degenerate ra/dec
+    e = np.array([_eq_sphere_dir(ra, dec) for ra, dec in pts]).T
+    d = np.array([_horizon_dir(ra, dec, lat_deg, lst, north_deg)
+                  for ra, dec in pts]).T
+    r = d @ np.linalg.inv(e)
+    u, _s, vt = np.linalg.svd(r)                            # nearest rotation
+    r = u @ vt
+    if np.linalg.det(r) < 0.0:                              # keep it proper
+        u[:, -1] *= -1.0
+        r = u @ vt
+    return _quat_from_matrix(r.tolist())
 
 
 def star_scene(lat_deg: float, lon_deg: float, north_deg: float,
