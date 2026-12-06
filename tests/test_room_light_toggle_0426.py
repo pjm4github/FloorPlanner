@@ -47,19 +47,29 @@ def _room_with_light(win, kind="light_flush"):
 
 
 class _Body(QWidget):
-    """A stand-in for the Qt Quick 3D widget that only counts in-place reloads."""
+    """A stand-in for the Qt Quick 3D widget that counts the two in-place update
+    paths: `relight` (lights only, 0430) and the older full `reload`."""
     def __init__(self, parent=None):
         super().__init__(parent)
         self.reloads = 0
+        self.relights = 0
 
     def reload(self, model):
         self.reloads += 1
+
+    def relight(self, lights):
+        self.relights += 1
+
+
+def _fake_model(doc, **kw):
+    import types
+    return types.SimpleNamespace(lights=[])
 
 
 def _stub_viewer(monkeypatch):
     import floorplanner.viewer.fp3d as fp3d
     import floorplanner.viewer.fp3dq as fp3dq
-    monkeypatch.setattr(fp3d, "build_model", lambda doc, **kw: object())
+    monkeypatch.setattr(fp3d, "build_model", _fake_model)
     monkeypatch.setattr(fp3dq, "Plan3DQuickWidget",
                         lambda model, parent=None, **kw: _Body(parent))
 
@@ -76,13 +86,14 @@ def test_right_click_toggles_the_rooms_light_off_then_on(win, monkeypatch):
     w = win.show_dollhouse_view()
     try:
         _align_floor(w, room, light)
-        before = w._body.reloads
+        before = w._body.relights
         w._toggle_room_lights(90.0, 50.0)            # click the room centre
         assert not _emits(light), "the room switched off"
-        assert w._body.reloads == before + 1, "reloaded IN PLACE (camera kept)"
+        assert w._body.relights == before + 1, "lights-only update, no re-mesh"
+        assert w._body.reloads == 0, "no full mesh reload for a light toggle"
         w._toggle_room_lights(90.0, 50.0)            # click again
         assert _emits(light), "and back on"
-        assert w._body.reloads == before + 2
+        assert w._body.relights == before + 2
     finally:
         w.close()
 
@@ -93,10 +104,11 @@ def test_a_click_outside_every_room_changes_nothing(win, monkeypatch):
     w = win.show_dollhouse_view()
     try:
         _align_floor(w, room, light)
-        before = w._body.reloads
+        before = w._body.relights
         w._toggle_room_lights(5000.0, 5000.0)        # far outside the room
         assert _emits(light), "the fixture is untouched"
-        assert w._body.reloads == before, "and nothing reloaded"
+        assert w._body.relights == before and w._body.reloads == 0, \
+            "nothing updated"
     finally:
         w.close()
 
@@ -111,18 +123,18 @@ def test_flip_room_lights_at_searches_the_whole_building(win):
     assert win._flip_room_lights_at(5000.0, 5000.0) is False  # no room there
 
 
-def test_whole_plan_toggle_flips_then_reloads_in_place(win, monkeypatch):
-    """The closure the whole-building views wire: it flips the room and reloads
-    the body IN PLACE; a miss neither flips nor reloads."""
+def test_whole_plan_toggle_flips_then_relights_in_place(win, monkeypatch):
+    """The closure the whole-building views wire: it flips the room and updates
+    the lights IN PLACE (relight, no mesh reload); a miss does neither."""
     import floorplanner.viewer.fp3d as fp3d
-    monkeypatch.setattr(fp3d, "build_model", lambda doc, **kw: object())
+    monkeypatch.setattr(fp3d, "build_model", _fake_model)
     _room, light = _room_with_light(win)
     body = _Body()
     toggle = win._whole_plan_toggle(lambda: body)
     toggle(90.0, 50.0)
-    assert not _emits(light) and body.reloads == 1
+    assert not _emits(light) and body.relights == 1 and body.reloads == 0
     toggle(5000.0, 5000.0)                                    # misses the house
-    assert body.reloads == 1, "a miss does not reload"
+    assert body.relights == 1, "a miss does not relight"
 
 
 def test_a_non_light_furnishing_in_the_room_is_left_alone(win, monkeypatch):

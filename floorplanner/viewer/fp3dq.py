@@ -1164,6 +1164,34 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     w._keep_old = []
     w.reload = reload
 
+    def relight(new_lights):
+        """0430: update ONLY the plan's light sources, in place. A right-click
+        light toggle changes WHICH fixtures emit -- nothing geometric -- so this
+        rebuilds just the point/spot `LightEntry` lists from a fresh
+        `model.lights` and re-pushes them (through the nearest-camera budget),
+        touching NOT ONE mesh: no roof clip, no re-upload of the 91k-triangle
+        shell. The caller builds `new_lights` with the mesh passes off, so even
+        that build skips the roof composition. The lens MATERIAL of a toggled
+        fixture is baked into the (unchanged) furnishing mesh, so its glow
+        updates only on the next full rebuild -- the light itself is instant."""
+        try:
+            rc = surface.rootContext()
+        except RuntimeError:
+            return
+        npl, nsl = [], []
+        for lt in new_lights or []:
+            pos, rgb, brightness, kind, cone = _light_to_qml(lt, ctr)
+            (nsl if kind == "spot" else npl).append(
+                LightEntry(pos, QColor.fromRgbF(*rgb), brightness, cone))
+        _lb["point"], _lb["spot"], _lb["last"] = npl, nsl, None
+        lit_p, lit_s = (select_nearest_lights(npl, nsl, _lb["eye"])
+                        if _lb["eye"] is not None else (npl, nsl))
+        rc.setContextProperty("planPointLights", lit_p)
+        rc.setContextProperty("planSpotLights", lit_s)
+        w._keep_lit = (npl, nsl, lit_p, lit_s)
+
+    w.relight = relight
+
     def set_camera_pose(px, py, wz, rot_deg, pitch_deg=None):
         """Push a new plan pose into the live first-person camera -- a handful
         of property writes, no mesh rebuild. `(px, py)` plan inches, `wz` the

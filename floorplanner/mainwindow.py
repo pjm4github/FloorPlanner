@@ -26,6 +26,7 @@ from floorplanner.annotations import (  # 0263: annotations, measurements, callo
     sync_annotation_visibility,
 )
 import warnings
+from contextlib import contextmanager
 
 from floorplanner.design.bridge import (  # 0264: the callouts' ids; 0283: undo by difference
     apply_design_difference, stamp_document_ids,
@@ -47,6 +48,24 @@ from floorplanner.csvio import CsvIOMixin
 from floorplanner.imageio import ImageIOMixin
 from floorplanner.levels import LevelsMixin
 from floorplanner.planio import PlanIOMixin
+
+
+@contextmanager
+def _busy_cursor():
+    """0430: show the WAIT cursor while a 3D view builds. Opening a view runs
+    `build_model` on the whole plan -- ~5 s on a big house -- which blocks the GUI
+    thread with no visible sign anything is happening. Set the busy cursor around
+    that span and restore it in a `finally`, so it comes back even if the build
+    raises. A no-op if there is no running QApplication."""
+    app = QApplication.instance()
+    if app is None:
+        yield
+        return
+    QApplication.setOverrideCursor(QCursor(Qt.CursorShape.WaitCursor))
+    try:
+        yield
+    finally:
+        QApplication.restoreOverrideCursor()
 
 
 class _CameraWalkEventFilter(QObject):
@@ -413,12 +432,13 @@ class Plan3DWindow(QDialog):
         self._cut_az = self._yaw if cut else None
         self._building = True
         try:
-            model = build_model(doc, levels=[lid] if lid else None,
-                                roofs=not dollhouse, ceilings=not dollhouse,
-                                cut_near_walls=cut, view_azimuth_deg=self._yaw)
-            self._install_body(model)
-            self.setWindowTitle(
-                f"{'Dollhouse' if dollhouse else '3D'} view — {name}")
+            with _busy_cursor():                 # 0430: ~5 s build blocks the GUI
+                model = build_model(doc, levels=[lid] if lid else None,
+                                    roofs=not dollhouse, ceilings=not dollhouse,
+                                    cut_near_walls=cut, view_azimuth_deg=self._yaw)
+                self._install_body(model)
+                self.setWindowTitle(
+                    f"{'Dollhouse' if dollhouse else '3D'} view — {name}")
         finally:
             self._building = False
 
@@ -519,10 +539,6 @@ class Plan3DWindow(QDialog):
         floor = self.floor_combo.currentText()
         if not self._win._flip_room_lights_at(plan_x, plan_y, floors={floor}):
             return
-        reload_fn = getattr(self._body, "reload", None)
-        if reload_fn is None:                    # no in-place path -- fall back
-            self._rebuild(force=True)
-            return
         try:
             from floorplanner.viewer.fp3d import build_model
         except ImportError:
@@ -535,12 +551,26 @@ class Plan3DWindow(QDialog):
                     if L.get("name") == name), None)
         dollhouse = self.open_top.isChecked()
         cut = self.cut_near.isChecked()
+        # whichever update path runs, mark THIS document current so the debounced
+        # auto-rebuild the apply_params change armed (a widget swap that resets
+        # the orbit to the home view) short-circuits instead of firing.
+        self._last_key = (lid, dollhouse, cut,
+                          json.dumps(doc, sort_keys=True, default=str))
+        relight = getattr(self._body, "relight", None)
+        if relight is not None:                  # 0430: lights only, no re-mesh
+            lm = build_model(doc, levels=[lid] if lid else None, furnishings=True,
+                             floors=False, openings=False, roofs=False,
+                             ceilings=False)
+            relight(lm.lights)
+            return
+        reload_fn = getattr(self._body, "reload", None)
+        if reload_fn is None:                    # no in-place path -- fall back
+            self._rebuild(force=True)
+            return
         model = build_model(doc, levels=[lid] if lid else None,
                             roofs=not dollhouse, ceilings=not dollhouse,
                             cut_near_walls=cut, view_azimuth_deg=self._yaw)
         reload_fn(model)
-        self._last_key = (lid, dollhouse, cut,
-                          json.dumps(doc, sort_keys=True, default=str))
 
     def closeEvent(self, e):
         try:
@@ -1490,16 +1520,20 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
 
     def _whole_plan_toggle(self, get_body, floors=None):
         """A right-click light toggle for a WHOLE-BUILDING 3D view (the modal 3D
-        view and the camera view, both built from `build_model(doc)`): flip the
-        room, then rebuild the whole model and reload the body IN PLACE so the
-        vantage is kept. `get_body` is a callable returning the live body
-        (deferred, because the body is constructed AFTER this closure)."""
+        view and the camera view): flip the room, then update ONLY the light
+        sources in place. `get_body` is a callable returning the live body
+        (deferred, because the body is constructed AFTER this closure).
+
+        0430: a light toggle is NOT geometric, so it goes through `relight` -- a
+        lights-only re-push with no mesh rebuilt or re-uploaded. The model it
+        feeds is built with the mesh passes OFF (`roofs/floors/ceilings/openings
+        =False`), so even that build skips the ~790 ms roof clip. The old full
+        `build_model(doc)` + `reload` stays only as a fallback."""
         def _toggle(plan_x, plan_y):
             if not self._flip_room_lights_at(plan_x, plan_y, floors=floors):
                 return
             body = get_body()
-            reload_fn = getattr(body, "reload", None) if body is not None else None
-            if reload_fn is None:
+            if body is None:
                 return
             try:
                 from floorplanner.viewer.fp3d import build_model
@@ -1509,7 +1543,15 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", message="design_from_scene:")
                 doc = self.design_document()
-            reload_fn(build_model(doc))
+            relight = getattr(body, "relight", None)
+            if relight is not None:
+                lm = build_model(doc, furnishings=True, floors=False,
+                                 openings=False, roofs=False, ceilings=False)
+                relight(lm.lights)
+                return
+            reload_fn = getattr(body, "reload", None)
+            if reload_fn is not None:
+                reload_fn(build_model(doc))
         return _toggle
 
     def show_3d_view(self):
@@ -1582,7 +1624,8 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # still governs -- scope is a `build_model` parameter, never a
         # mesh filter -- and `levels=` stays for D69's panel to ask for
         # one floor again; this call site simply stops asking.
-        model = build_model(doc)
+        with _busy_cursor():                     # 0430: ~5 s build blocks the GUI
+            model = build_model(doc)
         return self._open_plan_3d(model, "3D view")
 
     def _open_plan_3d(self, model, title):
@@ -1612,10 +1655,12 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # body that is built on the next line.
         _hold = {}
         try:
-            body = Plan3DQuickWidget(
-                model, parent=dlg,
-                on_toggle_room=self._whole_plan_toggle(lambda: _hold.get("body")),
-                **controls.build_kwargs())
+            with _busy_cursor():                 # 0430: QML load + mesh upload
+                body = Plan3DQuickWidget(
+                    model, parent=dlg,
+                    on_toggle_room=self._whole_plan_toggle(
+                        lambda: _hold.get("body")),
+                    **controls.build_kwargs())
         except ImportError:          # Qt Quick 3D itself is the optional half
             dlg.deleteLater()
             self.status(self.VIEWER_HINT)
@@ -1690,7 +1735,8 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="design_from_scene:")
             doc = self.design_document()
-        model = build_model(doc)
+        with _busy_cursor():                     # 0430: ~5 s build blocks the GUI
+            model = build_model(doc)
         dlg = QDialog(self)
         dlg.setWindowTitle(f"3D view — {camera.name or 'camera'}")
         lay = QVBoxLayout(dlg)
@@ -1705,13 +1751,14 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         cam_floor = getattr(camera, "floor", None)
         _hold = {}
         try:
-            body = Plan3DQuickWidget(
-                model, parent=dlg, first_person=True,
-                cam_pose=camera.pose_3d(),
-                on_toggle_room=self._whole_plan_toggle(
-                    lambda: _hold.get("body"),
-                    floors={cam_floor} if cam_floor else None),
-                **controls.build_kwargs())
+            with _busy_cursor():                 # 0430: QML load + mesh upload
+                body = Plan3DQuickWidget(
+                    model, parent=dlg, first_person=True,
+                    cam_pose=camera.pose_3d(),
+                    on_toggle_room=self._whole_plan_toggle(
+                        lambda: _hold.get("body"),
+                        floors={cam_floor} if cam_floor else None),
+                    **controls.build_kwargs())
         except ImportError:
             dlg.deleteLater()
             self.status(self.VIEWER_HINT)

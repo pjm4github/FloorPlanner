@@ -595,5 +595,6 @@ this table is not a second copy of it.
 | [`0427-report.md`](./0427-report.md) | right-click a room in the 3D view to toggle its lights. AMBER (his live check). |
 | [`0428-report.md`](./0428-report.md) | skipif-guard the two pytest.approx "nested structure" CI false-failures. LANDED. |
 | [`0429-report.md`](./0429-report.md) | replace 0428's skip with an element-wise fix: the two roof approx tests RUN on CI again. LANDED. |
+| [`0430-report.md`](./0430-report.md) | right-click light toggle relights in place (no whole-model rebuild); wait cursor on 3D-view open. LANDED. |
 
 <!-- PAIRS:END -->
