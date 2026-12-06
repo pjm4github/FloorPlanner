@@ -593,5 +593,6 @@ this table is not a second copy of it.
 | [`0425-report.md`](./0425-report.md) | sun-orb fixes (quarter size + no more vanishing on zoom) and the gate now NAMES the failing tests on RED. LANDED. |
 | [`0426-report.md`](./0426-report.md) | a per-fixture light ON/OFF switch, and a nearest-camera light budget so overhead lights actually illuminate. LANDED. |
 | [`0427-report.md`](./0427-report.md) | right-click a room in the 3D view to toggle its lights. AMBER (his live check). |
+| [`0428-report.md`](./0428-report.md) | skipif-guard the two pytest.approx "nested structure" CI false-failures. LANDED. |
 
 <!-- PAIRS:END -->
