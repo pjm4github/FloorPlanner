@@ -596,5 +596,6 @@ this table is not a second copy of it.
 | [`0428-report.md`](./0428-report.md) | skipif-guard the two pytest.approx "nested structure" CI false-failures. LANDED. |
 | [`0429-report.md`](./0429-report.md) | replace 0428's skip with an element-wise fix: the two roof approx tests RUN on CI again. LANDED. |
 | [`0430-report.md`](./0430-report.md) | right-click light toggle relights in place (no whole-model rebuild); wait cursor on 3D-view open. LANDED. |
+| [`0432-report.md`](./0432-report.md) | soundscape S1: the app makes sound. Spatial loops on the walk camera, generated placeholders, on/off with capture. Ear-check PASSED 2026-12-06 — landing via PR from branch soundscape-s1. |
 
 <!-- PAIRS:END -->
