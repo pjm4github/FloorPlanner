@@ -467,6 +467,7 @@
         "stands":             { "description": "0368 tall cabinet: `floor` (born on the floor) or `counter` (stands on a base unit, 36 in up).", "enum": ["floor", "counter"] },
         "wing_in":            { "description": "0368 corner wall cabinet: each wing's length along the wall.", "type": "number", "exclusiveMinimum": 0 },
         "door_sides":         { "description": "0368 corner / ceiling cabinet: doors on `both` sides or `one`.", "enum": ["both", "one"] },
+        "on":                 { "description": "0425+ master light switch, every light-bearing fixture: off emits no light and the lens does not glow (default true, so it is written only when switched off).", "type": "boolean" },
         "under_light":        { "description": "0368 ceiling cabinet: under-cabinet lighting on.", "type": "boolean" },
         "drop_in":            { "description": "0368 ceiling cabinet: how far its top hangs below the room ceiling; rods show over 0.5 in.", "type": "number", "minimum": 0 },
         "light_colour":       { "description": "0368 ceiling cabinet: the under-cabinet light colour.", "type": "string" },

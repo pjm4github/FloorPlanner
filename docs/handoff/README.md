@@ -591,5 +591,6 @@ this table is not a second copy of it.
 | [`0423-ruling.md`](./0423-ruling.md) | ruling: the sound picker. A dialog that lists each sound, plays CC0 candidates, and downloads the one the user selects. AMBER. Replaces 0421 R6; amends 0421 R7, R8. |
 | [`0424-report.md`](./0424-report.md) | the 3D outdoor environment: ground, day sky, sun, clouds, seasons and moon glitter, with a per-feature switch and the full sun/Show control bar in all three 3D views. LANDED. |
 | [`0425-report.md`](./0425-report.md) | sun-orb fixes (quarter size + no more vanishing on zoom) and the gate now NAMES the failing tests on RED. LANDED. |
+| [`0426-report.md`](./0426-report.md) | a per-fixture light ON/OFF switch, and a nearest-camera light budget so overhead lights actually illuminate. LANDED. |
 
 <!-- PAIRS:END -->

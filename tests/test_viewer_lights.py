@@ -134,3 +134,48 @@ def test_pbr_strips_the_colour_suffix_before_the_catalog_lookup(fp3dq):
 def test_a_plan_with_no_light_fixtures_reports_no_lights(fp3d):
     model = fp3d.build_model({})
     assert model.lights == []
+
+
+# -- the light budget: keep the fixtures nearest the camera (0425+) -----------
+class _FakeVec:
+    def __init__(self, x, y, z):
+        self._x, self._y, self._z = x, y, z
+
+    def x(self):
+        return self._x
+
+    def y(self):
+        return self._y
+
+    def z(self):
+        return self._z
+
+
+class _FakeLight:
+    """Stands in for a LightEntry -- `select_nearest_lights` reads only
+    `.position.x()/y()/z()`."""
+    def __init__(self, x, y, z):
+        self.position = _FakeVec(x, y, z)
+
+
+def test_under_budget_keeps_every_light_unchanged(fp3dq):
+    pts = [_FakeLight(i * 10, 0, 0) for i in range(5)]
+    sps = [_FakeLight(0, i * 10, 0) for i in range(3)]
+    p, s = fp3dq.select_nearest_lights(pts, sps, (0.0, 0.0, 0.0), budget=12)
+    assert p == pts and s == sps, "at or under budget, nothing is dropped"
+
+
+def test_over_budget_keeps_the_nearest_across_both_kinds(fp3dq):
+    pts = [_FakeLight(100, 0, 0), _FakeLight(200, 0, 0)]    # far
+    sps = [_FakeLight(1, 0, 0), _FakeLight(2, 0, 0)]        # near
+    p, s = fp3dq.select_nearest_lights(pts, sps, (0.0, 0.0, 0.0), budget=2)
+    assert p == [] and len(s) == 2, "the two nearest are both spots"
+    p, s = fp3dq.select_nearest_lights(pts, sps, (0.0, 0.0, 0.0), budget=3)
+    assert len(s) == 2 and p == [pts[0]], "then the nearer of the two points"
+
+
+def test_the_budget_follows_the_eye(fp3dq):
+    near, far = _FakeLight(0, 0, 0), _FakeLight(500, 0, 0)
+    pts = [near, far]
+    assert fp3dq.select_nearest_lights(pts, [], (0.0, 0.0, 0.0), budget=1)[0] == [near]
+    assert fp3dq.select_nearest_lights(pts, [], (500.0, 0.0, 0.0), budget=1)[0] == [far]

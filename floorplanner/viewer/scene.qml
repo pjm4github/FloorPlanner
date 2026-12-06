@@ -26,6 +26,24 @@ Item {
     property bool keyE: false
     property bool keyShift: false
 
+    // 0425+: report the ACTIVE camera's world position to Python, which keeps
+    // the light fixtures nearest the view lit (Qt Quick 3D renders only ~15
+    // lights at once, far fewer than a big house has). Quantised to ~4 ft cells
+    // so only a real move re-picks; `lightBudget` is inert for a plan under the
+    // cap, so this is free there. `scenePosition` tracks the orbit/walk/zoom.
+    readonly property vector3d camEye: (cfg.firstPerson ? fpCamera : orbitCamera).scenePosition
+    readonly property int eyeCellX: Math.round(camEye.x / 48)
+    readonly property int eyeCellY: Math.round(camEye.y / 48)
+    readonly property int eyeCellZ: Math.round(camEye.z / 48)
+    function reportEye() {
+        if (typeof lightBudget !== "undefined" && lightBudget)
+            lightBudget.eye(camEye.x, camEye.y, camEye.z);
+    }
+    onEyeCellXChanged: reportEye()
+    onEyeCellYChanged: reportEye()
+    onEyeCellZChanged: reportEye()
+    Component.onCompleted: Qt.callLater(reportEye)
+
     onWalkingChanged: if (!walking) {       // drop every held key on release
         keyW = false; keyA = false; keyS = false; keyD = false;
         keyQ = false; keyE = false; keyShift = false;

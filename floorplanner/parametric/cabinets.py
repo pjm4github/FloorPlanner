@@ -80,6 +80,10 @@ class CabinetKind(ParametricKind):
         t = self.type
         if t == "light":
             return [
+                ParamSpec("on", "On", BOOL, d["on"],
+                          tooltip="Switch the light on or off. Off keeps the "
+                                  "fixture but it emits no light and the lens "
+                                  "does not glow."),
                 ParamSpec("fixture", "Shape", ENUM, d["fixture"],
                           choices=cg.FIXTURES),
                 ParamSpec("size_in", "Size", FLOAT, d["size_in"], unit="in",
@@ -382,6 +386,9 @@ class CabinetKind(ParametricKind):
                       choices=(("none", "None"), ("bar", "Bar above"),
                                ("sconces", "Sconces each side"),
                                ("backlit", "Backlit (LED edge)"))),
+            ParamSpec("on", "On", BOOL, d["on"], enabled_fn=_is_lit,
+                      tooltip="Switch the mirror lights on or off. Off keeps "
+                              "them unlit."),
             ParamSpec("light_colour", "Light colour", ENUM, d["light_colour"],
                       choices=tuple((k, label) for k, label, _h in cg.LIGHT_COLOURS),
                       enabled_fn=_is_lit),
@@ -478,6 +485,9 @@ class CabinetKind(ParametricKind):
                      "downrod on a standard ceiling drops the blades below 84 in."),
                 ParamSpec("light", "Light", ENUM, d["light"],
                           choices=(("kit", "Light kit"), ("none", "No light"))),
+                ParamSpec("on", "Light on", BOOL, d["on"],
+                          enabled_fn=lambda v: v.get("light") == "kit",
+                          tooltip="Switch the fan's light kit on or off."),
                 ParamSpec("fan_finish", "Finish", ENUM, d["fan_finish"],
                           choices=(("white", "White"), ("black", "Black"),
                                    ("nickel", "Nickel"), ("bronze", "Bronze"))),
@@ -1025,7 +1035,8 @@ class CabinetKind(ParametricKind):
             if st["light_style"] != "none":
                 rows.append(("Light", f"{light_label[st['light_colour']]}, "
                                       f"{_fmt(st['lumens'])} lm"
-                                      + ("" if st["lumens"] > 0 else " (off)")))
+                                      + ("" if st["lumens"] > 0 and st.get("on", True)
+                                         else " (off)")))
             if st["has_cabinet"]:
                 rows.append(("Frame", _material_label(mats["cabinet"])))
             return rows

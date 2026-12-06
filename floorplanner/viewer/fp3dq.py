@@ -142,6 +142,38 @@ def _light_to_qml(light, ctr):
             str(light.get("kind", "point")), float(light.get("cone_deg", 180.0)))
 
 
+# Qt Quick 3D renders at most ~15 lights at once; with the three directional
+# lights (key + two fill) that leaves this many slots for the plan's own
+# fixtures. A big house has far more (a 34-room plan ran ~46), so beyond the
+# budget we keep the ones NEAREST THE CAMERA -- the room you are looking at is
+# the one that lights -- and re-pick as the view moves (0425+). Under budget,
+# every light is kept and nothing is dropped, so a small plan is unchanged.
+LIGHT_BUDGET = 12
+
+
+def select_nearest_lights(point_lights, spot_lights, eye, budget=LIGHT_BUDGET):
+    """The <= `budget` LightEntry objects nearest `eye` (an (x, y, z) in the
+    QML frame) across BOTH kinds, split back into (point, spot). At or under
+    budget the full lists come back unchanged -- so the cap only bites a plan
+    that overruns it, and the selection is a pure function of the positions
+    (testable without a running scene)."""
+    combined = ([(e, False) for e in point_lights]
+                + [(e, True) for e in spot_lights])
+    if len(combined) <= budget:
+        return list(point_lights), list(spot_lights)
+    ex, ey, ez = eye
+
+    def _d2(entry):
+        p = entry.position                       # QVector3D, already QML-frame
+        dx, dy, dz = p.x() - ex, p.y() - ey, p.z() - ez
+        return dx * dx + dy * dy + dz * dz
+
+    combined.sort(key=lambda t: _d2(t[0]))
+    chosen = combined[:budget]
+    return ([e for e, spot in chosen if not spot],
+            [e for e, spot in chosen if spot])
+
+
 def _emissive_rgb(name):
     """The glow colour of a light's LENS mesh, or None for every other mesh.
 
@@ -403,6 +435,27 @@ class OrbitBridge(QObject):
             return
         try:
             self._on_yaw(float(y))
+        except Exception:                       # noqa: BLE001 -- never raise into QML
+            pass
+
+
+class LightBudget(QObject):
+    """0425+: QML reports the active camera's world position here (quantised, so
+    only a MEANINGFUL move fires) and the app re-picks the light fixtures
+    nearest it -- the room you look at lights, within Qt Quick 3D's ~15-light
+    cap. `on_eye` is an optional callback; with none (a plan under budget, the
+    CLI, a shot) the bridge is inert and every light stays, exactly as before."""
+
+    def __init__(self, on_eye=None):
+        super().__init__()
+        self._on_eye = on_eye
+
+    @pyqtSlot(float, float, float)
+    def eye(self, x, y, z):
+        if self._on_eye is None:
+            return
+        try:
+            self._on_eye((float(x), float(y), float(z)))
         except Exception:                       # noqa: BLE001 -- never raise into QML
             pass
 
@@ -889,6 +942,32 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     walk_bridge = WalkBridge()
     orbit_bridge = OrbitBridge(on_yaw)
 
+    # 0425+: when a plan overruns Qt Quick 3D's ~15-light cap, keep only the
+    # fixtures nearest the camera, re-picked live as the view moves (QML reports
+    # the eye through `light_budget`). `_lb` is the mutable state that callback
+    # drives; `surface` is filled in once the view exists. A plan UNDER budget
+    # never sets `on_eye`, so the bridge stays inert and nothing is dropped.
+    _lb = {"surface": None, "point": point_lights, "spot": spot_lights,
+           "eye": None, "last": None}
+
+    def _apply_light_eye(eye):
+        surf = _lb["surface"]
+        if surf is None:
+            return
+        _lb["eye"] = eye
+        npl, nsl = select_nearest_lights(_lb["point"], _lb["spot"], eye)
+        mark = (tuple(id(e) for e in npl), tuple(id(e) for e in nsl))
+        if mark == _lb["last"]:
+            return                               # same set -- no re-push, no churn
+        _lb["last"] = mark
+        rc = surf.rootContext()
+        rc.setContextProperty("planPointLights", npl)
+        rc.setContextProperty("planSpotLights", nsl)
+        w._keep_lit = (npl, nsl)                 # hold the chosen subset alive
+
+    _over_budget = len(point_lights) + len(spot_lights) > LIGHT_BUDGET
+    light_budget = LightBudget(_apply_light_eye if _over_budget else None)
+
     # the plan's first-level floor (elevation 0, world z 0) sits at QML y
     # -ctr[2] after centring; the ground goes 8in below it.
     cfg = Cfg(span * 1.25, ao, shadows, model_status(model), yaw, pitch, zoom, fov,
@@ -913,7 +992,9 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         view.rootContext().setContextProperty("skyStars", star_entries)
         view.rootContext().setContextProperty("walkBridge", walk_bridge)
         view.rootContext().setContextProperty("orbitBridge", orbit_bridge)
+        view.rootContext().setContextProperty("lightBudget", light_budget)
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+        _lb["surface"] = view
         view.setSource(url)
         holder = QWidget.createWindowContainer(view, parent)
         w = QWidget(parent)
@@ -935,6 +1016,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         w.rootContext().setContextProperty("skyStars", star_entries)
         w.rootContext().setContextProperty("walkBridge", walk_bridge)
         w.rootContext().setContextProperty("orbitBridge", orbit_bridge)
+        w.rootContext().setContextProperty("lightBudget", light_budget)
+        _lb["surface"] = w
         w.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         w.setSource(url)
         surface = w
@@ -949,7 +1032,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     # under a live scene and the view goes black (or takes the process with
     # it). The widget owns them for exactly as long as it exists.
     w._keep = (entries, point_lights, spot_lights, cfg, pose, walk_bridge,
-               orbit_bridge, sun_bridge, sky_bridge, env_bridge, star_entries)
+               orbit_bridge, sun_bridge, sky_bridge, env_bridge, star_entries,
+               light_budget)
     w._pose = pose
     w.walk_bridge = walk_bridge
     w.sun_bridge = sun_bridge
@@ -1028,14 +1112,21 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         before Python drops them -- the freed-geometry hazard the floor-switch
         teardown also guards against, here across back-to-back live re-cuts."""
         ne, npl, nsl = _build_scene(new_model)
+        # the re-mesh gives the FULL light lists again; keep the budget by
+        # re-picking against the last camera eye before pushing (0425+), else a
+        # near-wall-cut re-cut on orbit would flood the ~15-light cap once more.
+        _lb["point"], _lb["spot"], _lb["last"] = npl, nsl, None
+        lit_p, lit_s = (select_nearest_lights(npl, nsl, _lb["eye"])
+                        if _lb["eye"] is not None else (npl, nsl))
         rc = surface.rootContext()
         rc.setContextProperty("planMeshes", ne)
-        rc.setContextProperty("planPointLights", npl)
-        rc.setContextProperty("planSpotLights", nsl)
+        rc.setContextProperty("planPointLights", lit_p)
+        rc.setContextProperty("planSpotLights", lit_s)
+        w._keep_lit = (lit_p, lit_s)
         w._keep_old.append(w._keep)
         del w._keep_old[:-3]                 # keep the last 3 generations
         w._keep = (ne, npl, nsl, cfg, pose, walk_bridge, orbit_bridge,
-                   sun_bridge, sky_bridge, w._star_entries)
+                   sun_bridge, sky_bridge, w._star_entries, light_budget)
 
     w._keep_old = []
     w.reload = reload

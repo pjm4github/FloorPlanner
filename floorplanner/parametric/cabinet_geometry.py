@@ -508,7 +508,12 @@ STATE_DEFAULTS = {
     # island
     "slot_1": "none", "slot_2": "none", "slot_3": "none", "slot_4": "none",
     "slot_5": "none", "slot_6": "none", "seats": 0,
-    # light
+    # light -- `on` is the master switch EVERY light-bearing fixture honours
+    # (a flush light, a lamp, a lit mirror, an under-cabinet strip, a fan kit):
+    # off keeps the fixture but emits no light and stops the lens glow. It is
+    # separate from `lumens` (which survives a switch-off) and from the per-kind
+    # feature controls (`light_style`, `light`, `lit`).
+    "on": True,
     "fixture": "flush", "light_colour": "soft_white", "lumens": 800.0,
     "size_in": 12.0, "drop_in": 30.0, "beam": "wide",
     # fixture
@@ -767,7 +772,8 @@ def normalize_state(state, preset=None):
             if value not in _ENUMS[key]:
                 value = str(default)
         elif key in ("top_on", "wall_mounted", "books", "lit", "arms", "bed",
-                     "has_cabinet", "under_light", "attached", "side_burner"):
+                     "has_cabinet", "under_light", "attached", "side_burner",
+                     "on"):
             value = bool(value)
         elif key == "burners":
             try:
@@ -1015,6 +1021,7 @@ def resolve_materials(st, room_style=None):
         appliance = f"sheen_{st['sheen']}{hexes.get(st['colour'], '#f2f2ee')}"
     else:
         appliance = "metal"
+    on = bool(st.get("on", True))      # the master switch (see STATE_DEFAULTS)
     glow = {k: h for k, _l, h in LIGHT_COLOURS}.get(st["light_colour"], "#ffe4bf")
     china = "sheen_gloss" + {k: h for k, _l, h in COLOURS}.get(
         st["colour"], "#f2f2ee")
@@ -1030,7 +1037,8 @@ def resolve_materials(st, room_style=None):
             "screen": "screen_glass", "device": "metal",
             "surround": _lookup(SURROUNDS, st.get("surround"), "stone"),
             "hearth": "fp_hearth", "firebox": "fp_firebox", "log": "fp_log",
-            "flame": "light_emit#ff7a1a", "burner": "metal",
+            "flame": ("light_emit#ff7a1a" if on else "fp_firebox"),
+            "burner": "metal",
             "book_1": "book_1", "book_2": "book_2", "book_3": "book_3",
             "book_4": "book_4", "book_5": "book_5",
             "cabinet": cabinet, "countertop": counter, "backsplash": backsplash,
@@ -1039,7 +1047,9 @@ def resolve_materials(st, room_style=None):
             "mirror": "mirror_glass",
             "sink": st["sink_material"], "appliance": appliance,
             "appliance_dark": "auto_trim", "stool": "stool_seat",
-            "fixture": "light_fixture", "lens": f"light_emit{glow}",
+            "fixture": "light_fixture",
+            # off -> a pale unlit diffuser, not a glowing lens
+            "lens": (f"light_emit{glow}" if on else "sheen_matte#d8d8d2"),
             # 0376: roles that ARE their material
             **{name: name for name in (
                 "wicker", "wicker_dark", "wicker_light", "foliage", "foliage_dark",
@@ -3576,6 +3586,8 @@ def light_source(st, ceiling_in=96.0):
     (x, f, z in the cabinet frame), `colour` (r, g, b in 0..1), `lumens`,
     `kind` ("point" or "spot", a spot aims straight down) and `cone_deg`.
     None for anything that is not a light, or is switched to zero output."""
+    if not st.get("on", True):      # the master switch: off emits nothing
+        return None
     if st.get("type") == "fixture" and st.get("model") == "firepit":
         # 0398 §3.4: a lit firepit IS a light, as a table lamp is -- a warm
         # source just above the pit

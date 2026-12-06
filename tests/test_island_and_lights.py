@@ -173,6 +173,29 @@ def test_zero_output_keeps_the_fixture_and_drops_the_source():
     assert cg.light_source(_st("base_cab_36")) is None
 
 
+@pytest.mark.parametrize("kind", ["light_recessed", "light_flush", "light_pendant",
+                                  "light_linear", "light_sconce"])
+def test_the_master_switch_turns_a_light_off_source_and_glow(kind):
+    """0425+: `on=False` is the master off -- no light source and the lens
+    stops glowing -- while the fixture itself (and its full lumens) stay, so a
+    switch back on is a flip, not a rebuild. Separate from lumens=0."""
+    on, off = _st(kind), _st(kind, on=False)
+    assert cg.light_source(on, 108.0) is not None
+    assert cg.light_source(off, 108.0) is None
+    assert off["lumens"] == on["lumens"], "the output survives a switch-off"
+    assert cg.cabinet_parts(off, None, 108.0), "the fixture still builds"
+    assert cg.resolve_materials(on)["lens"].startswith("light_emit")
+    assert not cg.resolve_materials(off)["lens"].startswith("light_emit")
+
+
+def test_the_master_switch_governs_a_lit_mirror_and_a_fan_kit():
+    """The same `on` switch reaches the other light-bearing kinds."""
+    assert cg.light_source(_st("vanity_mirror"), 96.0) is not None
+    assert cg.light_source(_st("vanity_mirror", on=False), 96.0) is None
+    assert cg.light_source(_st("ceiling_fan"), 108.0) is not None
+    assert cg.light_source(_st("ceiling_fan", on=False), 108.0) is None
+
+
 def test_a_sconce_sits_on_the_wall_at_its_height():
     st = _st("light_sconce", floor_to_bottom_in=72.0)
     parts = cg.cabinet_parts(st, None, 96.0)
