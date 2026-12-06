@@ -128,7 +128,13 @@ Item {
                 z: cfg.distance * cfg.zoom
                 y: cfg.distance * 0.45 * cfg.zoom
                 clipNear: 1.0
-                clipFar: cfg.distance * 20
+                // clipFar MUST follow the live camera distance, not a fixed
+                // multiple: the wheel-zoom controller drives the camera out past
+                // a fixed far plane and the sun/moon (at distance*12) and clouds
+                // (distance*9) then fall BEHIND it and vanish, while the sky
+                // (a depth-less background) stays. Tracking the camera's own
+                // distance keeps every sky body inside the frustum at any zoom.
+                clipFar: Math.hypot(orbitCamera.y, orbitCamera.z) + cfg.distance * 14
                 eulerRotation.x: -24
                 fieldOfView: cfg.fov          // 60 for the view; a shot may narrow it
             }
@@ -143,7 +149,9 @@ Item {
             position: Qt.vector3d(pose.eyeX, pose.eyeY, pose.eyeZ)
             eulerRotation: Qt.vector3d(pose.pitch, pose.yaw, 0)
             clipNear: 1.0
-            clipFar: cfg.distance * 20
+            // generous, so a sky body (sun/moon at distance*12) stays in frame
+            // even standing at the far edge of the ground plane
+            clipFar: cfg.distance * 26
             fieldOfView: cfg.fov
         }
 
@@ -214,7 +222,7 @@ Item {
             Model {
                 source: "#Sphere"
                 position: Qt.vector3d(0, 0, parent.sunR)
-                readonly property real ss: parent.sunR * 0.0028
+                readonly property real ss: parent.sunR * 0.0007   // a quarter: a disc, not a bauble
                 scale: Qt.vector3d(ss, ss, ss)
                 castsShadows: false
                 receivesShadows: false

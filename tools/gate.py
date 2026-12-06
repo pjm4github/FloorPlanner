@@ -638,7 +638,7 @@ def main() -> int:
             print(f"    {h}")
     modes = _select_modes(quick, deep_only, os.environ.get("CI") == "true")
     for label, env, extra in modes:
-        grc, gout = _run(["pytest", "-q", "-p", "no:randomly", *extra], env)
+        grc, gout = _run(["pytest", "-q", "-rfE", "-p", "no:randomly", *extra], env)
         summary = _summary(gout)
         c = _counts(summary)
         total = sum(v for k, v in c.items() if k != "errors" or "error" not in c)
@@ -649,6 +649,14 @@ def main() -> int:
             "RED:" + ",".join(red) if red
             else f"UNRECONCILED (sum {total} != collected {collected})")
         lines.append(f"Gate-{label.strip()}: {summary}  -> sum {total}  {note}")
+        if not ok:
+            # On RED, name the tests: `-rfE` makes pytest list each failure /
+            # error as `FAILED file::test - ...`; echo those so CI shows WHICH
+            # tests fell, not just the count (the summary alone hides the names,
+            # so a platform-only failure can't be diagnosed from the log).
+            for ln in gout.splitlines():
+                if ln.startswith(("FAILED ", "ERROR ")):
+                    lines.append(f"    {ln}")
     lines.append(f"Gate-Verdict: {'RED' if bad else 'GREEN'}"
                  f"{'' if bad else ' (every sum reconciles against --collect-only)'}")
 
