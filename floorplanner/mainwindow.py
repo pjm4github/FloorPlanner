@@ -453,6 +453,7 @@ class Plan3DWindow(QDialog):
             # widget opens already lit and already honouring the switches.
             body = Plan3DQuickWidget(model, parent=self,
                                      on_yaw=self._on_orbit_yaw,
+                                     on_toggle_room=self._toggle_room_lights,
                                      **self._sun.build_kwargs())
         except ImportError:
             self._win.status(self._win.VIEWER_HINT)
@@ -501,6 +502,45 @@ class Plan3DWindow(QDialog):
                             roofs=not dollhouse, ceilings=not dollhouse,
                             cut_near_walls=True, view_azimuth_deg=self._yaw)
         reload_fn(model)
+
+    def _toggle_room_lights(self, plan_x, plan_y):
+        """0426: a RIGHT-CLICK in the 3D view at plan (x, y) -- flip every light
+        fixture of the room that holds that point, on the shown floor. One switch
+        for the room: if anything in it is lit, switch the room OFF, else ON. The
+        nearest-camera budget then re-picks which lit rooms the engine shows, so
+        turning a near room on drops the FARTHEST from the render on its own.
+
+        Reloads the mesh IN PLACE (camera preserved) rather than going through
+        `_rebuild` (a widget swap that resets the orbit to the home view), and
+        marks the new document current so the debounced auto-rebuild -- which the
+        `apply_params` scene change arms -- short-circuits instead of resetting."""
+        if self._body is None or self._building:
+            return
+        floor = self.floor_combo.currentText()
+        if not self._win._flip_room_lights_at(plan_x, plan_y, floors={floor}):
+            return
+        reload_fn = getattr(self._body, "reload", None)
+        if reload_fn is None:                    # no in-place path -- fall back
+            self._rebuild(force=True)
+            return
+        try:
+            from floorplanner.viewer.fp3d import build_model
+        except ImportError:
+            self._rebuild(force=True)
+            return
+        import json
+        doc = self._doc()                        # re-walks the scene: reflects the flip
+        name = self.floor_combo.currentText()
+        lid = next((L["id"] for L in doc.get("levels", [])
+                    if L.get("name") == name), None)
+        dollhouse = self.open_top.isChecked()
+        cut = self.cut_near.isChecked()
+        model = build_model(doc, levels=[lid] if lid else None,
+                            roofs=not dollhouse, ceilings=not dollhouse,
+                            cut_near_walls=cut, view_azimuth_deg=self._yaw)
+        reload_fn(model)
+        self._last_key = (lid, dollhouse, cut,
+                          json.dumps(doc, sort_keys=True, default=str))
 
     def closeEvent(self, e):
         try:
@@ -1391,6 +1431,87 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
 
     VIEWER_HINT = ("3D view needs pip install -r requirements-viewer.txt")
 
+    def _flip_room_lights_at(self, plan_x, plan_y, floors=None):
+        """0427: flip EVERY light fixture of the room that holds plan (x, y) --
+        one switch for the room: if anything in it is lit, the room goes dark,
+        else it lights. `floors` (a set of floor NAMES) limits the room search;
+        None searches every floor (the whole-building views). Returns True if a
+        room's lights were changed. Shared by all three 3D views; each one owns
+        its own mesh refresh after. Edits the scene through the editor's own
+        `apply_params`, so the change is undoable and dirties the plan -- toggling
+        a light IS a plan edit, the one the user asked these views to make."""
+        from PyQt6.QtCore import QPointF
+
+        from floorplanner.items import FurnishingItem
+        from floorplanner.parametric import cabinet_geometry as cg
+        from floorplanner.rooms import RoomItem
+
+        pt = QPointF(float(plan_x), float(plan_y))
+        room, best = None, None
+        for it in self.scene.items():            # smallest-area match (nested rooms)
+            if (isinstance(it, RoomItem)
+                    and (floors is None or getattr(it, "floor", None) in floors)
+                    and it.path.contains(pt)):
+                r = it.path.boundingRect()
+                a = r.width() * r.height()
+                if best is None or a < best:
+                    best, room = a, it
+        if room is None:
+            return False                         # a wall edge / outside every room
+
+        def _lit_kind(kind):
+            try:
+                p = cg.preset_for(kind)
+            except Exception:                    # noqa: BLE001
+                return False
+            return bool(p) and (p.get("type") in ("light", "mirror")
+                                or p.get("model") in ("ceiling_fan", "firepit"))
+
+        def _emits(it):
+            try:
+                st = cg.normalize_state(it.params or {}, cg.preset_for(it.kind))
+                return cg.light_source(st, 96.0) is not None
+            except Exception:                    # noqa: BLE001
+                return False
+
+        # a fixture belongs to this room when it is its OWNING room (which already
+        # matches on the fixture's own floor), so no separate floor filter here
+        fixtures = [it for it in self.scene.items()
+                    if isinstance(it, FurnishingItem)
+                    and _lit_kind(it.kind) and it._owning_room() is room]
+        if not fixtures:
+            return False
+        target_on = not any(_emits(it) for it in fixtures)
+        for it in fixtures:
+            st = it.draft_state()
+            st["on"] = target_on
+            it.apply_params(st)                  # rewrites params, fires scene.changed
+        return True
+
+    def _whole_plan_toggle(self, get_body, floors=None):
+        """A right-click light toggle for a WHOLE-BUILDING 3D view (the modal 3D
+        view and the camera view, both built from `build_model(doc)`): flip the
+        room, then rebuild the whole model and reload the body IN PLACE so the
+        vantage is kept. `get_body` is a callable returning the live body
+        (deferred, because the body is constructed AFTER this closure)."""
+        def _toggle(plan_x, plan_y):
+            if not self._flip_room_lights_at(plan_x, plan_y, floors=floors):
+                return
+            body = get_body()
+            reload_fn = getattr(body, "reload", None) if body is not None else None
+            if reload_fn is None:
+                return
+            try:
+                from floorplanner.viewer.fp3d import build_model
+            except ImportError:
+                return
+            import warnings
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="design_from_scene:")
+                doc = self.design_document()
+            reload_fn(build_model(doc))
+        return _toggle
+
     def show_3d_view(self):
         """The 3D popup: render the CURRENT plan, modal, without touching it.
 
@@ -1486,8 +1607,15 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(6, 6, 6, 6)
         controls = SunEnvControls(self, dlg)
+        # 0427: right-click a room to toggle its lights. Whole-building view, so
+        # the search spans every floor; the `_hold` lets the toggle reach the
+        # body that is built on the next line.
+        _hold = {}
         try:
-            body = Plan3DQuickWidget(model, parent=dlg, **controls.build_kwargs())
+            body = Plan3DQuickWidget(
+                model, parent=dlg,
+                on_toggle_room=self._whole_plan_toggle(lambda: _hold.get("body")),
+                **controls.build_kwargs())
         except ImportError:          # Qt Quick 3D itself is the optional half
             dlg.deleteLater()
             self.status(self.VIEWER_HINT)
@@ -1499,6 +1627,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         lay.addWidget(controls)
         lay.addWidget(body, 1)
         controls.set_body(body)
+        _hold["body"] = body                     # 0427: arm the right-click toggle
         dlg.resize(1100, 820)
         dlg.exec()
         return dlg
@@ -1570,10 +1699,19 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # views -- date/time/UTC and a switch per feature, pushed live into this
         # first-person body (the camera pose is live too, see below).
         controls = SunEnvControls(self, dlg)
+        # 0427: right-click a room to toggle its lights. First-person on the
+        # camera's floor, so the room search is confined to it; `_hold` lets the
+        # toggle reach the body built on the next line.
+        cam_floor = getattr(camera, "floor", None)
+        _hold = {}
         try:
-            body = Plan3DQuickWidget(model, parent=dlg, first_person=True,
-                                     cam_pose=camera.pose_3d(),
-                                     **controls.build_kwargs())
+            body = Plan3DQuickWidget(
+                model, parent=dlg, first_person=True,
+                cam_pose=camera.pose_3d(),
+                on_toggle_room=self._whole_plan_toggle(
+                    lambda: _hold.get("body"),
+                    floors={cam_floor} if cam_floor else None),
+                **controls.build_kwargs())
         except ImportError:
             dlg.deleteLater()
             self.status(self.VIEWER_HINT)
@@ -1585,6 +1723,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         lay.addWidget(controls)
         lay.addWidget(body, 1)
         controls.set_body(body)
+        _hold["body"] = body                     # 0427: arm the right-click toggle
         dlg.resize(900, 760)
         # THE BINDING: the camera pushes its pose into this window on every
         # move/turn (`CameraItem._emit_pose` -> this sink). `body` keeps the

@@ -420,6 +420,9 @@ Item {
                 geometry: modelData.geom
                 castsShadows: cfg.shadows
                 receivesShadows: cfg.shadows
+                // 0426+: pickable so a right-click can ray-hit a surface and
+                // learn WHERE in the plan it landed, to toggle that room's lights
+                pickable: true
                 opacity: modelData.alpha
                 materials: PrincipledMaterial {
                     baseColor: modelData.color
@@ -443,6 +446,26 @@ Item {
         origin: origin
         camera: orbitCamera
         enabled: !cfg.firstPerson          // the plan camera drives the first-person view
+    }
+
+    // 0426+: RIGHT-CLICK a room to toggle its lights. Right button only, so it
+    // never touches the orbit controller (left-drag + wheel) or the walk capture
+    // (left-click). `view.pick` casts a ray through the clicked pixel to the
+    // nearest pickable surface; its scenePosition is the world hit point, which
+    // the `roomLights` bridge inverts to a plan point and hands to Python. Inert
+    // where the app wired no callback (CLI, a shot): the bridge just returns.
+    MouseArea {
+        anchors.fill: view
+        acceptedButtons: Qt.RightButton
+        onClicked: (mouse) => {
+            if (typeof roomLights === "undefined" || !roomLights)
+                return;
+            var hit = view.pick(mouse.x, mouse.y);
+            if (hit.objectHit)
+                roomLights.toggle_at(hit.scenePosition.x,
+                                     hit.scenePosition.y,
+                                     hit.scenePosition.z);
+        }
     }
 
     // 0328 (Phase 2): click to CAPTURE the walk (grab/hide the cursor, mouse-look

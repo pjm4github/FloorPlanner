@@ -179,3 +179,25 @@ def test_the_budget_follows_the_eye(fp3dq):
     pts = [near, far]
     assert fp3dq.select_nearest_lights(pts, [], (0.0, 0.0, 0.0), budget=1)[0] == [near]
     assert fp3dq.select_nearest_lights(pts, [], (500.0, 0.0, 0.0), budget=1)[0] == [far]
+
+
+# -- the right-click room toggle bridge inverts the mesh remap (0426) ----------
+def test_room_toggle_inverts_the_recentre_to_a_plan_point(fp3dq):
+    """A right-click gives a QML world hit point; the bridge must invert the
+    recentre + z-up->y-up remap back to the plan (x, y) the room lookup needs.
+    The inverse of `_light_to_qml` is px = qx + ctr[0], py = qz - ctr[1]."""
+    ctr = np.array([50.0, -10.0, 48.0])
+    got = {}
+    br = fp3dq.RoomLightToggle(ctr, on_toggle=lambda x, y: got.update(x=x, y=y))
+
+    # a plan point -> forward to QML (what a mesh vertex there becomes) -> back
+    for px, py in ((120.0, 80.0), (-30.0, 0.0), (50.0, -10.0)):
+        world = np.array([[px, -py, 96.0]])              # fp3d world frame
+        qx, qy, qz = (float(v) for v in fp3dq._to_qt3d(world - ctr)[0])
+        br.toggle_at(qx, qy, qz)
+        assert got["x"] == pytest.approx(px)
+        assert got["y"] == pytest.approx(py)
+
+
+def test_room_toggle_is_inert_without_a_callback(fp3dq):
+    fp3dq.RoomLightToggle(np.zeros(3)).toggle_at(1.0, 2.0, 3.0)   # must not raise

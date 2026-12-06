@@ -460,6 +460,31 @@ class LightBudget(QObject):
             pass
 
 
+class RoomLightToggle(QObject):
+    """0426+: a RIGHT-CLICK in the 3D view picks a point on the plan; QML passes
+    its world position here and the app flips the lights of the room that holds
+    it. This bridge only inverts the recentre+remap back to a plan point (the
+    exact inverse of `_light_to_qml`/`plan_to_qml_pose`: `px = qx + ctr[0]`,
+    `py = qz - ctr[1]`) and hands (px, py) to `on_toggle`. `on_toggle` is an
+    optional callback; with none (the CLI, a shot, a view the app did not wire)
+    the bridge is inert."""
+
+    def __init__(self, ctr, on_toggle=None):
+        super().__init__()
+        self._cx = float(ctr[0])
+        self._cy = float(ctr[1])
+        self._on_toggle = on_toggle
+
+    @pyqtSlot(float, float, float)
+    def toggle_at(self, qx, qy, qz):
+        if self._on_toggle is None:
+            return
+        try:
+            self._on_toggle(float(qx) + self._cx, float(qz) - self._cy)
+        except Exception:                       # noqa: BLE001 -- never raise into QML
+            pass
+
+
 #: the key light's default aim and brightness -- a SW afternoon sun. A view with
 #: no sun study drives nothing and the scene looks exactly as it always has.
 KEY_LIGHT_DEFAULT = (-42.0, -35.0, 1.15)
@@ -483,7 +508,7 @@ ENV_DEFAULT = (True, True, True, True, True, True)
 def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
                       parent=None, yaw=0.0, pitch=0.0, zoom=1.0, fov=60.0,
                       first_person=False, cam_pose=None, on_yaw=None, sun=None,
-                      sky=None, stars=None, env=None):
+                      sky=None, stars=None, env=None, on_toggle_room=None):
     """The Qt Quick 3D scene for `model`, as a plain QWidget.
 
     Extracted from `main()` so the app can embed the same view it ships as a
@@ -968,6 +993,11 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     _over_budget = len(point_lights) + len(spot_lights) > LIGHT_BUDGET
     light_budget = LightBudget(_apply_light_eye if _over_budget else None)
 
+    # 0426+: a right-click in the 3D view toggles the clicked room's lights.
+    # The bridge inverts the mesh remap to a plan point; the app owns the room
+    # lookup + the furnishing toggle (passed as `on_toggle_room`).
+    room_toggle = RoomLightToggle(ctr, on_toggle_room)
+
     # the plan's first-level floor (elevation 0, world z 0) sits at QML y
     # -ctr[2] after centring; the ground goes 8in below it.
     cfg = Cfg(span * 1.25, ao, shadows, model_status(model), yaw, pitch, zoom, fov,
@@ -993,6 +1023,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         view.rootContext().setContextProperty("walkBridge", walk_bridge)
         view.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         view.rootContext().setContextProperty("lightBudget", light_budget)
+        view.rootContext().setContextProperty("roomLights", room_toggle)
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         _lb["surface"] = view
         view.setSource(url)
@@ -1017,6 +1048,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         w.rootContext().setContextProperty("walkBridge", walk_bridge)
         w.rootContext().setContextProperty("orbitBridge", orbit_bridge)
         w.rootContext().setContextProperty("lightBudget", light_budget)
+        w.rootContext().setContextProperty("roomLights", room_toggle)
         _lb["surface"] = w
         w.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         w.setSource(url)
@@ -1033,7 +1065,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     # it). The widget owns them for exactly as long as it exists.
     w._keep = (entries, point_lights, spot_lights, cfg, pose, walk_bridge,
                orbit_bridge, sun_bridge, sky_bridge, env_bridge, star_entries,
-               light_budget)
+               light_budget, room_toggle)
     w._pose = pose
     w.walk_bridge = walk_bridge
     w.sun_bridge = sun_bridge
@@ -1126,7 +1158,8 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         w._keep_old.append(w._keep)
         del w._keep_old[:-3]                 # keep the last 3 generations
         w._keep = (ne, npl, nsl, cfg, pose, walk_bridge, orbit_bridge,
-                   sun_bridge, sky_bridge, w._star_entries, light_budget)
+                   sun_bridge, sky_bridge, w._star_entries, light_budget,
+                   room_toggle)
 
     w._keep_old = []
     w.reload = reload
