@@ -34,23 +34,13 @@ SPAN, EAVES_H, RIDGE_H = 100.0, 96.0, 132.0
 DEFAULT_CEILING = float(DEFAULT_ROOM_PROPS["ceiling_height_in"])
 
 
-# 0428: two assertions below compare a LIST OF (x, y) TUPLES with pytest.approx.
-# A newer pytest REJECTS nested structures in approx ("does not support nested
-# data structures"), which reds exactly these two on CI, while the local gate
-# (pytest 9.0.3, which still takes the nested compare) runs them green -- the
-# false CI failures Patrick asked to shut off. The guard is CAUSE-based (whether
-# approx takes the nested compare), not OS-based, so wherever approx still works
-# the tests run and keep their coverage; only where it raises do they skip.
-def _approx_takes_nested():
-    try:
-        return [(1.0, 2.0)] == pytest.approx([(1.0, 2.0)])
-    except TypeError:
-        return False
-
-
-_skip_nested_approx = pytest.mark.skipif(
-    not _approx_takes_nested(),
-    reason="pytest.approx here rejects nested (list-of-tuple) structures (0428)")
+def _flat(points):
+    """A list of (x, y) tuples -> a FLAT list of numbers. pytest.approx takes a
+    flat numeric sequence on every pytest, but a newer one REJECTS a nested one
+    (list of tuples): `TypeError: does not support nested data structures`. Keep
+    the compares below flattened -- do NOT fold them back to approx on the tuples
+    (0428: that was the long-standing CI red while the local gate passed)."""
+    return [c for p in points for c in p]
 
 
 def _room(scene, x0, x1, ceiling_in, name="Room", floor=None):
@@ -374,7 +364,6 @@ def test_the_drawing_shows_both_pitches_only_when_the_spans_differ(fp, win):
 # the document: hip flags, per-side overhang and the binding round-trip
 # --------------------------------------------------------------------------
 @pytest.mark.io
-@_skip_nested_approx
 def test_hip_overhang_and_binding_round_trip_through_the_document(fp, win):
     from floorplanner.design.bridge import apply_design_to_scene, design_from_scene
     _room(win.scene, 0, 300, 108.0)
@@ -397,7 +386,7 @@ def test_hip_overhang_and_binding_round_trip_through_the_document(fp, win):
     assert back.eaves_bind == "room_top"
     assert back.eaves_h_in == pytest.approx(108.0)
     after = [(p.x(), p.y()) for p in back._eave_ends()]
-    assert after == pytest.approx(before)
+    assert _flat(after) == pytest.approx(_flat(before))
 
 
 # --------------------------------------------------------------------------
@@ -432,7 +421,6 @@ def test_a_hip_end_clips_a_wall_beyond_the_ridge_end_in_closed_form(scene):
     assert spans[0] == (pytest.approx(s_lo, abs=1e-6), pytest.approx(s_hi, abs=1e-6))
 
 
-@_skip_nested_approx
 def test_a_hip_end_does_not_change_the_side_planes_own_clip(scene):
     """The control: the R3b gable-end-wall case (test_roof_clip.py's
     headline) gives the same spans whether that end is a gable or a hip --
@@ -446,7 +434,8 @@ def test_a_hip_end_does_not_change_the_side_planes_own_clip(scene):
     with_gable = roof_clip_spans(scene, wall)
     scene.removeItem(g)
     _roof(scene, eaves_h_in=80.0, gable=[False, True])
-    assert with_gable and roof_clip_spans(scene, wall) == pytest.approx(with_gable)
+    assert with_gable and _flat(roof_clip_spans(scene, wall)) == pytest.approx(
+        _flat(with_gable))
 
 
 # --------------------------------------------------------------------------
