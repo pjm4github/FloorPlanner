@@ -416,13 +416,21 @@ KEY_LIGHT_DEFAULT = (-42.0, -35.0, 1.15)
 #: before 3b -- every night effect multiplies out to the old scene.
 #: (sky_color, key_color, fill, star, moon_visible, m_pitch, m_yaw, m_frac, m_limb)
 SKY_DEFAULT = ("#ffffff", "#ffffff", 1.0, 0.0, False, 0.0, 0.0, 0.0, 0.0,
-               (1.0, 0.0, 0.0, 0.0))
+               (1.0, 0.0, 0.0, 0.0), 0.0, 0.0, False, "#ffffff", False)
+
+#: the environment feature toggles (env phase): which of the ground, the night
+#: stars/Milky Way, the clouds, the sun orb, the moon disc and the moon glitter
+#: are shown. All on by default. The 3D views expose a checkbox per flag, pushed
+#: live through `set_env`; a feature is off only where its own state would show
+#: it AND its toggle is on.
+#: (ground, stars, clouds, sun, moon, glitter)
+ENV_DEFAULT = (True, True, True, True, True, True)
 
 
 def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
                       parent=None, yaw=0.0, pitch=0.0, zoom=1.0, fov=60.0,
                       first_person=False, cam_pose=None, on_yaw=None, sun=None,
-                      sky=None, stars=None):
+                      sky=None, stars=None, env=None):
     """The Qt Quick 3D scene for `model`, as a plain QWidget.
 
     Extracted from `main()` so the app can embed the same view it ships as a
@@ -542,13 +550,21 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         """Scalars QML reads at load."""
 
         def __init__(self, distance, ao, shadows, status, yaw=0.0, pitch=0.0, zoom=1.0,
-                     fov=60.0, first_person=False):
+                     fov=60.0, first_person=False, ground_y=-8.0):
             super().__init__()
             self._d, self._ao = distance, ao
             self._s, self._t = shadows, status
             self._yaw, self._pitch, self._zoom = float(yaw), float(pitch), float(zoom)
             self._fov = float(fov)
             self._fp = bool(first_person)
+            self._gy = float(ground_y)
+
+        @pyqtProperty(float, constant=True)
+        def groundY(self):
+            """env: the QML y the ground plane sits at -- 8in below the plan's
+            first-level floor (plan elevation 0, which centring puts at -ctr[2]),
+            so the floor stands 8in proud of the terrain."""
+            return self._gy
 
         @pyqtProperty(float, constant=True)
         def distance(self):
@@ -681,8 +697,18 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
 
         def __init__(self, sky_color, key_color, fill, star, moon_visible,
                      moon_pitch, moon_yaw, moon_fraction, moon_limb,
-                     dome_quat=(1.0, 0.0, 0.0, 0.0)):
+                     dome_quat=(1.0, 0.0, 0.0, 0.0),
+                     sun_pitch=0.0, sun_yaw=0.0, sun_visible=False,
+                     sun_disc_color="#ffffff", snow=False):
             super().__init__()
+            self._apply(sky_color, key_color, fill, star, moon_visible,
+                        moon_pitch, moon_yaw, moon_fraction, moon_limb,
+                        dome_quat, sun_pitch, sun_yaw, sun_visible,
+                        sun_disc_color, snow)
+
+        def _apply(self, sky_color, key_color, fill, star, moon_visible,
+                   moon_pitch, moon_yaw, moon_fraction, moon_limb, dome_quat,
+                   sun_pitch, sun_yaw, sun_visible, sun_disc_color, snow):
             self._sky = QColor(sky_color)
             self._key = QColor(key_color)
             self._fill = float(fill)
@@ -691,18 +717,20 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
             self._mp, self._my = float(moon_pitch), float(moon_yaw)
             self._mf, self._ml = float(moon_fraction), float(moon_limb)
             self._dq = QQuaternion(*(float(c) for c in dome_quat))
+            self._sp, self._sy = float(sun_pitch), float(sun_yaw)
+            self._sv = bool(sun_visible)
+            self._sc = QColor(sun_disc_color)
+            self._snow = bool(snow)
 
         def set_sky(self, sky_color, key_color, fill, star, moon_visible,
                     moon_pitch, moon_yaw, moon_fraction, moon_limb,
-                    dome_quat=(1.0, 0.0, 0.0, 0.0)):
-            self._sky = QColor(sky_color)
-            self._key = QColor(key_color)
-            self._fill = float(fill)
-            self._star = float(star)
-            self._mv = bool(moon_visible)
-            self._mp, self._my = float(moon_pitch), float(moon_yaw)
-            self._mf, self._ml = float(moon_fraction), float(moon_limb)
-            self._dq = QQuaternion(*(float(c) for c in dome_quat))
+                    dome_quat=(1.0, 0.0, 0.0, 0.0),
+                    sun_pitch=0.0, sun_yaw=0.0, sun_visible=False,
+                    sun_disc_color="#ffffff", snow=False):
+            self._apply(sky_color, key_color, fill, star, moon_visible,
+                        moon_pitch, moon_yaw, moon_fraction, moon_limb,
+                        dome_quat, sun_pitch, sun_yaw, sun_visible,
+                        sun_disc_color, snow)
             self.changed.emit()
 
         @pyqtProperty(QColor, notify=changed)
@@ -751,6 +779,78 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
             # quaternion; derive them from the dome orientation.
             return self._dq.conjugated().toEulerAngles()
 
+        @pyqtProperty(float, notify=changed)
+        def sunPitch(self):
+            return self._sp
+
+        @pyqtProperty(float, notify=changed)
+        def sunYaw(self):
+            return self._sy
+
+        @pyqtProperty(bool, notify=changed)
+        def sunVisible(self):
+            return self._sv
+
+        @pyqtProperty(QColor, notify=changed)
+        def sunColor(self):
+            return self._sc
+
+        @pyqtProperty(bool, notify=changed)
+        def snow(self):
+            return self._snow
+
+    class Env(QObject):
+        """Live on/off switches for the environment features (env phase). One
+        bool per feature, each with a NOTIFY, so a checkbox in any 3D view hides
+        or shows the ground, the night stars, the clouds, the sun orb, the moon
+        disc or the moon glitter with no mesh rebuild. scene.qml ANDs each flag
+        with the feature's own state (e.g. the sun orb shows only when it is up
+        AND `showSun`). `ENV_DEFAULT` is all-on -- the old scene exactly."""
+
+        changed = pyqtSignal()
+
+        def __init__(self, ground=True, stars=True, clouds=True, sun=True,
+                     moon=True, glitter=True):
+            super().__init__()
+            self._apply(ground, stars, clouds, sun, moon, glitter)
+
+        def _apply(self, ground, stars, clouds, sun, moon, glitter):
+            self._ground = bool(ground)
+            self._stars = bool(stars)
+            self._clouds = bool(clouds)
+            self._sun = bool(sun)
+            self._moon = bool(moon)
+            self._glitter = bool(glitter)
+
+        def set_env(self, ground=True, stars=True, clouds=True, sun=True,
+                    moon=True, glitter=True):
+            self._apply(ground, stars, clouds, sun, moon, glitter)
+            self.changed.emit()
+
+        @pyqtProperty(bool, notify=changed)
+        def showGround(self):
+            return self._ground
+
+        @pyqtProperty(bool, notify=changed)
+        def showStars(self):
+            return self._stars
+
+        @pyqtProperty(bool, notify=changed)
+        def showClouds(self):
+            return self._clouds
+
+        @pyqtProperty(bool, notify=changed)
+        def showSun(self):
+            return self._sun
+
+        @pyqtProperty(bool, notify=changed)
+        def showMoon(self):
+            return self._moon
+
+        @pyqtProperty(bool, notify=changed)
+        def showGlitter(self):
+            return self._glitter
+
     # The catalog's materials, read the same way build_model reads them --
     # data files, no floorplanner import.
     _materials = load_catalog()[1]
@@ -789,10 +889,13 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     walk_bridge = WalkBridge()
     orbit_bridge = OrbitBridge(on_yaw)
 
+    # the plan's first-level floor (elevation 0, world z 0) sits at QML y
+    # -ctr[2] after centring; the ground goes 8in below it.
     cfg = Cfg(span * 1.25, ao, shadows, model_status(model), yaw, pitch, zoom, fov,
-              first_person=first_person)
+              first_person=first_person, ground_y=float(-ctr[2]) - 8.0)
     sun_bridge = Sun(*(sun if sun is not None else KEY_LIGHT_DEFAULT))
     sky_bridge = Sky(*(sky if sky is not None else SKY_DEFAULT))
+    env_bridge = Env(*(env if env is not None else ENV_DEFAULT))
     star_entries = [StarEntry(*s) for s in (stars or [])]
     url = QUrl.fromLocalFile(QML_PATH)
 
@@ -806,6 +909,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         view.rootContext().setContextProperty("pose", pose)
         view.rootContext().setContextProperty("sun", sun_bridge)
         view.rootContext().setContextProperty("sky", sky_bridge)
+        view.rootContext().setContextProperty("env", env_bridge)
         view.rootContext().setContextProperty("skyStars", star_entries)
         view.rootContext().setContextProperty("walkBridge", walk_bridge)
         view.rootContext().setContextProperty("orbitBridge", orbit_bridge)
@@ -827,6 +931,7 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
         w.rootContext().setContextProperty("pose", pose)
         w.rootContext().setContextProperty("sun", sun_bridge)
         w.rootContext().setContextProperty("sky", sky_bridge)
+        w.rootContext().setContextProperty("env", env_bridge)
         w.rootContext().setContextProperty("skyStars", star_entries)
         w.rootContext().setContextProperty("walkBridge", walk_bridge)
         w.rootContext().setContextProperty("orbitBridge", orbit_bridge)
@@ -844,11 +949,12 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
     # under a live scene and the view goes black (or takes the process with
     # it). The widget owns them for exactly as long as it exists.
     w._keep = (entries, point_lights, spot_lights, cfg, pose, walk_bridge,
-               orbit_bridge, sun_bridge, sky_bridge, star_entries)
+               orbit_bridge, sun_bridge, sky_bridge, env_bridge, star_entries)
     w._pose = pose
     w.walk_bridge = walk_bridge
     w.sun_bridge = sun_bridge
     w.sky_bridge = sky_bridge
+    w.env_bridge = env_bridge
     w._star_entries = star_entries
     w._star_gens = []                       # hold a few generations past teardown
     w._surface = surface                    # what a shot grabs (QQuickWidget or QQuickView)
@@ -863,25 +969,35 @@ def Plan3DQuickWidget(model, ao=True, shadows=True, container=False,
 
     w.set_sun = set_sun
 
-    def set_sky(sky_color, key_color, fill, star, moon_visible,
-                moon_pitch, moon_yaw, moon_fraction, moon_limb,
-                dome_quat=(1.0, 0.0, 0.0, 0.0)):
-        """Push the night state (phase 3b/3c) into the live scene -- background,
-        fill, star brightness, the moon disc and the sky-dome orientation, all
-        property writes, no mesh rebuild. Safe (no-op) after teardown.
+    def set_sky(*args):
+        """Push the day/night sky state into the live scene (3b/3c/env) --
+        background, fill, stars, the moon disc, the dome orientation and the sun
+        orb, all property writes, no mesh rebuild. Safe (no-op) after teardown.
 
-        `dome_quat` MUST be accepted here: `mainwindow._sky_tuple` sends it, and a
-        missing parameter raises a TypeError inside the live-update slot, which
-        PyQt turns into a HARD ABORT (exit 0xC0000409) -- it is not a GPU/render
-        crash, D-0419."""
+        FORWARDS `*args` so a NEW sky field never breaks this with a TypeError:
+        `mainwindow._sky_tuple` grows over time, and a fixed param list here once
+        raised a TypeError inside the live-update slot that PyQt turned into a
+        HARD ABORT (exit 0xC0000409 -- not a GPU crash, D-0419). The `Sky` bridge
+        (defaulted params) still validates the count; its regression test pushes
+        the full tuple through the REAL widget."""
         try:
-            sky_bridge.set_sky(sky_color, key_color, fill, star, moon_visible,
-                               moon_pitch, moon_yaw, moon_fraction, moon_limb,
-                               dome_quat)
+            sky_bridge.set_sky(*args)
         except RuntimeError:
             pass
 
     w.set_sky = set_sky
+
+    def set_env(*args):
+        """Push the environment feature toggles into the live scene (env phase)
+        -- one bool per feature, property writes, no mesh rebuild. Safe (no-op)
+        after teardown. Forwards `*args` like `set_sky`, so adding a feature
+        never raises the arity TypeError-in-a-slot that aborts the process."""
+        try:
+            env_bridge.set_env(*args)
+        except RuntimeError:
+            pass
+
+    w.set_env = set_env
 
     def set_stars(star_list):
         """Replace the star dome (phase 3b): the sky rotates with the clock, so

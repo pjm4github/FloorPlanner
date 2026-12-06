@@ -45,12 +45,14 @@ MOON_BRIGHTNESS = 0.28
 #: enough to read as "infinitely" far, inside the far clip plane (distance*20).
 STAR_DOME_RADIUS_FACTOR = 12.0
 
-_DAY_SKY = (0.86, 0.91, 0.98)        # near-white, a hint of blue (3a day look)
-_TWILIGHT = (0.96, 0.52, 0.30)       # the warm band at the horizon
+_DAY_SKY = (0.38, 0.60, 0.88)        # sky blue (env: a real daytime sky)
+_TWILIGHT = (0.98, 0.50, 0.26)       # the warm orange band at the horizon
 _NIGHT_SKY = (0.015, 0.02, 0.05)     # deep blue-black
 _SUN_WARM = (1.0, 0.76, 0.52)        # the key light low in the sky
 _SUN_WHITE = (1.0, 1.0, 1.0)         # the key light high up (3a default)
 _MOONLIGHT = (0.80, 0.86, 1.0)       # cool moonlight
+_SUN_DISC_LOW = (1.0, 0.38, 0.10)    # the sun ORB near the horizon (deep orange)
+_SUN_DISC_HIGH = (1.0, 0.95, 0.80)   # the sun ORB high up (bright warm white)
 
 
 def _clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
@@ -99,6 +101,16 @@ class SkyState:
     # 3c: the sky-dome orientation quaternion (w, x, y, z) for the textured
     # planetarium sphere -- the real sky rotated into the site's horizon frame.
     dome_quat: tuple = (1.0, 0.0, 0.0, 0.0)
+    # env: the SUN ORB in the day sky -- its aim (always the sun, not the key
+    # light, which is the moon at night), whether it is up, and its disc colour
+    # (orange low, bright warm-white high).
+    sun_pitch: float = 0.0
+    sun_yaw: float = 0.0
+    sun_visible: bool = False
+    sun_disc_color: str = "#ffffff"
+    # env: the ground is snow-white in the winter months, prairie green the rest
+    # of the year (northern hemisphere).
+    snow: bool = False
 
     def as_sun(self) -> tuple[float, float, float]:
         """The `(pitch, yaw, brightness)` the 3a `set_sun` live push wants --
@@ -141,6 +153,13 @@ def sky_state(lat_deg: float, lon_deg: float, north_deg: float,
 
     moon_pitch, moon_yaw = _sun.key_light_euler(moon_alt, moon_az, north_deg)
     moon_visible = moon_alt > -1.0 and day_factor < 0.9
+
+    # env: the SUN ORB -- always the sun's own aim (not the key light), up from
+    # just below the horizon through the day, orange when low and bright when high.
+    sun_pitch, sun_yaw = _sun.key_light_euler(sun_alt, sun_az, north_deg)
+    sun_visible = sun_alt > -3.0
+    sun_disc = _hex(_lerp(_SUN_DISC_LOW, _SUN_DISC_HIGH,
+                          _smoothstep(2.0, 18.0, sun_alt)))
     # which way the lit side faces, in an up(+)/right(+) sky frame: toward the
     # sun. (The disc is drawn screen-ish-upright on the sky dome; the shader
     # rotates the terminator to this angle.)
@@ -156,7 +175,10 @@ def sky_state(lat_deg: float, lon_deg: float, north_deg: float,
         moon_fraction=phase.fraction, moon_limb_angle=limb,
         sun_alt=sun_alt, sun_az=sun_az, moon_alt=moon_alt, moon_az=moon_az,
         is_day=sun_up,
-        dome_quat=dome_quaternion(lat_deg, lon_deg, north_deg, when))
+        dome_quat=dome_quaternion(lat_deg, lon_deg, north_deg, when),
+        sun_pitch=sun_pitch, sun_yaw=sun_yaw, sun_visible=sun_visible,
+        sun_disc_color=sun_disc,
+        snow=local.month in (12, 1, 2))     # meteorological winter -> snow
 
 
 def _horizon_dir(ra_deg, dec_deg, lat_deg, lst, north_deg):

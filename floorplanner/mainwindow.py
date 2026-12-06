@@ -77,6 +77,204 @@ class _CameraWalkEventFilter(QObject):
         return False
 
 
+class SunEnvControls(QWidget):
+    """The shared sun-study + environment control bar for EVERY 3D view --
+    the dollhouse, the plain 3D view and the first-person camera view.
+
+    A date / time-of-day / UTC-offset row drives the sky from the plan's site
+    (lat/lon on the plan, double-click the north arrow), and a row of feature
+    switches turns the ground, the night stars, the clouds, the sun orb, the
+    moon disc and the moon glitter on or off. The bar owns the LIVE push into
+    whatever Qt Quick 3D body is current: the owner calls `set_body(body)`
+    after each (re)build, then every control pushes `set_sun`/`set_sky`/
+    `set_stars`/`set_env` with no mesh rebuild. Reads and writes the window's
+    active scenario, exactly as the dollhouse's own row used to (so a time
+    change in one view is the plan's sun state everywhere).
+
+    One definition, three views: there is no second copy of the sun maths to
+    drift. `build_kwargs()` gives a freshly built body its starting sun/sky/
+    stars/env so it opens already lit and already honouring the switches."""
+
+    #: the feature switches, in tuple order -- attribute, label, env-tuple slot.
+    _FEATURES = (("cb_ground", "Ground"), ("cb_stars", "Stars"),
+                 ("cb_clouds", "Clouds"), ("cb_sun", "Sun"),
+                 ("cb_moon", "Moon"), ("cb_glitter", "Glitter"))
+
+    def __init__(self, win, parent=None):
+        super().__init__(parent)
+        self._win = win
+        self._body = None
+        self._syncing = False
+
+        sun_row = QHBoxLayout()
+        sun_row.setContentsMargins(0, 0, 0, 0)
+        sun_row.addWidget(QLabel("Sun — date:"))
+        self.sun_date = QDateEdit()
+        self.sun_date.setCalendarPopup(True)
+        self.sun_date.setDisplayFormat("yyyy-MM-dd")
+        sun_row.addWidget(self.sun_date)
+        sun_row.addWidget(QLabel("time:"))
+        self.sun_time = QSlider(Qt.Orientation.Horizontal)
+        self.sun_time.setRange(0, 24 * 60 - 1)
+        self.sun_time.setMinimumWidth(200)
+        sun_row.addWidget(self.sun_time, 1)
+        self.sun_time_lbl = QLabel("12:00")
+        self.sun_time_lbl.setMinimumWidth(42)
+        sun_row.addWidget(self.sun_time_lbl)
+        sun_row.addWidget(QLabel("UTC"))
+        self.sun_tz = QDoubleSpinBox()
+        self.sun_tz.setRange(-14.0, 14.0)
+        self.sun_tz.setSingleStep(0.5)
+        self.sun_tz.setDecimals(1)
+        sun_row.addWidget(self.sun_tz)
+        self.sun_readout = QLabel("")
+        self.sun_readout.setMinimumWidth(180)
+        sun_row.addWidget(self.sun_readout)
+
+        env_row = QHBoxLayout()
+        env_row.setContentsMargins(0, 0, 0, 0)
+        env_row.addWidget(QLabel("Show:"))
+        for attr, label in self._FEATURES:
+            cb = QCheckBox(label)
+            cb.setChecked(True)
+            cb.toggled.connect(lambda _v: self._push_env())
+            setattr(self, attr, cb)
+            env_row.addWidget(cb)
+        env_row.addStretch(1)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.addLayout(sun_row)
+        root.addLayout(env_row)
+
+        self.sun_date.dateChanged.connect(lambda _d: self._on_sun_changed())
+        self.sun_time.valueChanged.connect(lambda _v: self._on_sun_changed())
+        self.sun_tz.valueChanged.connect(lambda _v: self._on_sun_changed())
+        self.sync()
+
+    # ----- the live body ---------------------------------------------------
+    def set_body(self, body):
+        """Adopt the (re)built body as the live push target and light it now."""
+        self._body = body
+        self._update_enabled()
+        self.apply_live()
+        self._push_env()
+
+    def build_kwargs(self):
+        """The sun/sky/stars/env `Plan3DQuickWidget` kwargs for a FRESH body, so
+        it opens already lit and already honouring the switches."""
+        kw = {"env": self._env_tuple()}
+        st = self._current_sky()
+        if st is not None:
+            kw["sun"] = st.as_sun()
+            kw["sky"] = self._sky_tuple(st)
+            kw["stars"] = self._star_dots()
+        return kw
+
+    # ----- the sun & night study (0417/0418, shared) -----------------------
+    def _current_sky(self):
+        """The full `SkyState` for the plan's site at the scenario's moment, or
+        None when the site has no coordinates."""
+        coords = self._win.site_coords()
+        if coords is None:
+            return None
+        from floorplanner import sky as _sky
+        scn = self._win.active_scenario()
+        lat, lon, north = coords
+        return _sky.sky_state(lat, lon, north, scn.local_datetime(),
+                              scn.utc_offset_hours)
+
+    def _star_dots(self):
+        """3c: the night sky is a skybox light probe, so there are no discrete
+        dots to place. Kept because the widget still takes a `stars=` list."""
+        return []
+
+    @staticmethod
+    def _sky_tuple(st):
+        """The `sky=` build kwarg / `set_sky` arguments from a `SkyState`."""
+        return (st.sky_color, st.key_color, st.fill_brightness,
+                st.star_brightness, st.moon_visible, st.moon_pitch,
+                st.moon_yaw, st.moon_fraction, st.moon_limb_angle,
+                st.dome_quat, st.sun_pitch, st.sun_yaw, st.sun_visible,
+                st.sun_disc_color, st.snow)
+
+    def _on_sun_changed(self):
+        if self._syncing:
+            return
+        self._write_scenario()
+        self._win._scenario_dirty = True
+        self.apply_live()
+
+    def _write_scenario(self):
+        import datetime as _dt
+        scn = self._win.active_scenario()
+        qd = self.sun_date.date()
+        scn.date = _dt.date(qd.year(), qd.month(), qd.day())
+        scn.time_min = int(self.sun_time.value())
+        scn.utc_offset_hours = float(self.sun_tz.value())
+
+    def sync(self):
+        """Set the sun controls FROM the scenario without writing back (so a load
+        or New Scenario does not dirty it). Called at open and whenever the
+        scenario changes under the window."""
+        scn = self._win.active_scenario()
+        self._syncing = True
+        try:
+            self.sun_date.setDate(QDate(scn.date.year, scn.date.month, scn.date.day))
+            self.sun_time.setValue(int(scn.time_min))
+            self.sun_tz.setValue(float(scn.utc_offset_hours))
+        finally:
+            self._syncing = False
+        self._update_enabled()
+        self.apply_live()
+
+    def _update_enabled(self):
+        has = self._win.site_coords() is not None
+        for w in (self.sun_date, self.sun_time, self.sun_tz):
+            w.setEnabled(has)
+        if not has:
+            self.sun_readout.setText("Set the site's lat/lon (double-click the "
+                                     "north arrow) to study the sun")
+
+    def apply_live(self):
+        """Push the current sky into the live scene (no rebuild) and update the
+        time label and the readout."""
+        v = int(self.sun_time.value())
+        self.sun_time_lbl.setText(f"{v // 60:02d}:{v % 60:02d}")
+        st = self._current_sky()
+        if st is None:
+            return
+        if st.is_day:
+            self.sun_readout.setText(
+                f"Sun: {st.sun_alt:.0f}° alt, {st.sun_az:.0f}° az")
+        elif st.moon_alt > 0.0:
+            self.sun_readout.setText(
+                f"Night · Moon {st.moon_alt:.0f}° alt, "
+                f"{st.moon_fraction * 100:.0f}% lit")
+        else:
+            self.sun_readout.setText(f"Night (sun {st.sun_alt:.0f}°, moon down)")
+        body = self._body
+        if body is None:
+            return
+        if hasattr(body, "set_sun"):
+            body.set_sun(*st.as_sun())
+        if hasattr(body, "set_sky"):
+            body.set_sky(*self._sky_tuple(st))
+        if hasattr(body, "set_stars"):
+            body.set_stars(self._star_dots())
+
+    # ----- the environment switches (env phase) ----------------------------
+    def _env_tuple(self):
+        """(ground, stars, clouds, sun, moon, glitter) from the checkboxes --
+        the `env=` build kwarg / `set_env` arguments."""
+        return tuple(getattr(self, attr).isChecked() for attr, _ in self._FEATURES)
+
+    def _push_env(self):
+        body = self._body
+        if body is not None and hasattr(body, "set_env"):
+            body.set_env(*self._env_tuple())
+
+
 class Plan3DWindow(QDialog):
     """0410: a MODELESS 3D window with a floor selector, an open-top
     (dollhouse) toggle and a Refresh button. It re-renders the ACTIVE document
@@ -123,45 +321,26 @@ class Plan3DWindow(QDialog):
         self.refresh_btn = QPushButton("Refresh")
         bar.addWidget(self.refresh_btn)
 
-        # 0417 (phase 3a): the sun-study row -- a date, a time-of-day slider and
-        # a UTC offset drive the key light from the plan's lat/lon, with a live
-        # alt/az readout. Enabled only when the site carries real coordinates.
-        self._sun_syncing = False
-        sun_bar = QHBoxLayout()
-        sun_bar.addWidget(QLabel("Sun — date:"))
-        self.sun_date = QDateEdit()
-        self.sun_date.setCalendarPopup(True)
-        self.sun_date.setDisplayFormat("yyyy-MM-dd")
-        sun_bar.addWidget(self.sun_date)
-        sun_bar.addWidget(QLabel("time:"))
-        self.sun_time = QSlider(Qt.Orientation.Horizontal)
-        self.sun_time.setRange(0, 24 * 60 - 1)
-        self.sun_time.setMinimumWidth(200)
-        sun_bar.addWidget(self.sun_time, 1)
-        self.sun_time_lbl = QLabel("12:00")
-        self.sun_time_lbl.setMinimumWidth(42)
-        sun_bar.addWidget(self.sun_time_lbl)
-        sun_bar.addWidget(QLabel("UTC"))
-        self.sun_tz = QDoubleSpinBox()
-        self.sun_tz.setRange(-14.0, 14.0)
-        self.sun_tz.setSingleStep(0.5)
-        self.sun_tz.setDecimals(1)
-        sun_bar.addWidget(self.sun_tz)
-        self.sun_readout = QLabel("")
-        self.sun_readout.setMinimumWidth(180)
-        sun_bar.addWidget(self.sun_readout)
+        # 0417/0418 + env: the shared sun-study + environment control bar (a
+        # date, a time-of-day slider, a UTC offset, and a switch per feature),
+        # identical in every 3D view. It owns the live sky/env push and reads/
+        # writes the scenario; it syncs itself from the scenario on construction.
+        # Back-compat aliases keep the attribute names the window (and its tests)
+        # reach for pointing at the bar's own widgets.
+        self._sun = SunEnvControls(win, self)
+        self.sun_date = self._sun.sun_date
+        self.sun_time = self._sun.sun_time
+        self.sun_time_lbl = self._sun.sun_time_lbl
+        self.sun_tz = self._sun.sun_tz
+        self.sun_readout = self._sun.sun_readout
+        self.sync_sun_controls = self._sun.sync
 
         self._holder = QVBoxLayout()
         root = QVBoxLayout(self)
         root.setContentsMargins(6, 6, 6, 6)
         root.addLayout(bar)
-        root.addLayout(sun_bar)
+        root.addWidget(self._sun)
         root.addLayout(self._holder, 1)
-
-        self.sun_date.dateChanged.connect(lambda _d: self._on_sun_control_changed())
-        self.sun_time.valueChanged.connect(lambda _v: self._on_sun_control_changed())
-        self.sun_tz.valueChanged.connect(lambda _v: self._on_sun_control_changed())
-        self.sync_sun_controls()
 
         self.floor_combo.currentIndexChanged.connect(
             lambda _i: self._rebuild(force=True))
@@ -269,14 +448,12 @@ class Plan3DWindow(QDialog):
             old.setParent(None)
             old.deleteLater()
             QApplication.sendPostedEvents(old, QEvent.Type.DeferredDelete)
-        st = self._current_sky()                 # 0417/0418: start the fresh widget lit
-        sun_arg = st.as_sun() if st is not None else None
-        sky_arg = self._sky_tuple(st) if st is not None else None
-        stars_arg = self._star_dots() if st is not None else None
         try:
+            # the control bar supplies the sun/sky/stars/env kwargs, so a fresh
+            # widget opens already lit and already honouring the switches.
             body = Plan3DQuickWidget(model, parent=self,
-                                     on_yaw=self._on_orbit_yaw, sun=sun_arg,
-                                     sky=sky_arg, stars=stars_arg)
+                                     on_yaw=self._on_orbit_yaw,
+                                     **self._sun.build_kwargs())
         except ImportError:
             self._win.status(self._win.VIEWER_HINT)
             return
@@ -285,8 +462,7 @@ class Plan3DWindow(QDialog):
             return
         self._holder.addWidget(body)
         self._body = body
-        self._update_sun_enabled()
-        self._apply_sun_live()
+        self._sun.set_body(body)
 
     def _on_orbit_yaw(self, yaw):
         """0411: the live orbit yaw, pushed from QML as the view turns. Store
@@ -295,103 +471,6 @@ class Plan3DWindow(QDialog):
         self._yaw = float(yaw)
         if self.cut_near.isChecked():
             self._recut_timer.start()
-
-    # ----- the sun & night study (0417 phase 3a / 0418 phase 3b) ----------
-    def _current_sky(self):
-        """The full `SkyState` for the plan's site at the scenario's moment --
-        the key light (sun by day, moon by night), the sky colour, the fill,
-        the stars and the moon disc -- or None when the site has no
-        coordinates."""
-        coords = self._win.site_coords()
-        if coords is None:
-            return None
-        from floorplanner import sky as _sky
-        scn = self._win.active_scenario()
-        lat, lon, north = coords
-        return _sky.sky_state(lat, lon, north, scn.local_datetime(),
-                              scn.utc_offset_hours)
-
-    def _star_dots(self):
-        """3c: the night sky is a skybox light probe (the Milky Way + stars are
-        in the texture), not discrete dots, so there are none to place. Kept as a
-        method because the widget still takes a `stars=` list / `set_stars`."""
-        return []
-
-    @staticmethod
-    def _sky_tuple(st):
-        """The `sky=` build kwarg / `set_sky` arguments from a `SkyState`."""
-        return (st.sky_color, st.key_color, st.fill_brightness,
-                st.star_brightness, st.moon_visible, st.moon_pitch,
-                st.moon_yaw, st.moon_fraction, st.moon_limb_angle,
-                st.dome_quat)
-
-    def _on_sun_control_changed(self):
-        if self._sun_syncing:
-            return
-        self._write_scenario_from_controls()
-        self._win._scenario_dirty = True
-        self._apply_sun_live()
-
-    def _write_scenario_from_controls(self):
-        import datetime as _dt
-        scn = self._win.active_scenario()
-        qd = self.sun_date.date()
-        scn.date = _dt.date(qd.year(), qd.month(), qd.day())
-        scn.time_min = int(self.sun_time.value())
-        scn.utc_offset_hours = float(self.sun_tz.value())
-
-    def sync_sun_controls(self):
-        """Set the sun controls FROM the scenario without writing back (so a
-        load or a New Scenario does not dirty it). Called at open and whenever
-        the scenario changes under the window."""
-        scn = self._win.active_scenario()
-        self._sun_syncing = True
-        try:
-            self.sun_date.setDate(QDate(scn.date.year, scn.date.month, scn.date.day))
-            self.sun_time.setValue(int(scn.time_min))
-            self.sun_tz.setValue(float(scn.utc_offset_hours))
-        finally:
-            self._sun_syncing = False
-        self._update_sun_enabled()
-        self._apply_sun_live()
-
-    def _update_sun_enabled(self):
-        has = self._win.site_coords() is not None
-        for w in (self.sun_date, self.sun_time, self.sun_tz):
-            w.setEnabled(has)
-        if not has:
-            self.sun_readout.setText("Set the site's lat/lon (double-click the "
-                                     "north arrow) to study the sun")
-
-    def _apply_sun_live(self):
-        """Push the current sky into the live scene (no rebuild) and update the
-        time label and the readout. The key light is the sun by day and the moon
-        by night (0418); the background, the fill, the stars and the moon disc
-        ride along through `set_sky`/`set_stars` (ignored by a view too old to
-        have them)."""
-        v = int(self.sun_time.value())
-        self.sun_time_lbl.setText(f"{v // 60:02d}:{v % 60:02d}")
-        st = self._current_sky()
-        if st is None:
-            return
-        if st.is_day:
-            self.sun_readout.setText(
-                f"Sun: {st.sun_alt:.0f}° alt, {st.sun_az:.0f}° az")
-        elif st.moon_alt > 0.0:
-            self.sun_readout.setText(
-                f"Night · Moon {st.moon_alt:.0f}° alt, "
-                f"{st.moon_fraction * 100:.0f}% lit")
-        else:
-            self.sun_readout.setText(f"Night (sun {st.sun_alt:.0f}°, moon down)")
-        body = self._body
-        if body is None:
-            return
-        if hasattr(body, "set_sun"):
-            body.set_sun(*st.as_sun())
-        if hasattr(body, "set_sky"):
-            body.set_sky(*self._sky_tuple(st))
-        if hasattr(body, "set_stars"):
-            body.set_stars(self._star_dots())
 
     def _recut_now(self):
         """Re-cut the near walls for the current view IN PLACE (reload, so the
@@ -1386,11 +1465,17 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         return self._open_plan_3d(model, "3D view")
 
     def _open_plan_3d(self, model, title):
-        """Show a built `Model` in a modal, read-only Qt Quick 3D dialog and
-        return it (None when the viewer stack is unavailable -- the reason is
-        on the status bar). Shared by the whole-plan `show_3d_view` and the
+        """Show a built `Model` in a modal Qt Quick 3D dialog and return it
+        (None when the viewer stack is unavailable -- the reason is on the
+        status bar). Shared by the whole-plan `show_3d_view` and the
         single-floor `show_dollhouse_view`; the only differences between them
-        are the model handed in and the window title."""
+        are the model handed in and the window title.
+
+        Carries the same sun-study + environment control bar as the dollhouse
+        (the shared `SunEnvControls`): date/time/UTC drive the sky and a switch
+        per feature toggles the ground, stars, clouds, sun, moon and glitter,
+        all pushed live into this one body. Still read-only toward the document
+        geometry -- the model is built once and never touched."""
         try:
             from floorplanner.viewer.fp3dq import Plan3DQuickWidget
         except ImportError:
@@ -1399,9 +1484,10 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         dlg = QDialog(self)
         dlg.setWindowTitle(title)
         lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(6, 6, 6, 6)
+        controls = SunEnvControls(self, dlg)
         try:
-            body = Plan3DQuickWidget(model, parent=dlg)
+            body = Plan3DQuickWidget(model, parent=dlg, **controls.build_kwargs())
         except ImportError:          # Qt Quick 3D itself is the optional half
             dlg.deleteLater()
             self.status(self.VIEWER_HINT)
@@ -1410,8 +1496,10 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             dlg.deleteLater()
             self.status(f"3D view could not load its scene: {exc}")
             return None
-        lay.addWidget(body)
-        dlg.resize(1100, 780)
+        lay.addWidget(controls)
+        lay.addWidget(body, 1)
+        controls.set_body(body)
+        dlg.resize(1100, 820)
         dlg.exec()
         return dlg
 
@@ -1477,10 +1565,15 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         dlg = QDialog(self)
         dlg.setWindowTitle(f"3D view — {camera.name or 'camera'}")
         lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(6, 6, 6, 6)
+        # the same shared sun-study + environment control bar as the other 3D
+        # views -- date/time/UTC and a switch per feature, pushed live into this
+        # first-person body (the camera pose is live too, see below).
+        controls = SunEnvControls(self, dlg)
         try:
             body = Plan3DQuickWidget(model, parent=dlg, first_person=True,
-                                     cam_pose=camera.pose_3d())
+                                     cam_pose=camera.pose_3d(),
+                                     **controls.build_kwargs())
         except ImportError:
             dlg.deleteLater()
             self.status(self.VIEWER_HINT)
@@ -1489,8 +1582,10 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             dlg.deleteLater()
             self.status(f"3D view could not load its scene: {exc}")
             return None
-        lay.addWidget(body)
-        dlg.resize(900, 680)
+        lay.addWidget(controls)
+        lay.addWidget(body, 1)
+        controls.set_body(body)
+        dlg.resize(900, 760)
         # THE BINDING: the camera pushes its pose into this window on every
         # move/turn (`CameraItem._emit_pose` -> this sink). `body` keeps the
         # Pose/meshes alive; the lambda holds `body`, the dialog holds `body`.

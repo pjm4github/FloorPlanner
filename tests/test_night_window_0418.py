@@ -63,7 +63,7 @@ def test_night_drives_sky_stars_and_moon(win, monkeypatch):
     try:
         # the build carries the sky tuple (sky/key colour, fill, star, moon x5,
         # and the 3c dome-orientation quaternion) and a star list
-        assert isinstance(built[-1].get("sky"), tuple) and len(built[-1]["sky"]) == 10
+        assert isinstance(built[-1].get("sky"), tuple) and len(built[-1]["sky"]) == 15
         assert isinstance(built[-1].get("stars"), list)
 
         _set_night(win, w)
@@ -128,9 +128,12 @@ def test_live_set_sky_accepts_the_full_sky_tuple():
     except (ImportError, RuntimeError) as exc:          # no Quick3D / no display
         pytest.skip(f"Quick3D widget unavailable: {exc}")
     try:
-        assert len(SKY_DEFAULT) == 10
-        w.set_sky(*SKY_DEFAULT)                          # the default-quat path
-        w.set_sky("#101018", "#8090ff", 0.2, 1.0, True, # a realistic 10-field push
+        assert len(SKY_DEFAULT) == 15
+        w.set_sky(*SKY_DEFAULT)                          # the full default push
+        w.set_sky("#101018", "#8090ff", 0.2, 1.0, True, # a realistic full push
+                  30.0, 120.0, 0.5, 45.0, (1.0, 0.0, 0.0, 0.0),
+                  40.0, 200.0, True, "#ffcc66")
+        w.set_sky("#101018", "#8090ff", 0.2, 1.0, True, # a short (10-field) push still works
                   30.0, 120.0, 0.5, 45.0, (1.0, 0.0, 0.0, 0.0))
         w.set_stars([(0.0, 1.0, 0.0, 1.0, 1.0)])        # a one-dot live star push
         w.set_sun(-20.0, 300.0, 0.3)

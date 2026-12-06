@@ -589,5 +589,6 @@ this table is not a second copy of it.
 | [`0421-ruling.md`](./0421-ruling.md) | ruling: where the soundscape clips come from. Amends 0420 R5–R10. GREEN to fetch for audition; the clips enter the library only on Patrick's pick. |
 | [`0422-ruling.md`](./0422-ruling.md) | ruling: the ears. Patrick's decision on 0420's open question, and R3 made an API. Amends 0420 R3 only. |
 | [`0423-ruling.md`](./0423-ruling.md) | ruling: the sound picker. A dialog that lists each sound, plays CC0 candidates, and downloads the one the user selects. AMBER. Replaces 0421 R6; amends 0421 R7, R8. |
+| [`0424-report.md`](./0424-report.md) | the 3D outdoor environment: ground, day sky, sun, clouds, seasons and moon glitter, with a per-feature switch and the full sun/Show control bar in all three 3D views. LANDED. |
 
 <!-- PAIRS:END -->

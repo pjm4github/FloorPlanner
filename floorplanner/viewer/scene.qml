@@ -89,7 +89,7 @@ Item {
             // probe's SOURCE is empty by day, so the texture never loads in the
             // plain 3D view. probeExposure rides sky.starBrightness (the dusk
             // fade); probeOrientation wheels it with sidereal time.
-            property bool nightSky: sky.starBrightness > 0.01
+            property bool nightSky: sky.starBrightness > 0.01 && env.showStars
             backgroundMode: nightSky ? SceneEnvironment.SkyBox
                                      : SceneEnvironment.Color
             lightProbe: nightSky ? skyProbe : null
@@ -176,7 +176,7 @@ Item {
         // where the moonlight comes from; the 180 flip turns its face back to
         // the scene. Hidden by day / when the moon is down (sky.moonVisible).
         Node {
-            visible: sky.moonVisible
+            visible: sky.moonVisible && env.showMoon
             eulerRotation.x: sky.moonPitch
             eulerRotation.y: sky.moonYaw
             readonly property real moonR: cfg.distance * 12.0
@@ -197,6 +197,35 @@ Item {
                     property real moonLimb: sky.moonLimb
                     property color moonColor: "#f4f1e6"
                     fragmentShader: "moon_phase.frag"
+                }
+            }
+        }
+
+        // env: the SUN ORB in the day sky -- a solid glowing sphere at the sun's
+        // true position (sky.sunPitch/sunYaw), orange low and bright warm-white
+        // high (sky.sunColor), up from just below the horizon through the day. A
+        // lit material with a black base + a strong emissive (the way the stars
+        // and light fixtures glow); it blooms a little under the tonemap.
+        Node {
+            visible: sky.sunVisible && env.showSun
+            eulerRotation.x: sky.sunPitch
+            eulerRotation.y: sky.sunYaw
+            readonly property real sunR: cfg.distance * 12.0
+            Model {
+                source: "#Sphere"
+                position: Qt.vector3d(0, 0, parent.sunR)
+                readonly property real ss: parent.sunR * 0.0028
+                scale: Qt.vector3d(ss, ss, ss)
+                castsShadows: false
+                receivesShadows: false
+                materials: PrincipledMaterial {
+                    // *1.6 keeps a LOW sun orange (only red clips) while a HIGH
+                    // sun still burns to white; a black base so the glow is the
+                    // whole orb.
+                    baseColor: "#000000"
+                    emissiveFactor: Qt.vector3d(sky.sunColor.r * 1.6,
+                                                sky.sunColor.g * 1.6,
+                                                sky.sunColor.b * 1.6)
                 }
             }
         }
@@ -227,6 +256,135 @@ Item {
                 coneAngle: modelData.coneDeg
                 innerConeAngle: modelData.coneDeg * 0.7
                 castsShadow: false
+            }
+        }
+
+        // Env-A: the GROUND. A large flat plane at floor level with prairie
+        // grass tiled across it, lit by the key light (sun/moon) and catching
+        // the house's shadow. Present in every 3D view (dollhouse, 3D, walk),
+        // so the plan sits on terrain that reaches a horizon against the sky.
+        // On/off is the Repeater COUNT (create-or-not), never the Model's own
+        // `visible`: a large textured plane BUILT `visible: false` -- which a
+        // dollhouse rebuild would do with the Ground switch off -- crashes
+        // teardown (see the glitter's note). Default on, so it is built and drawn.
+        Repeater3D {
+            model: env.showGround ? 1 : 0
+            Model {
+                id: groundPlane
+                source: "#Rectangle"
+                eulerRotation.x: -90                     // lie flat, normal up (+y)
+                readonly property real gs: cfg.distance * 0.12   // half-extent ~ distance*6
+                scale: Qt.vector3d(gs, gs, 1)
+                position: Qt.vector3d(0, cfg.groundY, 0) // 8in below the L1 floor
+                castsShadows: false
+                receivesShadows: cfg.shadows
+                materials: PrincipledMaterial {
+                    roughness: 0.95
+                    metalness: 0.0
+                    // env: prairie green in summer, smooth white snow in winter
+                    baseColorMap: Texture {
+                        source: sky.snow ? "grass_winter.png" : "grass_summer.png"
+                        tilingModeHorizontal: Texture.Repeat
+                        tilingModeVertical: Texture.Repeat
+                        scaleU: groundPlane.gs * 1.1     // ~80in grass tiles
+                        scaleV: groundPlane.gs * 1.1
+                    }
+                }
+            }
+        }
+
+        // env: MOON GLITTER -- a sparse cool-white sparkle over the ground, read
+        // as moonlight glinting off dew/frost. Two hard constraints shaped this,
+        // both learned from teardown crashes (0xC0000409 in the next widget/
+        // window to build):
+        //
+        //  1. IT MUST STAY IN THE OPAQUE PASS, and must DRAW at build time. A big
+        //     textured ground-overlay plane that is TRANSPARENT (`alphaMode:
+        //     Blend`, or `opacity < 1`) or HIDDEN (`visible: false`, an empty/
+        //     alpha-discarded texture) when the widget is BUILT crashes on
+        //     teardown. So the sparkle is ALPHA-TESTED (`Mask`, an opaque-pass
+        //     cut-out) and the Model always draws; the on/off switch is a
+        //     Repeater3D COUNT (0 or 1 -- create-or-not, like the clouds'
+        //     `model`), never a visibility/opacity binding.
+        //  2. NIGHT-ONLY IS A COLOUR SWAP, not visibility. The specks are
+        //     cool-white when the moon is up and grass-toned otherwise, so by day
+        //     (and on moonless nights) they sink into the lawn and read as
+        //     nothing. baseColor is a SAFE binding on an always-drawing Model;
+        //     that is what gives "only when the moon is out" with no build-time-
+        //     hidden state to crash.
+        Repeater3D {
+            model: env.showGlitter ? 1 : 0
+            Node {
+                visible: true
+                Model {
+                    id: glitterPlane
+                    source: "#Rectangle"
+                    eulerRotation.x: -90
+                    readonly property real gls: cfg.distance * 0.12
+                    scale: Qt.vector3d(gls, gls, 1)
+                    position: Qt.vector3d(0, cfg.groundY + 0.5, 0)   // just above the grass
+                    castsShadows: false
+                    receivesShadows: false
+                    materials: PrincipledMaterial {
+                        lighting: PrincipledMaterial.NoLighting
+                        baseColor: sky.moonVisible ? "#dcebff"
+                                   : (sky.snow ? "#e9eef2" : "#3b5323")
+                        alphaMode: PrincipledMaterial.Mask
+                        alphaCutoff: 0.35
+                        baseColorMap: Texture {
+                            source: "glitter.png"
+                            tilingModeHorizontal: Texture.Repeat
+                            tilingModeVertical: Texture.Repeat
+                            scaleU: glitterPlane.gls * 2.0
+                            scaleV: glitterPlane.gls * 2.0
+                        }
+                    }
+                }
+            }
+        }
+
+        // env: light CUMULUS CLOUDS -- a scatter of soft white puffs (one
+        // cloud_puff billboard each) at sky positions, facing the view centre so
+        // they read as clouds from any orbit. Alpha-blended over the blue sky,
+        // wider than tall (cumulus). A flat tiled plane read as a ceiling grid;
+        // these do not (env).
+        //
+        // On/off is the Repeater COUNT, driven ONLY by the env switch -- a single,
+        // user-paced count change, which is safe. It is NOT gated on the (fast,
+        // continuously varying) daytime fill: letting the cloud count thrash
+        // 16<->0 as the sun moves crashes teardown. The day->night FADE instead
+        // rides the baseColor (always 16 billboards, always drawing) -- the puffs
+        // just darken to ~black at night and vanish into the dark sky. A Blend
+        // billboard that keeps DRAWING (never built hidden, never count-thrashed)
+        // is safe; one built hidden or destroyed mid-fade is not (see glitter).
+        Repeater3D {
+            model: env.showClouds ? 16 : 0
+            Node {
+                // a deterministic pseudo-random sky spot from the index
+                function _rnd(k) { var r = Math.abs(Math.sin((index + 1) * k) * 43758.5453); return r - Math.floor(r); }
+                eulerRotation.x: -(18.0 + _rnd(12.9898) * 44.0)       // altitude 18..62
+                eulerRotation.y: (index * 137.5 + _rnd(4.1414) * 40.0) % 360.0
+                readonly property real cr: cfg.distance * 9.0
+                Model {
+                    id: cloudBillboard
+                    source: "#Rectangle"
+                    position: Qt.vector3d(0, 0, parent.cr)
+                    eulerRotation.y: 180                               // face the centre
+                    readonly property real sz: parent.cr * (0.0026 + parent._rnd(78.233) * 0.003)
+                    scale: Qt.vector3d(sz, sz * 0.55, sz)             // cumulus: wide, low
+                    castsShadows: false
+                    receivesShadows: false
+                    // night fade via COLOUR, not opacity/visibility/count: white
+                    // by day, ~black at night so the puffs sink into the dark sky
+                    readonly property real lum: Math.max(0.03, Math.min(1.0, (sky.fillBrightness - 0.2) * 1.6))
+                    materials: PrincipledMaterial {
+                        lighting: PrincipledMaterial.NoLighting
+                        cullMode: Material.NoCulling
+                        baseColor: Qt.rgba(cloudBillboard.lum, cloudBillboard.lum, cloudBillboard.lum * 1.02, 1.0)
+                        alphaMode: PrincipledMaterial.Blend
+                        baseColorMap: Texture { source: "clouds.png" }
+                    }
+                }
             }
         }
 
