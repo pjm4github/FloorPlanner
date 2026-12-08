@@ -1186,6 +1186,24 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         a_about.triggered.connect(self.show_about)
         m_help.addAction(a_about)
 
+        # A running-code identity badge in the menu bar's top-right corner:
+        # branch @ shorthash (+'*' if the tree is dirty) and a content
+        # fingerprint of the package .py files, so "which code am I running?"
+        # is answerable at a glance. Best-effort -- never blocks startup.
+        try:
+            from floorplanner.version import version_label
+            self._version_label = QLabel(version_label())
+            self._version_label.setObjectName("version_badge")
+            self._version_label.setStyleSheet(
+                "QLabel#version_badge { color: palette(mid); padding: 0 10px; "
+                "font-family: Consolas, monospace; font-size: 11px; }")
+            self._version_label.setToolTip("Running code: git branch @ commit "
+                                           "(* = uncommitted) · package fingerprint")
+            self.menuBar().setCornerWidget(self._version_label,
+                                           Qt.Corner.TopRightCorner)
+        except Exception:
+            self._version_label = None
+
         # coalesce action enable/disable: a burst of selection changes (rubber-
         # band, select-all before Ctrl+G) fires selectionChanged many times;
         # apply once on the next event loop, like wheelEvent -> _apply_zoom.
@@ -1706,6 +1724,15 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         w.show()
         return w
 
+    def _soundscape_doc(self):
+        """A fresh plan document for the soundscape to (re)build its sources
+        from (0420 R12), with the walk's unwelded-ends warning silenced exactly
+        as the 3D views do. Read-only; builds no mesh and touches no scene."""
+        import warnings
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="design_from_scene:")
+            return self.design_document()
+
     def show_camera_3d_view(self, camera):
         """A LIVE first-person 3D view rendered from `camera`'s pose, that
         FOLLOWS the camera as it is moved or turned in the plan (the camera is
@@ -1782,20 +1809,83 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # bridge applies the step DEFERRED, off the QML input handler (C2); the
         # capture/release take and drop the one-per-walk undo hold (C4).
         if hasattr(body, "set_walk_callbacks"):
-            def _walk_step(fwd, strafe, dyaw, cam=camera):
-                cam.apply_walk_step(fwd, strafe, dyaw)
+            # 0432 (soundscape S1): spatial audio for the walk. Built LAZILY
+            # (nothing until the first capture -- 0420 R2), wired to the walk's
+            # own capture/release (the one on/off door, 0422 R3c) and the
+            # DEFERRED step path (0420 R3). The listener is a pose and nothing
+            # else (0422 R3a). Any trouble is one status line; the view is
+            # untouched (0420 R4). Walk camera view only (0420 R12).
+            soundscape = None
+            try:
+                from floorplanner.soundscape import Soundscape
+                soundscape = Soundscape(status_cb=self.status)
+                soundscape.set_holder("walk-camera")
+                soundscape.rebuild(doc)
+            except Exception:
+                soundscape = None
 
-            def _walk_capture(d=dlg):
+            if soundscape is not None:
+                # A per-sound on/off switch in the view: one checkable entry per
+                # furnishing kind + the outdoor beds. Lets the ear isolate a
+                # single source (mute the beds, solo the dishwasher) -- the tool
+                # to tell a mixer/polyphony problem from a per-source one. Mutes
+                # are remembered and applied on the next capture too.
+                try:
+                    snd_bar = QWidget(dlg)
+                    snd_lay = QHBoxLayout(snd_bar)
+                    snd_lay.setContentsMargins(0, 0, 0, 0)
+                    snd_lay.addWidget(QLabel("Sounds:"))
+                    snd_btn = QToolButton(snd_bar)
+                    snd_btn.setText("choose")
+                    snd_btn.setPopupMode(
+                        QToolButton.ToolButtonPopupMode.InstantPopup)
+                    snd_menu = QMenu(snd_btn)
+                    for _info in soundscape.planned_clips(doc):
+                        act = QAction(_info["clip_id"], snd_menu)
+                        act.setCheckable(True)
+                        act.setChecked(not _info["muted"])     # checked = ON
+                        act.toggled.connect(
+                            lambda on, cid=_info["clip_id"], ss=soundscape:
+                            ss.set_clip_muted(cid, not on))
+                        snd_menu.addAction(act)
+                    snd_btn.setMenu(snd_menu)
+                    snd_lay.addWidget(snd_btn)
+                    snd_lay.addStretch(1)
+                    lay.insertWidget(1, snd_bar)
+                except Exception:
+                    pass
+
+            def _walk_step(fwd, strafe, dyaw, cam=camera, ss=soundscape):
+                cam.apply_walk_step(fwd, strafe, dyaw)
+                if ss is not None:
+                    # pose_3d() -> (x, y, eye_z, aim); pitch stays 0 in S1
+                    ss.set_listener(*cam.pose_3d(), pitch=0.0,
+                                    level=getattr(cam, "floor", None))
+
+            def _walk_capture(d=dlg, cam=camera, ss=soundscape):
                 self._camera_walk_captured.add(id(d))
                 hold_camera_walk(self.scene, True)
+                if ss is not None:
+                    ss.rebuild(self._soundscape_doc())   # R12: pick up edits
+                    ss.activate()
+                    # place the ears at the camera NOW, not only on the first
+                    # walk step -- else a capture without moving leaves the
+                    # listener at the origin, far from every source.
+                    ss.set_listener(*cam.pose_3d(), pitch=0.0,
+                                    level=getattr(cam, "floor", None))
 
-            def _walk_release(d=dlg):
+            def _walk_release(d=dlg, ss=soundscape):
                 self._release_camera_walk(d)
+                if ss is not None:
+                    ss.deactivate()
 
             body.set_walk_callbacks(step_cb=_walk_step, capture_cb=_walk_capture,
                                     release_cb=_walk_release)
             filt = _CameraWalkEventFilter(self, dlg, body)   # parented to dlg; lives with it
             dlg.installEventFilter(filt)                     # Esc / focus-out (C3 / C4)
+            if soundscape is not None:                       # hard stop on close
+                dlg.finished.connect(
+                    lambda _c, ss=soundscape: ss.close())
         reg[id(camera)] = dlg
         dlg.finished.connect(
             lambda _code, c=camera, d=dlg: self._on_camera_3d_closed(c, d))

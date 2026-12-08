@@ -4,13 +4,16 @@
 import importlib.util
 import json
 import math
+import struct
 import sys
+import wave
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent / "assets"
 ICONS = ROOT / "icons"
 FURN = ROOT / "furnishings"
+SOUNDS = ROOT / "sounds"
 
 INK = "#374151"
 FILL = "#f8fafc"
@@ -1708,6 +1711,258 @@ SIDE_PROFILES = {
 # safe default, so a new symbol added without one stops here rather than
 # reaching a viewer as a guess.
 
+
+# --------------------------------------------------------------------------- #
+# Soundscape placeholders (ruling 0420 S1 / R5-R9).  Generated, CC0-equivalent
+# (no third-party audio): short distinguishable loops so the engine, the
+# panning and the on/off can be built and heard before Patrick auditions real
+# Freesound clips (0423).  A picked clip later OVERRIDES a placeholder by file
+# name under $FP_SOUNDFILES, with no code change (0421 R8 / 0423 R8).
+#
+# One format throughout (0420 R5): 48 kHz PCM16 WAV, sources MONO, beds STEREO.
+# Every clip is made seamless with a tail-to-head crossfade (0420 R7); the seam
+# length is reported per clip in the manifest.  Synthesis is deterministic (a
+# fixed-seed LCG, no wall clock), so a re-run is byte-identical.
+# --------------------------------------------------------------------------- #
+
+SOUND_SR = 48000          # one sample rate (0420 R5)
+SOUND_SEAM_MS = 60.0      # tail-to-head crossfade length (0420 R7)
+
+# kind -> (clip gain, cutoff inches, source height inches above its floor,
+#          size inches [full-volume radius; the sound carries across a room],
+#          recipe).  A recipe is (base_hz, noise, tremolo_hz, bright, crackle);
+#          base_hz 0 means noise-only.  0420 R9's starter kinds, all 13.
+_SOUND_SOURCES = {
+    "dishwasher":        (0.85,  560,  34,  48, (70,  0.55, 3.0,  0.30, 0.0)),
+    "washer":            (0.85,  560,  36,  48, (55,  0.45, 1.2,  0.22, 0.0)),
+    "dryer":             (0.85,  560,  36,  48, (46,  0.60, 0.8,  0.26, 0.0)),
+    "car":               (0.90, 1600,  18,  96, (40,  0.35, 7.0,  0.16, 0.0)),
+    "suv":               (0.90, 1600,  22,  96, (33,  0.42, 5.5,  0.13, 0.0)),
+    "lawnmower":         (0.95, 1800,  12, 120, (120, 0.50, 18.0, 0.50, 0.0)),
+    "garden_tractor":    (0.95, 1800,  22, 120, (90,  0.46, 13.0, 0.42, 0.0)),
+    "riding_mower_snow": (0.95, 1800,  22, 120, (104, 0.50, 15.0, 0.46, 0.0)),
+    "gas_fireplace":     (0.80,  420,  18,  40, (0,   0.70, 0.0,  0.60, 0.30)),
+    "firepit":           (0.80,  420,   8,  40, (0,   0.80, 0.0,  0.70, 0.55)),
+    "large_tv":          (0.75,  520,  48,  48, (190, 0.35, 0.0,  0.80, 0.0)),
+    "ceiling_fan":       (0.60,  520, 104,  72, (28,  0.30, 4.0,  0.12, 0.0)),
+    "gas_grill":         (0.70,  680,  30,  60, (0,   0.58, 0.0,  0.40, 0.0)),
+}
+
+# bed id -> (gain, recipe-kind).  Stereo, always on in S1 (0420 R10).
+_SOUND_BEDS = {
+    "bed_wind":  (0.45, "wind"),
+    "bed_birds": (0.40, "birds"),
+}
+
+_SOUND_DUR = {"source": 1.6, "bed": 2.4}    # seconds per role
+
+
+def _str_seed(text):
+    """A STABLE seed from a string -- `hash()` is randomised per process
+    (PYTHONHASHSEED), which would break the byte-identical re-run receipt."""
+    s = 2166136261
+    for ch in text.encode("utf-8"):
+        s = ((s ^ ch) * 16777619) & 0x7FFFFFFF
+    return s or 1
+
+
+def _lcg(seed):
+    """A tiny deterministic noise source in [-1, 1] -- version-independent, so
+    a re-run gives identical bytes (unlike `random`, which is enough but this
+    needs no seeding ritual)."""
+    s = seed & 0x7FFFFFFF
+    while True:
+        s = (1103515245 * s + 12345) & 0x7FFFFFFF
+        yield (s / 0x3FFFFFFF) - 1.0
+
+
+def _one_pole(samples, coef):
+    """A one-pole low-pass, in place-ish: higher `coef` (0..1) = duller."""
+    out = []
+    y = 0.0
+    for x in samples:
+        y = y + (1.0 - coef) * (x - y)
+        out.append(y)
+    return out
+
+
+def _source_mono(kind, recipe):
+    """A mono source loop for one kind: base tone + its harmonic, plus
+    low-passed noise, a slow tremolo, and optional crackle (fire).  Returns a
+    list of floats in roughly [-1, 1] (normalised later)."""
+    base, noise_amt, trem_hz, bright, crackle = recipe
+    n = int(SOUND_SR * _SOUND_DUR["source"])
+    rng = _lcg(_str_seed(kind))
+    raw_noise = [next(rng) for _ in range(n)]
+    noise = _one_pole(raw_noise, 1.0 - bright)      # bright -> less low-pass
+    buf = []
+    for i in range(n):
+        t = i / SOUND_SR
+        s = 0.0
+        if base > 0:
+            s += 0.6 * math.sin(2 * math.pi * base * t)
+            s += 0.25 * math.sin(2 * math.pi * base * 2 * t)
+        s += noise_amt * noise[i]
+        if trem_hz > 0:
+            s *= 0.7 + 0.3 * math.sin(2 * math.pi * trem_hz * t)
+        if crackle > 0 and raw_noise[i] > (1.0 - crackle * 0.06):
+            s += crackle * raw_noise[i]              # sharp pops
+        buf.append(s)
+    return buf
+
+
+def _bed_stereo(which):
+    """A stereo outdoor bed. `wind` = gusting low-passed noise, L/R
+    decorrelated; `birds` = a sparse chorus of short chirps over quiet air."""
+    n = int(SOUND_SR * _SOUND_DUR["bed"])
+    if which == "wind":
+        ln = _one_pole([next(_lcg(11)) for _ in range(n)], 0.92)
+        rn = _one_pole([next(_lcg(29)) for _ in range(n)], 0.92)
+        left, right = [], []
+        for i in range(n):
+            g = 0.6 + 0.4 * math.sin(2 * math.pi * 0.3 * i / SOUND_SR)
+            left.append(ln[i] * g)
+            right.append(rn[i] * g)
+        return left, right
+    # birds: deterministic chirps at pseudo-random times
+    left = [0.0] * n
+    right = [0.0] * n
+    air = _one_pole([next(_lcg(7)) for _ in range(n)], 0.96)
+    rng = _lcg(101)
+    i = 0
+    while i < n:
+        gap = int(SOUND_SR * (0.15 + 0.5 * (next(rng) + 1) / 2))
+        i += gap
+        if i >= n:
+            break
+        f0 = 2200 + 1800 * (next(rng) + 1) / 2
+        dur = int(SOUND_SR * 0.08)
+        pan = (next(rng) + 1) / 2
+        for j in range(dur):
+            if i + j >= n:
+                break
+            t = j / SOUND_SR
+            env = math.sin(math.pi * j / dur) ** 2
+            f = f0 * (1.0 + 0.4 * t)               # a rising chirp
+            s = 0.5 * env * math.sin(2 * math.pi * f * t)
+            left[i + j] += s * (1 - pan)
+            right[i + j] += s * pan
+    left = [0.15 * air[k] + left[k] for k in range(n)]
+    right = [0.15 * air[k] + right[k] for k in range(n)]
+    return left, right
+
+
+def _seamless(channels):
+    """Fold the tail `SOUND_SEAM_MS` into the head with an equal-power cross-
+    fade so the loop has no click at the wrap (0420 R7).  `channels` is a list
+    of float lists (1 = mono, 2 = stereo); edits them to the trimmed length and
+    returns `(seam_samples, trimmed_length)`."""
+    seam = int(SOUND_SR * SOUND_SEAM_MS / 1000.0)
+    n = len(channels[0])
+    keep = n - seam
+    for ch in channels:
+        for k in range(seam):
+            a = math.cos(0.5 * math.pi * k / seam)      # tail weight -> 0
+            b = math.sin(0.5 * math.pi * k / seam)      # head weight -> 1
+            ch[k] = ch[k] * b + ch[keep + k] * a
+        del ch[keep:]
+    return seam, keep
+
+
+def _quantize(channels):
+    """Interleave and clamp float channels to PCM16 bytes, normalised so the
+    peak sits at -3 dBFS (headroom for the per-clip gains Patrick sets)."""
+    peak = max((abs(v) for ch in channels for v in ch), default=1.0) or 1.0
+    scale = 0.707 * 32767.0 / peak
+    frames = len(channels[0])
+    data = bytearray()
+    for i in range(frames):
+        for ch in channels:
+            v = int(max(-32768, min(32767, round(ch[i] * scale))))
+            data += struct.pack("<h", v)
+    return bytes(data)
+
+
+def _write_wav(path, channels):
+    data = _quantize(channels)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(len(channels))
+        w.setsampwidth(2)
+        w.setframerate(SOUND_SR)
+        w.writeframes(data)
+    return len(data)
+
+
+def _gen_sounds():
+    """Write `assets/sounds/`: the placeholder WAVs and `manifest.json`.
+    Validate-then-write (D70): build every buffer in memory first, so a failure
+    leaves no half-written library."""
+    clips = []          # manifest clip rows
+    buffers = []        # (path, [channel lists]) pending write
+    licence = "generated placeholder -- no third-party licence"
+
+    for kind, (gain, cutoff, _h, _sz, recipe) in _SOUND_SOURCES.items():
+        mono = _source_mono(kind, recipe)
+        seam, _keep = _seamless([mono])
+        buffers.append((SOUNDS / f"{kind}.wav", [mono]))
+        clips.append({"id": kind, "file": f"{kind}.wav", "role": "source",
+                      "loop": True, "gain": gain, "cutoff_distance": cutoff,
+                      "origin": "generated", "licence": licence,
+                      "seam_ms": SOUND_SEAM_MS})
+
+    for bid, (gain, which) in _SOUND_BEDS.items():
+        left, right = _bed_stereo(which)
+        seam, _keep = _seamless([left, right])
+        buffers.append((SOUNDS / f"{bid}.wav", [left, right]))
+        clips.append({"id": bid, "file": f"{bid}.wav", "role": "bed",
+                      "loop": True, "gain": gain, "cutoff_distance": 0,
+                      "origin": "generated", "licence": licence,
+                      "seam_ms": SOUND_SEAM_MS})
+
+    kinds = {kind: {"clip": kind, "enabled": True, "height_in": h,
+                    "size_in": sz}
+             for kind, (_g, _c, h, sz, _r) in _SOUND_SOURCES.items()}
+
+    # D70: every kind's clip must exist, every clip must have a file + licence.
+    ids = {c["id"] for c in clips}
+    bad = [k for k, v in kinds.items() if v["clip"] not in ids]
+    bad += [c["id"] for c in clips if not c.get("file") or not c.get("licence")]
+    if bad:
+        raise SystemExit(f"sounds not written -- bad rows: {sorted(set(bad))}")
+
+    SOUNDS.mkdir(parents=True, exist_ok=True)
+    total = 0
+    kept = 0
+    for path, channels in buffers:
+        # CREATE-IF-MISSING, not overwrite. A clip file already on disk is
+        # LEFT ALONE, so dropping your own recording in over a placeholder
+        # (same file name) survives a re-run of this generator (Patrick,
+        # 2026-12-07). The manifest/README below stay authoritative -- they
+        # carry the design values (gain, cutoff, size, height) the engine
+        # reads, keyed by file name -- so a replacement clip keeps them.
+        # To regenerate a placeholder, delete the file and re-run.
+        if path.exists():
+            total += path.stat().st_size
+            kept += 1
+            continue
+        total += _write_wav(path, channels)
+    manifest = {"clips": clips, "kinds": kinds}
+    (SOUNDS / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (SOUNDS / "README.md").write_text(
+        "# Soundscape placeholders\n\nGenerated by `_gen_assets.py` (ruling "
+        "0420 S1). Short, distinguishable, CC0-equivalent loops -- no "
+        "third-party audio.\n\n"
+        "**You can replace any clip with your own recording.** The generator "
+        "is create-if-missing for the `.wav` files: drop a file here under an "
+        "existing clip's name and a re-run of `_gen_assets.py` will NOT "
+        "overwrite it. To restore a placeholder, delete the file and re-run. "
+        "The soundscape also looks in `$FP_SOUNDFILES` first, so you can keep "
+        "your own clips outside the repository instead (never committed here).\n",
+        encoding="utf-8")
+    return len(clips), total, kept
+
+
 def main():
     """Write the whole asset tree: furnishing SVGs + manifest/materials/groups,
     tool icons.  BEHIND THE MAIN GUARD (D72) -- everything above this line is
@@ -2120,8 +2375,13 @@ def main():
         "# Toolbar icons\n\nSVG icons for the Floor Planner toolbar, drawn for "
         "this project (CC0).\n", encoding="utf-8")
 
+    _n_sounds, _sound_bytes, _sound_kept = _gen_sounds()
+
+    _kept_note = f", {_sound_kept} kept" if _sound_kept else ""
     print(f"wrote {len(FURNISHINGS)} furnishing symbols + manifest, "
-          f"{len(TOOL_ICONS)} tool icons")
+          f"{len(TOOL_ICONS)} tool icons, "
+          f"{_n_sounds} soundscape placeholders ({_sound_bytes/1024:.0f} KiB"
+          f"{_kept_note})")
 
 
 

@@ -1,0 +1,249 @@
+{
+  "clips": [
+    {
+      "id": "dishwasher",
+      "file": "dishwasher.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.85,
+      "cutoff_distance": 560,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "washer",
+      "file": "washer.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.85,
+      "cutoff_distance": 560,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "dryer",
+      "file": "dryer.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.85,
+      "cutoff_distance": 560,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "car",
+      "file": "car.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.9,
+      "cutoff_distance": 1600,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "suv",
+      "file": "suv.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.9,
+      "cutoff_distance": 1600,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "lawnmower",
+      "file": "lawnmower.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.95,
+      "cutoff_distance": 1800,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "garden_tractor",
+      "file": "garden_tractor.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.95,
+      "cutoff_distance": 1800,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "riding_mower_snow",
+      "file": "riding_mower_snow.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.95,
+      "cutoff_distance": 1800,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "gas_fireplace",
+      "file": "gas_fireplace.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.8,
+      "cutoff_distance": 420,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "firepit",
+      "file": "firepit.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.8,
+      "cutoff_distance": 420,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "large_tv",
+      "file": "large_tv.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.75,
+      "cutoff_distance": 520,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "ceiling_fan",
+      "file": "ceiling_fan.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.6,
+      "cutoff_distance": 520,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "gas_grill",
+      "file": "gas_grill.wav",
+      "role": "source",
+      "loop": true,
+      "gain": 0.7,
+      "cutoff_distance": 680,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "bed_wind",
+      "file": "bed_wind.wav",
+      "role": "bed",
+      "loop": true,
+      "gain": 0.45,
+      "cutoff_distance": 0,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    },
+    {
+      "id": "bed_birds",
+      "file": "bed_birds.wav",
+      "role": "bed",
+      "loop": true,
+      "gain": 0.4,
+      "cutoff_distance": 0,
+      "origin": "generated",
+      "licence": "generated placeholder -- no third-party licence",
+      "seam_ms": 60.0
+    }
+  ],
+  "kinds": {
+    "dishwasher": {
+      "clip": "dishwasher",
+      "enabled": true,
+      "height_in": 34,
+      "size_in": 48
+    },
+    "washer": {
+      "clip": "washer",
+      "enabled": true,
+      "height_in": 36,
+      "size_in": 48
+    },
+    "dryer": {
+      "clip": "dryer",
+      "enabled": true,
+      "height_in": 36,
+      "size_in": 48
+    },
+    "car": {
+      "clip": "car",
+      "enabled": true,
+      "height_in": 18,
+      "size_in": 96
+    },
+    "suv": {
+      "clip": "suv",
+      "enabled": true,
+      "height_in": 22,
+      "size_in": 96
+    },
+    "lawnmower": {
+      "clip": "lawnmower",
+      "enabled": true,
+      "height_in": 12,
+      "size_in": 120
+    },
+    "garden_tractor": {
+      "clip": "garden_tractor",
+      "enabled": true,
+      "height_in": 22,
+      "size_in": 120
+    },
+    "riding_mower_snow": {
+      "clip": "riding_mower_snow",
+      "enabled": true,
+      "height_in": 22,
+      "size_in": 120
+    },
+    "gas_fireplace": {
+      "clip": "gas_fireplace",
+      "enabled": true,
+      "height_in": 18,
+      "size_in": 40
+    },
+    "firepit": {
+      "clip": "firepit",
+      "enabled": true,
+      "height_in": 8,
+      "size_in": 40
+    },
+    "large_tv": {
+      "clip": "large_tv",
+      "enabled": true,
+      "height_in": 48,
+      "size_in": 48
+    },
+    "ceiling_fan": {
+      "clip": "ceiling_fan",
+      "enabled": true,
+      "height_in": 104,
+      "size_in": 72
+    },
+    "gas_grill": {
+      "clip": "gas_grill",
+      "enabled": true,
+      "height_in": 30,
+      "size_in": 60
+    }
+  }
+}
