@@ -1,5 +1,6 @@
 """The application main window: menus, toolbars, the scene<->model
 serialization bridge, IO, and all edit orchestration."""
+import copy
 import importlib.util
 
 from PyQt6 import sip  # noqa: F401
@@ -643,6 +644,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self._cameras_visible = True     # 0313: View ▸ Show cameras toggle
         self._site = {}                  # 0412: doc["site"] -- lat/lon + north_deg
         self._site_visible = True        # 0412: View ▸ Show north arrow toggle
+        self._exterior = None            # 0431 A1: doc["exterior"] -- art scheme
         self._north_item = None          # 0413: the on-plan North arrow (scene item)
         self._scenario = None            # 0417 (3a): the active sun-study scenario (lazy)
         self._scenario_path = None       # its file on disk, or None if never saved
@@ -3365,6 +3367,9 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             self._removals = [dict(e) for e in (state.get("removals") or [])]
             # 0412: the site datum is side-state too; rewind it with the plan.
             self._site = dict(state.get("site") or {})
+            # 0431 A1: the exterior-art scheme is side-state as well -- rewind
+            # it with the plan so undo/redo steps the scheme in lock-step.
+            self._exterior = copy.deepcopy(state.get("exterior"))
         finally:
             self._restoring = False
         self.refresh_site_marker()       # 0413: re-sync the on-plan North arrow

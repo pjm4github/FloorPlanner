@@ -99,7 +99,7 @@ class Opening(_Node):
     FIELDS: ClassVar = [("id", RAW), ("kind", RAW), ("code", RAW),
                         ("anchor", RAW), ("door_type", RAW), ("hinge", RAW),
                         ("swings_toward", RAW), ("sill_in", RAW),
-                        ("head_in", RAW), ("uid", RAW)]
+                        ("head_in", RAW), ("exterior", RAW), ("uid", RAW)]
     id: Any = _MISSING
     kind: Any = _MISSING
     code: Any = _MISSING
@@ -109,6 +109,7 @@ class Opening(_Node):
     swings_toward: Any = _MISSING
     sill_in: Any = _MISSING
     head_in: Any = _MISSING
+    exterior: Any = _MISSING             # 0431 A1 R3: per-item exterior-art override (raw)
     uid: Any = _MISSING                  # 0316: the persisted session label (O<n>)
 
 
@@ -118,7 +119,8 @@ class Wall(_Node):
                         ("type", RAW), ("left", RAW), ("right", RAW),
                         ("openings", _list(Opening)), ("thickness_in", RAW),
                         ("finish_left", RAW), ("finish_right", RAW),
-                        ("name", RAW), ("bound_to", RAW), ("uid", RAW)]
+                        ("name", RAW), ("bound_to", RAW),
+                        ("exterior", RAW), ("uid", RAW)]
     id: Any = _MISSING
     level: Any = _MISSING
     v1: Any = _MISSING
@@ -132,6 +134,7 @@ class Wall(_Node):
     finish_right: Any = _MISSING
     name: Any = _MISSING
     bound_to: Any = _MISSING    # 0296: {roof, part} for a `dormer` wall
+    exterior: Any = _MISSING    # 0431 A1 R3: per-item exterior-art override (raw)
     uid: Any = _MISSING         # 0316: the persisted session label (W<n>)
 
 
@@ -255,7 +258,7 @@ class Roof(_Node):
                         ("openings", RAW), ("hip_run_in", RAW),
                         ("end_overhang_in", RAW), ("wall_span_in", RAW),
                         ("box_half_in", RAW), ("dormer_walls", RAW),
-                        ("uid", RAW)]
+                        ("exterior", RAW), ("uid", RAW)]
     id: Any = _MISSING
     level: Any = _MISSING
     ridge: Any = _MISSING
@@ -294,6 +297,8 @@ class Roof(_Node):
     box_half_in: Any = _MISSING
     # 0296: which of a dormer's minted walls are on. OPTIONAL, omitted = all.
     dormer_walls: Any = _MISSING
+    # 0431 A1 R3: per-item exterior-art override (raw dict of overridden keys).
+    exterior: Any = _MISSING
     # 0316: the persisted session label (RF<n>), so a Find by number survives
     # save/open. OPTIONAL, omitted when the canonical id already recovers it.
     uid: Any = _MISSING
@@ -322,7 +327,8 @@ class Design(_Node):
                         ("groups", _list(Group)), ("reference_images", RAW),
                         ("annotations", RAW), ("roofs", _list(Roof)),
                         ("cameras", _list(Camera)), ("removals", RAW),
-                        ("site", RAW), ("provenance", Provenance)]
+                        ("site", RAW), ("provenance", Provenance),
+                        ("exterior", RAW)]
     format: Any = _MISSING
     version: Any = _MISSING
     units: Any = _MISSING
@@ -340,3 +346,4 @@ class Design(_Node):
     removals: Any = _MISSING          # 0394 Phase C: the removal audit log
     site: Any = _MISSING              # 0412: the geographic site (lat/lon + North)
     provenance: Any = _MISSING
+    exterior: Any = _MISSING          # 0431 A1: the exterior-art block (raw)
