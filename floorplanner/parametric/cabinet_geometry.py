@@ -135,7 +135,8 @@ TRIO_SHAPES = (("row", "One height, widths 2 : 3 : 4"),
                ("stepped", "Stepped: widths and heights 2 : 3 : 4"))
 TRIO_RATIO = (2.0, 3.0, 4.0)
 TUB_STYLES = (("alcove", "Alcove tub"), ("insert", "Fiberglass wall insert"),
-              ("walk_in", "Walk-in tub"), ("clawfoot", "Tub on feet"))
+              ("walk_in", "Walk-in tub"), ("clawfoot", "Tub on feet"),
+              ("soaker", "Freestanding soaker"))
 ENCLOSURES = (("none", "Open"), ("glass", "Glass doors"), ("curtain", "Curtain"))
 SHOWERS = (("none", "No shower"), ("single", "Showerhead"),
            ("multi", "Multiple showerheads"))
@@ -836,6 +837,9 @@ def normalize_state(state, preset=None):
             out["width_in"] = max(out["width_in"], 2.0 * out["gap_in"] + 18.0)
         elif model == "bathtub" and out["tub_style"] == "walk_in":
             out["height_in"] = max(out["height_in"], WALK_IN_H)
+            out["width_in"] = max(out["width_in"], 30.0)
+        elif model == "bathtub" and out["tub_style"] == "soaker":
+            out["height_in"] = max(out["height_in"], SOAKER_H)
         elif model == "gas_grill":
             built_in = out["grill_base"] == "built_in"
             if built_in:                           # a drop-in loses cart + shelves
@@ -2729,7 +2733,8 @@ def ceiling_fan_plan(st):
 
 # -- the tub -----------------------------------------------------------------
 SURROUND_Z = 78.0              # the top of a wall insert, a door, a curtain rod
-WALK_IN_H = 38.0
+WALK_IN_H = 40.0               # his drawing: a 40 in deep walk-in shell
+SOAKER_H = 24.0                # a freestanding soaker is a deep vessel
 
 
 def _tub_shell(parts, st, h):
@@ -2789,37 +2794,77 @@ def _tub_clawfoot(parts, st, h):
 
 
 def _tub_walk_in(parts, st, h, open_sign):
-    """A walk-in tub: a deep shell, a door through its open side, a seat at
-    the foot end and a grab bar."""
+    """A walk-in tub (his drawing): a deep ~40 in shell with a molded seat and
+    backrest at the head end, an inward door through the front (open) long side
+    with a ~6.5 in step-in sill, two grab bars, and a floor-level filler with a
+    temperature control at the foot."""
     w, length = st["width_in"], st["depth_in"]
     x0, x1 = -w / 2.0, w / 2.0
-    rim, floor = 3.0, 4.0
+    rim, floor, sill = 3.0, 4.0, 6.5
+    seat_f = rim + 1.5 + min(24.0, length * 0.40)       # the seat occupies the head end
     _add(parts, "floor", "porcelain", x0, x1, 0.0, length, 0.0, floor)
     _add(parts, "wall-head", "porcelain", x0, x1, 0.0, rim + 1.5, floor, h)
     _add(parts, "wall-foot", "porcelain", x0, x1, length - rim, length, floor, h)
-    wa, wb = (x0, x0 + rim) if open_sign > 0 else (x1 - rim, x1)     # the wall side
-    oa, ob = (x1 - rim, x1) if open_sign > 0 else (x0, x0 + rim)     # the door side
+    wa, wb = (x0, x0 + rim) if open_sign > 0 else (x1 - rim, x1)     # the solid long side
+    oa, ob = (x1 - rim, x1) if open_sign > 0 else (x0, x0 + rim)     # the door long side
     _add(parts, "wall-back", "porcelain", wa, wb, rim + 1.5, length - rim, floor, h)
-    d0, d1 = rim + 6.0, rim + 6.0 + min(20.0, length * 0.36)         # the doorway
+    d0 = seat_f + 3.0                                    # the inward door, bathing half
+    d1 = min(d0 + 20.0, length - rim - 2.0)
     _add(parts, "wall-door-a", "porcelain", oa, ob, rim + 1.5, d0, floor, h)
     _add(parts, "wall-door-b", "porcelain", oa, ob, d1, length - rim, floor, h)
-    _add(parts, "door-sill", "porcelain", oa, ob, d0, d1, floor, floor + 3.0)
+    _add(parts, "door-sill", "porcelain", oa, ob, d0, d1, floor, floor + sill)
     edge = x1 if open_sign > 0 else x0
-    back = -open_sign                           # from the open face, into the tub
-    la, lb = sorted((edge + back * 1.0, edge + back * 2.2))
-    _add(parts, "door", "porcelain", la, lb, d0 + 0.2, d1 - 0.2, floor + 3.0, h - 1.0)
-    ha, hb = sorted((edge + back * 0.3, edge + back * 1.0))
-    _add(parts, "door-hinge", "hardware", ha, hb, d0 + 0.2, d0 + 1.4, floor + 3.0, h - 1.0)
-    _add(parts, "door-lever", "hardware", ha, hb, d1 - 4.5, d1 - 1.6,
-         floor + 18.0, floor + 19.4)
-    _add(parts, "seat", "porcelain", x0 + rim, x1 - rim, length - rim - 16.0,
-         length - rim, floor, 17.0)
-    ga, gb = (wa + rim, wa + rim + 1.2) if open_sign > 0 else (wb - rim - 1.2, wb - rim)
-    _add(parts, "grab-bar", "hardware", ga, gb, length * 0.3, length * 0.3 + 18.0,
-         h - 8.0, h - 6.8)
-    _oval(parts, "drain", "hardware", 0.0, rim + 8.0, 1.1, 1.1, floor, floor + 0.12, n=10)
-    _add(parts, "filler-post", "hardware", -0.7, 0.7, 1.2, 2.6, h, h + 5.0)
-    _add(parts, "filler-spout", "hardware", -0.55, 0.55, 1.2, rim + 4.5, h + 4.0, h + 5.0)
+    inward = -open_sign                         # from the open face, into the tub
+    la, lb = sorted((edge + inward * 1.0, edge + inward * 2.4))
+    _add(parts, "door", "porcelain", la, lb, d0 + 0.3, d1 - 0.3, floor + sill, h - 1.0)
+    ha, hb = sorted((edge + inward * 0.3, edge + inward * 1.1))
+    _add(parts, "door-hinge", "hardware", ha, hb, d0 + 0.3, d0 + 1.6, floor + sill, h - 1.0)
+    _add(parts, "door-lever", "hardware", ha, hb, d1 - 4.6, d1 - 1.8,
+         floor + 20.0, floor + 21.6)
+    _add(parts, "seat", "porcelain", x0 + rim, x1 - rim, rim + 1.5, seat_f, floor, 17.5)
+    _add(parts, "seat-back", "porcelain", x0 + rim, x1 - rim, rim + 1.5, rim + 4.0,
+         17.5, h - 3.0)
+    gwa, gwb = (wb, wb + 1.2) if open_sign > 0 else (wa - 1.2, wa)   # grab bar, wall side
+    _add(parts, "grab-bar-wall", "hardware", min(gwa, gwb), max(gwa, gwb),
+         seat_f + 3.0, seat_f + 21.0, h - 12.0, h - 10.8)
+    _add(parts, "grab-bar-head", "hardware", x0 + rim + 2.0, x1 - rim - 2.0,
+         rim + 2.2, rim + 3.4, 24.0, 25.2)
+    _oval(parts, "drain", "hardware", 0.0, length - rim - 8.0, 1.1, 1.1, floor,
+          floor + 0.12, n=10)
+    _add(parts, "filler-post", "hardware", -0.7, 0.7, length - rim - 2.6,
+         length - rim - 1.2, floor, h + 4.0)
+    _add(parts, "filler-spout", "hardware", -0.55, 0.55, length - rim - 6.0,
+         length - rim - 1.2, h + 3.0, h + 4.0)
+    gi = 1.0 if open_sign > 0 else -1.0
+    _oval(parts, "temp-control", "hardware", 4.0 * gi, length - rim - 1.0, 1.4, 1.4,
+          30.0, 33.0, n=10)
+
+
+def _tub_soaker(parts, st, h):
+    """A freestanding soaker: a deep oval vessel on a low plinth, its back end
+    rising into a slipper backrest, with a floor-standing filler, a temperature
+    control and a hand shower at the head."""
+    w, length = st["width_in"], st["depth_in"]
+    rx, cf, rf = w / 2.0, (length + 2.0) / 2.0, (length - 2.0) / 2.0
+    base, wall = 2.0, 2.2
+    _oval(parts, "plinth", "porcelain", 0.0, cf, rx - 0.5, rf - 0.5, 0.0, base, n=22)
+    n = 22
+    for i in range(n):
+        a0, a1 = 2.0 * math.pi * i / n, 2.0 * math.pi * (i + 1) / n
+        ring = [(rx * math.cos(a0), cf + rf * math.sin(a0)),
+                (rx * math.cos(a1), cf + rf * math.sin(a1)),
+                ((rx - wall) * math.cos(a1), cf + (rf - wall) * math.sin(a1)),
+                ((rx - wall) * math.cos(a0), cf + (rf - wall) * math.sin(a0))]
+        sf = math.sin((a0 + a1) / 2.0)          # +1 at the foot, -1 at the head
+        top = h + (14.0 if sf > 0.55 else 0.0)  # the slipper back rises at the foot
+        _ring(parts, f"shell-{i + 1}", "porcelain", ring, base, top)
+    _oval(parts, "floor", "porcelain", 0.0, cf, rx - wall, rf - wall, base, base + 3.0, n=22)
+    _oval(parts, "drain", "hardware", 0.0, cf - rf * 0.5, 1.1, 1.1, base + 3.0,
+          base + 3.12, n=10)
+    _add(parts, "filler-riser", "hardware", -0.7, 0.7, 0.0, 1.4, 0.0, h + 8.0)
+    _add(parts, "filler-spout", "hardware", -0.55, 0.55, 0.6, 7.0, h + 7.0, h + 8.0)
+    _oval(parts, "temp-control", "hardware", 2.8, 1.4, 1.5, 1.5, h - 4.0, h - 1.0, n=10)
+    _add(parts, "hand-shower", "hardware", -4.2, -2.8, 0.4, 1.8, h - 8.0, h - 2.0)
 
 
 def _bathtub(parts, st):
@@ -2834,6 +2879,8 @@ def _bathtub(parts, st):
         _tub_clawfoot(parts, st, h)
     elif style == "walk_in":
         _tub_walk_in(parts, st, h, open_sign)
+    elif style == "soaker":
+        _tub_soaker(parts, st, h)
     else:
         _tub_shell(parts, st, h)
     wall_x = x0 if open_sign > 0 else x1

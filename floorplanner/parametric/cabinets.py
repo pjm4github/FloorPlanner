@@ -428,8 +428,9 @@ class CabinetKind(ParametricKind):
             return [
                 ParamSpec("tub_style", "Tub", ENUM, d["tub_style"],
                           choices=cg.TUB_STYLES,
-                          tooltip="A walk-in tub is at least 38 in deep; a tub "
-                                  "on feet stands clear of the walls."),
+                          tooltip="A walk-in tub is at least 40 in deep, with a "
+                                  "door and a seat; a tub on feet and a "
+                                  "freestanding soaker stand clear of the walls."),
                 ParamSpec("shower", "Shower", ENUM, d["shower"],
                           choices=cg.SHOWERS,
                           tooltip="Multiple: a wall head, a rain head, a hand "

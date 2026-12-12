@@ -143,9 +143,10 @@ def test_tub_styles():
     walk = _st("bathtub", tub_style="walk_in")
     assert walk["height_in"] == cg.WALK_IN_H
     named = _by(cg.cabinet_parts(walk))
-    assert {"door", "door-sill", "door-lever", "seat", "grab-bar"} <= set(named)
+    assert {"door", "door-sill", "door-lever", "seat",
+            "grab-bar-wall"} <= set(named)
     assert _ext([named["door"]], 0)[1] <= 15.0 and _ext([named["door"]], 0)[0] > 10.0
-    assert named["seat"].z1 == 17.0
+    assert named["seat"].z1 == 17.5
     claw = _parts("bathtub", tub_style="clawfoot")
     assert sum(1 for p in claw if p.name.startswith("claw-")) == 4
     shell = [p for p in claw if p.name.startswith("shell-")]
