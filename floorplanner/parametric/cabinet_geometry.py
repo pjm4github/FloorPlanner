@@ -115,7 +115,7 @@ ISLAND_SLOTS = (
      {"appliance": "microwave_drawer"}),
 )
 # 0338: fixtures built from parts -- what each is, and what its dialog offers.
-FIXTURE_MODELS = ("toilet", "bathtub", "bookshelf", "fireplace", "grab_bar",
+FIXTURE_MODELS = ("toilet", "bathtub", "shower", "bookshelf", "fireplace", "grab_bar",
                   "desk", "office_chair", "office_set",
                   "pedal_bin", "dog_crate", "sofa_table",
                   # 0376
@@ -140,6 +140,13 @@ TUB_STYLES = (("alcove", "Alcove tub"), ("insert", "Fiberglass wall insert"),
 ENCLOSURES = (("none", "Open"), ("glass", "Glass doors"), ("curtain", "Curtain"))
 SHOWERS = (("none", "No shower"), ("single", "Showerhead"),
            ("multi", "Multiple showerheads"))
+# 0435: the parametric shower enclosure (shared with the wet room)
+SHOWER_WALLS = (("alcove", "Three tiled walls"), ("corner", "Two tiled walls"),
+                ("glass", "Glass on three sides"))
+SHOWER_HEADS = (("wall", "Wall head"), ("rain", "Rain head"),
+                ("both", "Rain and hand"))
+SHOWER_DOORS = (("none", "Open (no door)"), ("pivot", "Pivot glass door"),
+                ("slider", "Sliding glass door"))
 ART_STYLES = (("abstract", "Abstract"), ("landscape", "Landscape"),
               ("botanical", "Botanical"), ("mono", "Black and white"))
 VASE_FILLS = (("branches", "Branches"), ("empty", "Empty"))
@@ -358,6 +365,17 @@ PRESETS = {
                "depth_in": 28, "height_in": 30},
     "bathtub": {"type": "fixture", "model": "bathtub", "width_in": 30,
                 "depth_in": 60, "height_in": 20},
+    # 0435: the showers become one parametric enclosure fixture (model "shower");
+    # footprint + height agree with the catalog so the generator validates.
+    "shower": {"type": "fixture", "model": "shower", "width_in": 36,
+               "depth_in": 36, "height_in": 78, "walls": "alcove",
+               "door": "pivot", "surround": "tile"},
+    "walk_in_shower": {"type": "fixture", "model": "shower", "width_in": 60,
+                       "depth_in": 42, "height_in": 78, "walls": "corner",
+                       "door": "none", "bench": True, "surround": "tile"},
+    "glass_shower": {"type": "fixture", "model": "shower", "width_in": 60,
+                     "depth_in": 48, "height_in": 78, "walls": "glass",
+                     "door": "pivot", "surround": "tile"},
     "bookshelf": {"type": "fixture", "model": "bookshelf", "width_in": 36,
                   "depth_in": 12, "height_in": 72},
     "gas_fireplace": {"type": "fixture", "model": "fireplace", "width_in": 48,
@@ -524,6 +542,8 @@ STATE_DEFAULTS = {
     "bed": True,
     # 0376
     "tub_style": "alcove", "enclosure": "none", "shower": "none",
+    # 0435: the parametric shower enclosure
+    "walls": "alcove", "head": "wall", "door": "pivot", "bench": False,
     "art": "abstract", "vase_fill": "branches",
     "species": "fig",            # 0398 §3.6 plant_floor; unions w/ tree species
     "trio_order": "ascending", "trio_shape": "row", "gap_in": 3.0,
@@ -570,6 +590,9 @@ _ENUMS = {
     "tub_style": tuple(k for k, _l in TUB_STYLES),
     "enclosure": tuple(k for k, _l in ENCLOSURES),
     "shower": tuple(k for k, _l in SHOWERS),
+    "walls": tuple(k for k, _l in SHOWER_WALLS),
+    "head": tuple(k for k, _l in SHOWER_HEADS),
+    "door": tuple(k for k, _l in SHOWER_DOORS),
     "art": tuple(k for k, _l in ART_STYLES),
     "vase_fill": tuple(k for k, _l in VASE_FILLS),
     # 0398 §3.6 plants + §3 landscape tree: one `species` enum, the union
@@ -840,6 +863,10 @@ def normalize_state(state, preset=None):
             out["width_in"] = max(out["width_in"], 30.0)
         elif model == "bathtub" and out["tub_style"] == "soaker":
             out["height_in"] = max(out["height_in"], SOAKER_H)
+        elif model == "shower":                   # a stall people can stand and turn in
+            out["width_in"] = min(max(out["width_in"], 30.0), 72.0)
+            out["depth_in"] = min(max(out["depth_in"], 30.0), 72.0)
+            out["height_in"] = min(max(out["height_in"], 72.0), 96.0)
         elif model == "gas_grill":
             built_in = out["grill_base"] == "built_in"
             if built_in:                           # a drop-in loses cart + shelves
@@ -2867,6 +2894,74 @@ def _tub_soaker(parts, st, h):
     _add(parts, "hand-shower", "hardware", -4.2, -2.8, 0.4, 1.8, h - 8.0, h - 2.0)
 
 
+def _shower(parts, st):
+    """A parametric shower enclosure (shared by the standalone showers and the
+    wet room): a pan with a front curb; tiled and/or glass walls per `walls`
+    (the back is always the tiled plumbing wall); a head (`wall`/`rain`/`both`)
+    and a valve on the back; an optional glass door (`pivot`/`slider`) in the
+    front opening; and an optional tiled bench. `hand` is the open/door side;
+    `surround` is the tile material."""
+    w, d, h = st["width_in"], st["depth_in"], st["height_in"]
+    x0, x1 = -w / 2.0, w / 2.0
+    walls, door, head = st["walls"], st["door"], st["head"]
+    open_sign = 1.0 if st["hand"] == "right" else -1.0    # +1: the opening is on +x
+    wt, gt, curb = 1.6, 0.5, 3.5
+    _add(parts, "pan", "porcelain", x0, x1, 0.0, d, 0.0, 1.0)
+    _add(parts, "curb", "porcelain", x0, x1, d - 2.0, d, 0.0, curb)
+    _add(parts, "wall-back", "surround", x0, x1, 0.0, wt, 0.0, h)
+    _add(parts, "drain", "hardware", -1.4, 1.4, d - 10.0, d - 7.2, 1.0, 1.15)
+    if walls == "alcove":
+        l_glass = r_glass = False
+    elif walls == "glass":
+        l_glass = r_glass = True
+    else:                                   # corner: the open side glass, the other tiled
+        l_glass, r_glass = (open_sign < 0), (open_sign > 0)
+    if l_glass:
+        _add(parts, "glass-left", "glass", x0, x0 + gt, wt, d - gt, curb, h)
+    else:
+        _add(parts, "wall-left", "surround", x0, x0 + wt, 0.0, d, 0.0, h)
+    if r_glass:
+        _add(parts, "glass-right", "glass", x1 - gt, x1, wt, d - gt, curb, h)
+    else:
+        _add(parts, "wall-right", "surround", x1 - wt, x1, 0.0, d, 0.0, h)
+    opening = min(0.52 * w, 30.0)           # the entry, on the hand side
+    ga, gb = (x1 - opening, x1) if open_sign > 0 else (x0, x0 + opening)
+    if ga > x0 + 0.1:
+        _add(parts, "glass-front-a", "glass", x0, ga, d - gt, d, curb, h)
+    if gb < x1 - 0.1:
+        _add(parts, "glass-front-b", "glass", gb, x1, d - gt, d, curb, h)
+    if door == "pivot":
+        _add(parts, "door", "glass", ga, gb, d - gt - 0.7, d - 0.2, curb, h - 0.5)
+        hx = ga if open_sign > 0 else gb
+        _add(parts, "door-hinge", "hardware", hx - 0.4, hx + 0.4, d - gt - 1.0,
+             d - 0.1, curb, h - 0.5)
+        px = gb - 1.6 if open_sign > 0 else ga + 0.8
+        _add(parts, "door-pull", "hardware", px - 0.4, px + 0.4, d - gt - 2.2,
+             d - gt - 0.7, curb + 30.0, curb + 42.0)
+    elif door == "slider":
+        _add(parts, "slide-rail", "hardware", x0, x1, d - 1.1, d - 0.5, h - 2.2, h - 1.2)
+        _add(parts, "door", "glass", ga, gb, d - 1.4, d - 0.9, curb, h - 2.2)
+        px = gb - 1.6 if open_sign > 0 else ga + 0.8
+        _add(parts, "door-pull", "hardware", px - 0.4, px + 0.4, d - 1.4, d - 0.5,
+             curb + 30.0, curb + 42.0)
+    if head in ("wall", "both"):
+        _add(parts, "head-arm", "hardware", -0.4, 0.4, wt, wt + 9.0, h - 10.0, h - 9.2)
+        _oval(parts, "wall-head", "hardware", 0.0, wt + 9.5, 3.2, 3.2, h - 10.6,
+              h - 9.2, n=12)
+    if head in ("rain", "both"):
+        _add(parts, "rain-arm", "hardware", -0.4, 0.4, wt, d * 0.42, h - 0.9, h - 0.5)
+        _oval(parts, "rain-head", "hardware", 0.0, d * 0.42, 5.0, 5.0, h - 1.5,
+              h - 0.7, n=14)
+    _add(parts, "valve", "hardware", -2.6, 2.6, wt, wt + 0.7, 44.0, 50.0)
+    _add(parts, "valve-handle", "hardware", -1.0, 1.0, wt + 0.7, wt + 2.2, 46.0, 48.0)
+    if st["bench"]:
+        if open_sign > 0:                   # open on +x -> bench against the -x wall
+            bx0, bx1 = x0 + wt, x0 + wt + 16.0
+        else:
+            bx0, bx1 = x1 - wt - 16.0, x1 - wt
+        _add(parts, "bench", "surround", bx0, bx1, wt, wt + 15.0, 0.0, 18.0)
+
+
 def _bathtub(parts, st):
     """A tub by its `tub_style`, with whatever `shower` and `enclosure` say.
     The head (the filler) is at f = 0; `hand` is the long side that stands
@@ -3546,7 +3641,7 @@ def _firepit(parts, st):
                                (5.0, 5.0, 10.0 + i), seed + 50 + i, rough=0.4))
 
 
-_FIXTURE_BUILDERS = {"toilet": _toilet, "bathtub": _bathtub,
+_FIXTURE_BUILDERS = {"toilet": _toilet, "bathtub": _bathtub, "shower": _shower,
                      "corner_desk": _corner_desk, "armchair": _armchair,
                      "wicker_seat": _wicker_seat, "wicker_table": _wicker_table,
                      "umbrella_table": _umbrella_table, "wall_tv": _wall_tv,

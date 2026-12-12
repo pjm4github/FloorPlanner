@@ -590,15 +590,19 @@ def test_a_sofa_is_a_SEAT_WITH_A_BACK_not_a_slab(fp3d, manifest):
 
 def test_an_unannotated_nested_shape_is_still_DROPPED(fp3d):
     """Decoration that states no height would extrude to the body's own height
-    and z-fight the face it sits on. `shower`'s inner unfilled shapes (the
-    diagonal lines, the drain circle) carry no fill and no `data-h`, so they
-    stay dropped -- the body plus its (filled, annotated, 2026-08-16 redraw)
-    door leaf is two plain boxes, not more: 12 triangles each, not one more
-    per piece of decoration that would z-fight if it were not dropped."""
-    model = fp3d.build_model(_doc("shower"))
+    and z-fight the face it sits on. `sauna`'s inner unfilled shapes (the two
+    bench outlines, the heater circle, the door-sill line) carry no fill and no
+    `data-h`, so they stay dropped -- the body plus its one filled, `data-h`
+    box is two plain boxes, not more: 12 triangles each, not one more per piece
+    of decoration that would z-fight if it were not dropped.
+
+    (0435: `shower` used to be this example; it became a parametric fixture,
+    whose 3D is built from parts rather than extruded from this SVG, so `sauna`
+    -- still an SVG-extruded enclosure -- carries the invariant now.)"""
+    model = fp3d.build_model(_doc("sauna"))
     tris = sum(len(m.faces) for m in model.meshes
                if m.name.startswith("furnishings:"))
-    assert tris == 24, f"expected the body plus its door leaf, got {tris} triangles"
+    assert tris == 24, f"expected the body plus its annotated box, got {tris} triangles"
 
 
 def test_the_annotation_carries_A_HEIGHT_AND_NOTHING_ELSE(manifest):

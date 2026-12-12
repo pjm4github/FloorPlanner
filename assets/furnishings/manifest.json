@@ -1048,7 +1048,16 @@
     "material": "glass",
     "region_material": null,
     "side_file": null,
-    "cabinet": null,
+    "cabinet": {
+      "type": "fixture",
+      "model": "shower",
+      "width_in": 36,
+      "depth_in": 36,
+      "height_in": 78,
+      "walls": "alcove",
+      "door": "pivot",
+      "surround": "tile"
+    },
     "price": 700.0
   },
   {
@@ -1064,7 +1073,17 @@
     "material": "glass",
     "region_material": "stone",
     "side_file": null,
-    "cabinet": null,
+    "cabinet": {
+      "type": "fixture",
+      "model": "shower",
+      "width_in": 60,
+      "depth_in": 42,
+      "height_in": 78,
+      "walls": "corner",
+      "door": "none",
+      "bench": true,
+      "surround": "tile"
+    },
     "price": 2500.0
   },
   {
@@ -1080,7 +1099,16 @@
     "material": "glass",
     "region_material": null,
     "side_file": null,
-    "cabinet": null,
+    "cabinet": {
+      "type": "fixture",
+      "model": "shower",
+      "width_in": 60,
+      "depth_in": 48,
+      "height_in": 78,
+      "walls": "glass",
+      "door": "pivot",
+      "surround": "tile"
+    },
     "price": 3000.0
   },
   {

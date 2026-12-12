@@ -445,6 +445,28 @@ class CabinetKind(ParametricKind):
                 size("depth_in", "Length", 48.0, 84.0, 6.0),
                 size("width_in", "Width", 26.0, 48.0),
                 size("height_in", "Rim height", 12.0, 48.0), colour]
+        if model == "shower":
+            return [
+                ParamSpec("walls", "Walls", ENUM, d["walls"],
+                          choices=cg.SHOWER_WALLS,
+                          tooltip="Three tiled walls (alcove), two tiled walls "
+                                  "on a corner, or glass on three sides. The back "
+                                  "is always the tiled plumbing wall."),
+                ParamSpec("surround", "Tile", ENUM, d["surround"],
+                          choices=tuple((k, lbl) for k, lbl, _m in cg.SURROUNDS)),
+                ParamSpec("head", "Shower head", ENUM, d["head"],
+                          choices=cg.SHOWER_HEADS,
+                          tooltip="A wall head, a ceiling rain head, or a rain "
+                                  "head with a hand shower."),
+                ParamSpec("door", "Door", ENUM, d["door"], choices=cg.SHOWER_DOORS),
+                ParamSpec("hand", "Open side", ENUM, d["hand"],
+                          choices=(("left", "Left"), ("right", "Right")),
+                          tooltip="The side the door/opening is on; the opposite "
+                                  "side carries the tiled wall and the bench."),
+                ParamSpec("bench", "Bench", BOOL, d["bench"]),
+                size("width_in", "Width", 30.0, 72.0),
+                size("depth_in", "Depth", 30.0, 72.0),
+                size("height_in", "Height", 72.0, 96.0), colour]
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))
@@ -927,7 +949,7 @@ class CabinetKind(ParametricKind):
                      else f"{_fmt(src['pos'][2])} in above the floor"),
                     ("Ceiling here", f"{_fmt(derived['ceiling'])} in")]
         if st["type"] == "fixture":
-            name = {"toilet": "Toilet", "bathtub": "Bathtub",
+            name = {"toilet": "Toilet", "bathtub": "Bathtub", "shower": "Shower",
                     "bookshelf": "Bookshelf", "fireplace": "Gas fireplace",
                     "grab_bar": "Grab bar", "desk": "Desk",
                     "office_chair": "Office chair",

@@ -481,17 +481,16 @@ FURNISHINGS = [
      [R(0.75, 0.75, 28.5, 58.5, 2.5, sw=1.2),
       R(3.5, 3.5, 23, 53, 8, "#ffffff", 0.8, top=4),   # the well
       Ci(15, 10, 1.5, "none", 0.6)]),
+    # 0435: the three showers are now parametric fixtures (cabinet model
+    # "shower", built by cabinet_geometry._shower) -- so these SVGs are PLAN
+    # SYMBOLS ONLY and carry no `top=`/`data-h` 3D annotation; the dialog's
+    # walls/head/door/bench own the geometry. The door leaf etc. stay as 2D
+    # decoration.
     ("shower", "Shower 36\"", "Bathroom", 36, 36,
      [R(0.75, 0.75, 34.5, 34.5, 1, sw=1.2), R(3, 3, 30, 30, 1, "none", 0.6),
       L(3, 3, 33, 33, 0.4), L(33, 3, 3, 33, 0.4),
       Ci(18, 18, 1.8, "none", 0.7),
-      # hinged door leaf, swung proud of the front opening -- a BESIDE part
-      # (its centroid sits outside the body ring), not a nested region, so
-      # it shares the body's own glass material and is never occluded by it
-      # (0032-report.md SS4: a region enclosed by translucent glass does not
-      # composite -- D76 -- but a beside part standing next to the body,
-      # never inside it, is not that case)
-      R(4, 34.6, 27, 2.6, 0.4, top=76)]),
+      R(4, 34.6, 27, 2.6, 0.4)]),
     ("walk_in_shower", "Luxury Walk-in Shower", "Bathroom", 60, 42,
      [R(0.75, 0.75, 58.5, 40.5, 1.5, sw=1.2),               # tiled enclosure
       # faint tile grout grid
@@ -499,7 +498,7 @@ FURNISHINGS = [
       L(45, 0.75, 45, 41.25, 0.3),
       L(0.75, 14, 59.25, 14, 0.3), L(0.75, 28, 59.25, 28, 0.3),
       # built-in bench seat at the left end
-      R(2.5, 2.5, 11, 37, 1.2, "#ffffff", 0.8, top=18),
+      R(2.5, 2.5, 11, 37, 1.2, "#ffffff", 0.8),
       L(13.5, 2.5, 13.5, 39.5, 0.5),
       # ceiling rainfall head (centre) plus a hand shower and valve trim
       Ci(37, 21, 7.5, "none", 0.7), Ci(37, 21, 2.2, "none", 0.5),
@@ -514,10 +513,8 @@ FURNISHINGS = [
       # stall door (shower's), which is its own categorical mark rather
       # than a copy of either. Near full height, not a low curb -- a curb
       # this shallow (originally 4in) read as barely a seam at the render's
-      # own camera angle; the bench (a NESTED region) is correct and still
-      # invisible through the glass body (D76), so identity cannot rest on
-      # it alone
-      R(31, 41.0, 27.5, 1.8, 0.3, top=74)]),
+      # own camera angle
+      R(31, 41.0, 27.5, 1.8, 0.3)]),
     ("glass_shower", "Luxury Glass Shower 5' x 4'", "Bathroom", 60, 48,
      [# floor-to-ceiling glass enclosure -- ONE FILLED BODY (was four
       # boundary lines with a gap for the door: no closed fill anywhere,
@@ -530,8 +527,8 @@ FURNISHINGS = [
       # frameless glass door swinging in from the front opening
       L(34, 47, 34, 24, 1.3),
       Pth("M 11 47 A 23 23 0 0 1 34 24", "none", 0.6),
-      # the door leaf itself -- a BESIDE part, same reason as shower's
-      R(11, 46.4, 23, 2.6, 0.3, top=76),
+      # the door leaf itself, 2D decoration
+      R(11, 46.4, 23, 2.6, 0.3),
       # ceiling rainfall head over the centre, with a tile grid in the head
       R(28, 13, 18, 18, 1, "none", 0.7),
       L(33, 13, 33, 31, 0.3), L(37, 13, 37, 31, 0.3), L(41, 13, 41, 31, 0.3),
