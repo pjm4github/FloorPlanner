@@ -115,7 +115,7 @@ ISLAND_SLOTS = (
      {"appliance": "microwave_drawer"}),
 )
 # 0338: fixtures built from parts -- what each is, and what its dialog offers.
-FIXTURE_MODELS = ("toilet", "bathtub", "shower", "bookshelf", "fireplace", "grab_bar",
+FIXTURE_MODELS = ("toilet", "bathtub", "shower", "wet_room", "bookshelf", "fireplace", "grab_bar",
                   "desk", "office_chair", "office_set",
                   "pedal_bin", "dog_crate", "sofa_table",
                   # 0376
@@ -147,6 +147,17 @@ SHOWER_HEADS = (("wall", "Wall head"), ("rain", "Rain head"),
                 ("both", "Rain and hand"))
 SHOWER_DOORS = (("none", "Open (no door)"), ("pivot", "Pivot glass door"),
                 ("slider", "Sliding glass door"))
+# 0436: the wet room -- a self-contained composite (the shower enclosure engine
+# plus a freestanding tub). One wall is FIXED (the plumbing wall: it carries the
+# shower head and is marked with a blue dot); the other three are tuneable. Every
+# wall picks a TYPE -- tile, glass, or a fiberglass panel. The door is an opening
+# cut in one of the three tuneable walls, drawn by the item, not a structural one.
+WETROOM_SIDES = ("front", "back", "left", "right")
+WALL_TYPES = (("tile", "Tile"), ("glass", "Glass"), ("panel", "Fiberglass panel"))
+DOOR_TYPES = (("doorway", "Open doorway"), ("left_hand", "Left-hand"),
+              ("right_hand", "Right-hand"), ("slider", "Sliding"))
+WETROOM_SIDE_CHOICES = (("front", "Front"), ("back", "Back"),
+                        ("left", "Left"), ("right", "Right"))
 ART_STYLES = (("abstract", "Abstract"), ("landscape", "Landscape"),
               ("botanical", "Botanical"), ("mono", "Black and white"))
 VASE_FILLS = (("branches", "Branches"), ("empty", "Empty"))
@@ -192,7 +203,10 @@ MATERIALS = {
     "cab_navy":     {"colour": [0.13, 0.19, 0.32, 1.0], "roughness": 0.50, "metalness": 0.0},
     "cab_sage":     {"colour": [0.54, 0.60, 0.49, 1.0], "roughness": 0.50, "metalness": 0.0},
     "cabinet_kick": {"colour": [0.10, 0.10, 0.10, 1.0], "roughness": 0.80, "metalness": 0.0},
-    "cabinet_glass": {"colour": [0.70, 0.80, 0.84, 1.0], "roughness": 0.08, "metalness": 0.2},
+    # 0436: enclosure glass -- semi-transparent (you see through it) with a sharp
+    # reflective sheen (low roughness -> a bright specular highlight off the sun).
+    # alpha < 1 makes the viewer's PrincipledMaterial render it in Blend mode.
+    "cabinet_glass": {"colour": [0.70, 0.80, 0.84, 0.3], "roughness": 0.05, "metalness": 0.2},
     "mirror_glass":  {"colour": [0.78, 0.82, 0.85, 1.0], "roughness": 0.04, "metalness": 0.95},
     "ct_marble":    {"colour": [0.91, 0.91, 0.89, 1.0], "roughness": 0.20, "metalness": 0.0},
     "ct_tile":      {"colour": [0.80, 0.77, 0.70, 1.0], "roughness": 0.35, "metalness": 0.0},
@@ -376,6 +390,9 @@ PRESETS = {
     "glass_shower": {"type": "fixture", "model": "shower", "width_in": 60,
                      "depth_in": 48, "height_in": 78, "walls": "glass",
                      "door": "pivot", "surround": "tile"},
+    # 0436: the wet room -- a composite; height_in is the wall height.
+    "wet_room": {"type": "fixture", "model": "wet_room", "width_in": 96,
+                 "depth_in": 66, "height_in": 90, "surround": "tile"},
     "bookshelf": {"type": "fixture", "model": "bookshelf", "width_in": 36,
                   "depth_in": 12, "height_in": 72},
     "gas_fireplace": {"type": "fixture", "model": "fireplace", "width_in": 48,
@@ -544,6 +561,15 @@ STATE_DEFAULTS = {
     "tub_style": "alcove", "enclosure": "none", "shower": "none",
     # 0435: the parametric shower enclosure
     "walls": "alcove", "head": "wall", "door": "pivot", "bench": False,
+    # 0436: the wet room -- one fixed wall (plumbing + shower head + blue dot)
+    # and three tuneable walls; each wall tile / glass / fiberglass panel.
+    "fixed_side": "back",
+    "type_front": "glass", "type_back": "tile", "type_left": "tile",
+    "type_right": "tile", "door_side": "front", "door_type": "slider",
+    "door_offset_in": 30.0, "door_width_in": 30.0,
+    "head_offset_in": 18.0, "head_height_in": 84.0,
+    "control_side": "back", "control_offset_in": 30.0,
+    "tub_length_in": 60.0, "tub_width_in": 32.0, "tub_x_in": 70.0, "tub_y_in": 33.0,
     "art": "abstract", "vase_fill": "branches",
     "species": "fig",            # 0398 §3.6 plant_floor; unions w/ tree species
     "trio_order": "ascending", "trio_shape": "row", "gap_in": 3.0,
@@ -593,6 +619,14 @@ _ENUMS = {
     "walls": tuple(k for k, _l in SHOWER_WALLS),
     "head": tuple(k for k, _l in SHOWER_HEADS),
     "door": tuple(k for k, _l in SHOWER_DOORS),
+    "fixed_side": WETROOM_SIDES,
+    "type_front": tuple(k for k, _l in WALL_TYPES),
+    "type_back": tuple(k for k, _l in WALL_TYPES),
+    "type_left": tuple(k for k, _l in WALL_TYPES),
+    "type_right": tuple(k for k, _l in WALL_TYPES),
+    "door_side": WETROOM_SIDES,
+    "door_type": tuple(k for k, _l in DOOR_TYPES),
+    "control_side": WETROOM_SIDES,
     "art": tuple(k for k, _l in ART_STYLES),
     "vase_fill": tuple(k for k, _l in VASE_FILLS),
     # 0398 §3.6 plants + §3 landscape tree: one `species` enum, the union
@@ -867,6 +901,26 @@ def normalize_state(state, preset=None):
             out["width_in"] = min(max(out["width_in"], 30.0), 72.0)
             out["depth_in"] = min(max(out["depth_in"], 30.0), 72.0)
             out["height_in"] = min(max(out["height_in"], 72.0), 96.0)
+        elif model == "wet_room":                 # a room-sized wet zone
+            out["width_in"] = min(max(out["width_in"], 48.0), 180.0)
+            out["depth_in"] = min(max(out["depth_in"], 48.0), 180.0)
+            out["height_in"] = min(max(out["height_in"], 78.0), 120.0)
+            out["door_width_in"] = min(max(out["door_width_in"], 24.0), 48.0)
+            out["tub_length_in"] = min(max(out["tub_length_in"], 40.0), 84.0)
+            out["tub_width_in"] = min(max(out["tub_width_in"], 26.0), 48.0)
+            for k in ("door_offset_in", "head_offset_in", "control_offset_in",
+                      "head_height_in", "tub_x_in", "tub_y_in"):
+                out[k] = max(out[k], 0.0)
+            # the door opens in one of the THREE tuneable walls, never the fixed
+            # (plumbing) wall
+            fixed = out["fixed_side"]
+            if out["door_side"] == fixed:
+                out["door_side"] = next(s for s in WETROOM_SIDES if s != fixed)
+            # the control valve slides along any wall that is NOT glass
+            if out["type_" + out["control_side"]] == "glass":
+                non_glass = [s for s in WETROOM_SIDES
+                             if out["type_" + s] != "glass"]
+                out["control_side"] = non_glass[0] if non_glass else fixed
         elif model == "gas_grill":
             built_in = out["grill_base"] == "built_in"
             if built_in:                           # a drop-in loses cart + shelves
@@ -1067,6 +1121,7 @@ def resolve_materials(st, room_style=None):
                 "sheen_gloss"):],
             "screen": "screen_glass", "device": "metal",
             "surround": _lookup(SURROUNDS, st.get("surround"), "stone"),
+            "panel": "sheen_matte#ecebe5",        # 0436: a fiberglass wall panel
             "hearth": "fp_hearth", "firebox": "fp_firebox", "log": "fp_log",
             "flame": ("light_emit#ff7a1a" if on else "fp_firebox"),
             "burner": "metal",
@@ -2894,6 +2949,244 @@ def _tub_soaker(parts, st, h):
     _add(parts, "hand-shower", "hardware", -4.2, -2.8, 0.4, 1.8, h - 8.0, h - 2.0)
 
 
+def _oval_vessel(parts, prefix, cx, cf, rx, rf, z0, top, wall=2.3, n=24):
+    """A hollow oval vessel (a freestanding tub / basin): a plinth, a shell ring
+    of trapezoid segments between an outer and an inner oval, and a basin floor
+    with a drain. Centred on (cx, cf) so it can stand anywhere in a footprint."""
+    _oval(parts, prefix + "-plinth", "porcelain", cx, cf, rx - 0.5, rf - 0.5,
+          z0, z0 + 2.0, n=n)
+    base = z0 + 2.0
+    for i in range(n):
+        a0, a1 = 2.0 * math.pi * i / n, 2.0 * math.pi * (i + 1) / n
+        ring = [(cx + rx * math.cos(a0), cf + rf * math.sin(a0)),
+                (cx + rx * math.cos(a1), cf + rf * math.sin(a1)),
+                (cx + (rx - wall) * math.cos(a1), cf + (rf - wall) * math.sin(a1)),
+                (cx + (rx - wall) * math.cos(a0), cf + (rf - wall) * math.sin(a0))]
+        _ring(parts, f"{prefix}-shell-{i + 1}", "porcelain", ring, base, top)
+    _oval(parts, prefix + "-floor", "porcelain", cx, cf, rx - wall, rf - wall,
+          base, base + 2.5, n=n)
+    _oval(parts, prefix + "-drain", "hardware", cx, cf, 1.1, 1.1, base + 2.5,
+          base + 2.62, n=10)
+
+
+def _wet_room(parts, st):
+    """A self-contained wet room: a tiled floor; four perimeter walls -- one
+    FIXED (the plumbing wall that carries the shower head) and three tuneable --
+    each tile / glass / fiberglass panel; a door opening (doorway / left-hand /
+    right-hand / slider) cut in one of the tuneable walls; a shower head + valve
+    on the fixed wall; and a freestanding oval tub placed by offset. Everything
+    is drawn by the item -- the glass and the door are NOT structural walls.
+    Reuses the enclosure vocabulary of `_shower` and the vessel of `_tub_soaker`."""
+    w, d, h = st["width_in"], st["depth_in"], st["height_in"]
+    x0, x1, f0, f1 = -w / 2.0, w / 2.0, 0.0, d
+    THICK = {"tile": 3.0, "panel": 2.0, "glass": 0.5}
+    ROLE = {"tile": "surround", "panel": "panel", "glass": "glass"}
+    _add(parts, "floor", "surround", x0, x1, f0, f1, 0.0, 0.5)
+    _oval(parts, "floor-drain", "hardware", 0.0, d * 0.5, 1.4, 1.4, 0.5, 0.62, n=12)
+
+    def side_len(side):
+        return w if side in ("front", "back") else d
+
+    def anchor(side, L):
+        # (x, f, inward_dx, inward_df) at length L from the wall's low end
+        if side == "front":
+            return (x0 + L, f0, 0.0, 1.0)
+        if side == "back":
+            return (x0 + L, f1, 0.0, -1.0)
+        if side == "left":
+            return (x0, f0 + L, 1.0, 0.0)
+        return (x1, f0 + L, -1.0, 0.0)
+
+    def band(side, la, lb, role, thick, z0, z1, name):
+        if side in ("front", "back"):
+            fa, fb = (f0, f0 + thick) if side == "front" else (f1 - thick, f1)
+            _add(parts, name, role, x0 + la, x0 + lb, fa, fb, z0, z1)
+        else:
+            xa, xb = (x0, x0 + thick) if side == "left" else (x1 - thick, x1)
+            _add(parts, name, role, xa, xb, f0 + la, f0 + lb, z0, z1)
+
+    def bar(ax, af, idx, idf, length, half, z0, z1, role, name):
+        # a bar from (ax, af) extending inward by `length`, half-width `half`
+        ex, ef = ax + idx * length, af + idf * length
+        if idx != 0.0:
+            xa, xb = sorted((ax, ex))
+            _add(parts, name, role, xa, xb, af - half, af + half, z0, z1)
+        else:
+            fa, fb = sorted((af, ef))
+            _add(parts, name, role, ax - half, ax + half, fa, fb, z0, z1)
+
+    fixed = st["fixed_side"]
+    door_side, door_type = st["door_side"], st["door_type"]
+    doff, dwid = st["door_offset_in"], st["door_width_in"]
+
+    # -- the four walls, with the door's opening cut from its (tuneable) side --
+    for side in WETROOM_SIDES:
+        wtype = st["type_" + side]
+        role, thick = ROLE[wtype], THICK[wtype]
+        length = side_len(side)
+        if side == door_side and side != fixed:
+            o0 = min(max(doff, 0.0), max(length - dwid, 0.0))
+            o1 = o0 + dwid
+            band(side, 0.0, o0, role, thick, 0.0, h, f"wall-{side}-a")
+            band(side, o1, length, role, thick, 0.0, h, f"wall-{side}-b")
+            if door_type == "doorway":          # a low threshold across the gap
+                band(side, o0, o1, "surround", thick, 0.0, 1.5, f"sill-{side}")
+        else:
+            band(side, 0.0, length, role, thick, 0.0, h, f"wall-{side}")
+
+    # -- the door leaf (glass in a glass wall, else a solid panel leaf) --------
+    length = side_len(door_side)
+    o0 = min(max(doff, 0.0), max(length - dwid, 0.0))
+    leaf = "glass" if st["type_" + door_side] == "glass" else "panel"
+    if door_type in ("left_hand", "right_hand"):
+        hinge_l = o0 if door_type == "left_hand" else o0 + dwid
+        ax, af, idx, idf = anchor(door_side, hinge_l)
+        bar(ax, af, idx, idf, dwid, 0.5, 0.0, h - 0.5, leaf, "door")
+        px, pf = ax + idx * dwid * 0.85, af + idf * dwid * 0.85
+        _add(parts, "door-pull", "hardware", px - 0.7, px + 0.7, pf - 0.7,
+             pf + 0.7, h * 0.45, h * 0.6)
+    elif door_type == "slider":
+        ax, af, idx, idf = anchor(door_side, o0)
+        if door_side in ("front", "back"):
+            foff = idf * 2.0
+            _add(parts, "door", leaf, x0 + o0, x0 + o0 + dwid,
+                 min(af + foff - 0.5, af + foff), max(af + foff - 0.5, af + foff),
+                 0.0, h - 0.5)
+        else:
+            xoff = idx * 2.0
+            _add(parts, "door", leaf, min(ax + xoff - 0.5, ax + xoff),
+                 max(ax + xoff - 0.5, ax + xoff), f0 + o0, f0 + o0 + dwid, 0.0, h - 0.5)
+
+    # -- the shower head (on the FIXED wall) + the valve (on a non-glass wall) --
+    head = st["head"]
+    hh = min(st["head_height_in"], h)
+    ax, af, idx, idf = anchor(fixed, min(max(st["head_offset_in"], 0.0),
+                                         side_len(fixed)))
+    if head in ("wall", "both"):
+        bar(ax, af, idx, idf, 9.0, 0.4, hh - 0.6, hh, "hardware", "head-arm")
+        hx, hf = ax + idx * 9.5, af + idf * 9.5
+        _oval(parts, "wall-head", "hardware", hx, hf, 3.2, 3.2, hh - 0.9, hh, n=12)
+    if head in ("rain", "both"):
+        bar(ax, af, idx, idf, 16.0, 0.4, h - 0.9, h - 0.5, "hardware", "rain-arm")
+        rx, rf = ax + idx * 16.0, af + idf * 16.0
+        _oval(parts, "rain-head", "hardware", rx, rf, 5.0, 5.0, h - 1.5, h - 0.7, n=14)
+    cside = st["control_side"]
+    cx, cf, cdx, cdf = anchor(cside, min(max(st["control_offset_in"], 0.0),
+                                         side_len(cside)))
+    bar(cx, cf, cdx, cdf, 1.4, 2.4, 44.0, 50.0, "hardware", "valve")
+    bar(cx, cf, cdx, cdf, 2.4, 0.9, 46.0, 48.0, "hardware", "valve-handle")
+
+    # -- the freestanding tub ----------------------------------------------
+    tlen, twid = st["tub_length_in"], st["tub_width_in"]
+    tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
+             x1 - twid / 2.0 - 1.0)
+    tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
+    _oval_vessel(parts, "tub", tx, tf, twid / 2.0, tlen / 2.0, 0.5, 21.0)
+    _add(parts, "tub-filler", "hardware", tx - 0.7, tx + 0.7,
+         tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 - 0.4, 0.0, 30.0)
+    _add(parts, "tub-spout", "hardware", tx - 0.55, tx + 0.55,
+         tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 + 3.0, 29.0, 30.0)
+
+
+# the plan frame of a wet-room side, as (along_unit, inward_unit, base_point):
+# `base + along * L` walks the wall from its low end; `inward` points into the room.
+def _wetroom_axes(side, x0, x1, f0, f1):
+    if side == "front":
+        return (1.0, 0.0), (0.0, 1.0), (x0, f0)
+    if side == "back":
+        return (1.0, 0.0), (0.0, -1.0), (x0, f1)
+    if side == "left":
+        return (0.0, 1.0), (1.0, 0.0), (x0, f0)
+    return (0.0, 1.0), (-1.0, 0.0), (x1, f0)      # right
+
+
+def wet_room_plan(st):
+    """0436: the wet-room plan symbol drawn from its parameters -- the footprint,
+    each wall by type (tile / panel solid, glass dashed), the door opening with
+    its swing or slider, the shower head and valve, the freestanding tub, and a
+    BLUE DOT on the fixed (plumbing) wall."""
+    w, d = st["width_in"], st["depth_in"]
+    x0, x1, f0, f1 = -w / 2.0, w / 2.0, 0.0, d
+    fixed, cside = st["fixed_side"], st["control_side"]
+    door_side, dtype = st["door_side"], st["door_type"]
+    doff, dwid = st["door_offset_in"], st["door_width_in"]
+    prims = [("outline", x0, f0, x1, f1)]
+
+    def pt(side, L):
+        along, _inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
+        return (bx + along[0] * L, bf + along[1] * L)
+
+    def seg(side, la, lb, op):
+        (x0a, f0a), (x1a, f1a) = pt(side, la), pt(side, lb)
+        prims.append((op, x0a, f0a, x1a, f1a))
+
+    for side in WETROOM_SIDES:
+        length = w if side in ("front", "back") else d
+        op = "dline" if st["type_" + side] == "glass" else "line"
+        if side == door_side and side != fixed:
+            o0 = min(max(doff, 0.0), max(length - dwid, 0.0))
+            o1 = o0 + dwid
+            seg(side, 0.0, o0, op)
+            seg(side, o1, length, op)
+            along, inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
+            if dtype == "doorway":
+                seg(side, o0, o1, "dline")                # the threshold
+            elif dtype == "slider":
+                # a panel sitting just inside the opening
+                sx0, sf0 = bx + along[0] * o0 + inward[0] * 2.0, \
+                    bf + along[1] * o0 + inward[1] * 2.0
+                sx1, sf1 = bx + along[0] * o1 + inward[0] * 2.0, \
+                    bf + along[1] * o1 + inward[1] * 2.0
+                prims.append(("line", sx0, sf0, sx1, sf1))
+            else:                                         # hinged: leaf + swing
+                hl = o0 if dtype == "left_hand" else o1
+                sgn = 1.0 if dtype == "left_hand" else -1.0
+                hx, hy = bx + along[0] * hl, bf + along[1] * hl
+                ox, oy = hx + inward[0] * dwid, hy + inward[1] * dwid
+                prims.append(("line", hx, hy, ox, oy))
+                for i in range(8):
+                    a0, a1 = math.pi / 2.0 * i / 8.0, math.pi / 2.0 * (i + 1) / 8.0
+                    p0 = (hx + (along[0] * sgn * math.cos(a0) + inward[0]
+                                * math.sin(a0)) * dwid,
+                          hy + (along[1] * sgn * math.cos(a0) + inward[1]
+                                * math.sin(a0)) * dwid)
+                    p1 = (hx + (along[0] * sgn * math.cos(a1) + inward[0]
+                                * math.sin(a1)) * dwid,
+                          hy + (along[1] * sgn * math.cos(a1) + inward[1]
+                                * math.sin(a1)) * dwid)
+                    prims.append(("dline", p0[0], p0[1], p1[0], p1[1]))
+        else:
+            seg(side, 0.0, length, op)
+
+    # the shower head on the fixed wall, the valve on the controls wall
+    for side, off, r in ((fixed, st["head_offset_in"], 2.6),
+                         (cside, st["control_offset_in"], 1.4)):
+        along, inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
+        length = w if side in ("front", "back") else d
+        L = min(max(off, 0.0), length)
+        cx = bx + along[0] * L + inward[0] * 3.0
+        cy = bf + along[1] * L + inward[1] * 3.0
+        prims.append(("dot", cx, cy, r))
+
+    # the floor drain, and the freestanding tub as a solid oval
+    prims.append(("dot", 0.0, d * 0.5, 1.4))
+    tlen, twid = st["tub_length_in"], st["tub_width_in"]
+    tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
+             x1 - twid / 2.0 - 1.0)
+    tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
+    prims.append(("poly", "solid",
+                  [(tx + twid / 2.0 * math.cos(2.0 * math.pi * i / 24),
+                    tf + tlen / 2.0 * math.sin(2.0 * math.pi * i / 24))
+                   for i in range(24)]))
+
+    # the BLUE DOT that marks the fixed (plumbing) wall
+    along, inward, (bx, bf) = _wetroom_axes(fixed, x0, x1, f0, f1)
+    L = (w if fixed in ("front", "back") else d) / 2.0
+    prims.append(("bluedot", bx + along[0] * L + inward[0] * 2.4,
+                  bf + along[1] * L + inward[1] * 2.4, 2.4))
+    return prims
+
+
 def _shower(parts, st):
     """A parametric shower enclosure (shared by the standalone showers and the
     wet room): a pan with a front curb; tiled and/or glass walls per `walls`
@@ -3642,6 +3935,7 @@ def _firepit(parts, st):
 
 
 _FIXTURE_BUILDERS = {"toilet": _toilet, "bathtub": _bathtub, "shower": _shower,
+                     "wet_room": _wet_room,
                      "corner_desk": _corner_desk, "armchair": _armchair,
                      "wicker_seat": _wicker_seat, "wicker_table": _wicker_table,
                      "umbrella_table": _umbrella_table, "wall_tv": _wall_tv,

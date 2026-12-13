@@ -467,6 +467,56 @@ class CabinetKind(ParametricKind):
                 size("width_in", "Width", 30.0, 72.0),
                 size("depth_in", "Depth", 30.0, 72.0),
                 size("height_in", "Height", 72.0, 96.0), colour]
+        if model == "wet_room":
+            sides = cg.WETROOM_SIDE_CHOICES
+            tile = tuple((k, lbl) for k, lbl, _m in cg.SURROUNDS)
+            return [
+                size("width_in", "Width", 48.0, 180.0),
+                size("depth_in", "Depth", 48.0, 180.0),
+                size("height_in", "Wall height", 78.0, 120.0),
+                ParamSpec("fixed_side", "Fixed wall", ENUM, d["fixed_side"],
+                          choices=sides,
+                          tooltip="The plumbing wall -- it carries the shower "
+                                  "head and is marked with a blue dot; the other "
+                                  "three walls are tuneable."),
+                ParamSpec("type_front", "Front wall", ENUM, d["type_front"],
+                          choices=cg.WALL_TYPES),
+                ParamSpec("type_back", "Back wall", ENUM, d["type_back"],
+                          choices=cg.WALL_TYPES),
+                ParamSpec("type_left", "Left wall", ENUM, d["type_left"],
+                          choices=cg.WALL_TYPES),
+                ParamSpec("type_right", "Right wall", ENUM, d["type_right"],
+                          choices=cg.WALL_TYPES),
+                ParamSpec("surround", "Tile", ENUM, d["surround"], choices=tile),
+                ParamSpec("door_side", "Door on", ENUM, d["door_side"],
+                          choices=sides,
+                          tooltip="The door opens in one of the three tuneable "
+                                  "walls (never the fixed wall)."),
+                ParamSpec("door_type", "Door", ENUM, d["door_type"],
+                          choices=cg.DOOR_TYPES,
+                          tooltip="An open doorway, a hinged (left/right-hand) "
+                                  "leaf, or a sliding panel."),
+                size("door_offset_in", "Door offset", 0.0, 160.0,
+                     tip="From the near end of that wall to the opening."),
+                size("door_width_in", "Door width", 24.0, 48.0),
+                ParamSpec("head", "Shower head", ENUM, d["head"],
+                          choices=cg.SHOWER_HEADS,
+                          tooltip="On the fixed wall; slide it with the head "
+                                  "offset below."),
+                size("head_offset_in", "Head offset", 0.0, 160.0,
+                     tip="Along the fixed wall, from its near end."),
+                size("head_height_in", "Head height", 48.0, 108.0),
+                ParamSpec("control_side", "Controls on", ENUM, d["control_side"],
+                          choices=sides,
+                          tooltip="The valve rides any wall that is NOT glass."),
+                size("control_offset_in", "Controls offset", 0.0, 160.0,
+                     tip="Along the controls wall, from its near end."),
+                size("tub_length_in", "Tub length", 40.0, 84.0),
+                size("tub_width_in", "Tub width", 26.0, 48.0),
+                size("tub_x_in", "Tub across", 0.0, 180.0,
+                     tip="Tub centre from the left wall."),
+                size("tub_y_in", "Tub along", 0.0, 180.0,
+                     tip="Tub centre from the front wall."), colour]
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))
@@ -785,6 +835,8 @@ class CabinetKind(ParametricKind):
             return {"prims": cg.pergola_plan(st)}
         if self.type == "fixture" and st["model"] == "gas_grill":
             return {"prims": cg.gas_grill_plan(st)}
+        if self.type == "fixture" and st["model"] == "wet_room":
+            return {"prims": cg.wet_room_plan(st)}
         if self.type == "fixture" and st["model"] == "ceiling_fan":
             return {"prims": cg.ceiling_fan_plan(st)}
         if self.type == "fixture" and st["model"] == "tree":
@@ -950,6 +1002,7 @@ class CabinetKind(ParametricKind):
                     ("Ceiling here", f"{_fmt(derived['ceiling'])} in")]
         if st["type"] == "fixture":
             name = {"toilet": "Toilet", "bathtub": "Bathtub", "shower": "Shower",
+                    "wet_room": "Wet room",
                     "bookshelf": "Bookshelf", "fireplace": "Gas fireplace",
                     "grab_bar": "Grab bar", "desk": "Desk",
                     "office_chair": "Office chair",

@@ -437,6 +437,13 @@ class FurnishingItem(QGraphicsItem):
                 painter.setPen(QPen(ink, 0.6))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawEllipse(pt(cx, cf), r, r)
+            elif op == "bluedot":
+                # 0436: a filled blue marker (the wet room's fixed wall)
+                _o, cx, cf, r = prim
+                blue = QColor(0, 110, 255)
+                painter.setPen(QPen(blue, 0.6))
+                painter.setBrush(QBrush(blue))
+                painter.drawEllipse(pt(cx, cf), r, r)
             elif op == "bulb":
                 _o, cx, cf, r = prim
                 painter.setPen(QPen(ink, 0.6))

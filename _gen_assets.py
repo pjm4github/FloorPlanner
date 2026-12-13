@@ -538,6 +538,22 @@ FURNISHINGS = [
       Ci(12, 7, 1.7, "none", 0.6), Ci(17, 7, 1.1, "none", 0.6),
       # linear drain along the back wall
       R(28, 4, 24, 2.4, 0.3, "none", 0.5), L(40, 4, 40, 6.4, 0.3)]),
+    # 0436: the wet room -- a parametric fixture (cabinet model "wet_room"); the
+    # 3D is built by cabinet_geometry._wet_room and the PLACED plan symbol by
+    # cabinet_geometry.wet_room_plan, so this is only the CATALOG THUMBNAIL (the
+    # default: a tiled back/left/right, a glass front with a sliding door, a
+    # freestanding tub, the shower head and valve, and a BLUE DOT on the fixed
+    # back wall -- the plumbing wall that carries the head).
+    ("wet_room", "Wet Room", "Bathroom", 96, 66,
+     [R(1, 1, 94, 64, 1.5, FILL, 1.0),
+      L(1, 2, 95, 2, 2.2),                                 # tiled back (fixed)
+      L(2, 1, 2, 65, 2.2), L(94, 1, 94, 65, 2.2),          # tiled left + right
+      L(1, 64, 95, 64, 0.6), L(30, 62, 60, 62, 0.9),       # glass front + slider
+      El(70, 33, 16, 30, "#ffffff", 1.0), El(70, 33, 13, 27, "none", 0.4),
+      Ci(18, 4.5, 2.2, "none", 0.7),                       # shower head
+      Ci(48, 4.5, 1.2, "none", 0.5),                       # valve
+      Ci(48, 33, 1.4, "none", 0.6),                        # floor drain
+      Ci(48, 3, 2.3, "#006eff", 0)]),                      # fixed-wall blue dot
     ("toilet", "Toilet", "Bathroom", 20, 28,
      [R(2, 0.75, 16, 7, 1.5, FILL, 1),
       El(10, 17.5, 7.5, 9.5, "#ffffff", 1), El(10, 18, 5.5, 7, "none", 0.5)]),
@@ -1080,6 +1096,7 @@ SOLIDS = {
     "shower":                 (78,      0, "enclosure", "glass"),
     "walk_in_shower":         (78,      0, "enclosure", "glass",     "stone"),
     "glass_shower":           (78,      0, "enclosure", "glass"),
+    "wet_room":               (90,      0, "box",       "glass"),
     "toilet":                 (30,      0, "box",       "porcelain"),
     "grab_bar":               (3,      32, "box",       "metal"),
     "vanity":                 (34,      0, "box",       "wood"),
@@ -2131,7 +2148,7 @@ def main():
         ("Bedroom", ["bed_king", "bed_queen", "bed_full", "bed_twin",
                      "nightstand", "dresser", "wardrobe", "armchair",
                      "tv_stand", "desk", "office_chair", "bookshelf"]),
-        ("Bathroom", ["bathtub", "shower", "walk_in_shower", "glass_shower",
+        ("Bathroom", ["wet_room", "bathtub", "shower", "walk_in_shower", "glass_shower",
                       "toilet", "vanity", "vanity_24", "vanity_36", "vanity_48",
                       "medicine_cabinet", "vanity_mirror", "grab_bar"]),
         ("Laundry", ["washer", "dryer"]),

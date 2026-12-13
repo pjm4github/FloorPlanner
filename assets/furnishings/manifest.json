@@ -1112,6 +1112,29 @@
     "price": 3000.0
   },
   {
+    "id": "wet_room",
+    "name": "Wet Room",
+    "category": "Bathroom",
+    "file": "wet_room.svg",
+    "width_in": 96,
+    "depth_in": 66,
+    "height_in": 90,
+    "elevation_in": 0,
+    "form": "box",
+    "material": "glass",
+    "region_material": null,
+    "side_file": null,
+    "cabinet": {
+      "type": "fixture",
+      "model": "wet_room",
+      "width_in": 96,
+      "depth_in": 66,
+      "height_in": 90,
+      "surround": "tile"
+    },
+    "price": 0.0
+  },
+  {
     "id": "toilet",
     "name": "Toilet",
     "category": "Bathroom",

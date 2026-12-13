@@ -404,9 +404,9 @@
       0.7,
       0.8,
       0.84,
-      1.0
+      0.3
     ],
-    "roughness": 0.08,
+    "roughness": 0.05,
     "metalness": 0.2
   },
   "mirror_glass": {

@@ -56,6 +56,7 @@
       "shower.svg",
       "walk_in_shower.svg",
       "glass_shower.svg",
+      "wet_room.svg",
       "toilet.svg",
       "grab_bar.svg",
       "vanity.svg",
@@ -214,6 +215,7 @@
   {
     "name": "Bathroom",
     "items": [
+      "wet_room.svg",
       "bathtub.svg",
       "shower.svg",
       "walk_in_shower.svg",

@@ -1,0 +1,223 @@
+"""0436: the wet room -- a self-contained composite bathroom furnishing (the
+shared glass-enclosure engine plus a freestanding tub).
+
+Pure geometry (Qt-free): builds the `wet_room` fixture's parts from a
+normalized state and checks the structure the 3D builder will mesh -- one FIXED
+wall plus three tuneable walls, each tile / glass / fiberglass panel; the door
+opening cut in a tuneable wall; the shower head on the fixed wall and the valve
+on a non-glass wall; the freestanding tub; and the plan symbol with its blue
+fixed-wall marker.
+"""
+import pytest
+
+import floorplanner.parametric.cabinet_geometry as cg
+
+pytestmark = pytest.mark.geometry
+
+SIDES = ("front", "back", "left", "right")
+
+
+def _build(**over):
+    st = cg.normalize_state({"model": "wet_room", **over}, cg.PRESETS["wet_room"])
+    return st, cg.cabinet_parts(st)
+
+
+def _names(parts):
+    return {p.name for p in parts}
+
+
+def _by_role(parts, role):
+    return {p.name for p in parts if p.role == role}
+
+
+# -- registration + a solid body ----------------------------------------
+
+def test_wet_room_is_a_fixture_preset():
+    p = cg.PRESETS["wet_room"]
+    assert p["type"] == "fixture" and p["model"] == "wet_room"
+
+
+def test_wet_room_builds_real_prisms():
+    _st, parts = _build()
+    assert parts
+    for p in parts:
+        assert p.z1 > p.z0, f"{p.name} is flat"
+        assert len(p.quad) >= 3, f"{p.name} is not a polygon"
+
+
+def test_default_footprint_is_preserved():
+    # the generator validates the preset footprint/height against the catalog
+    st, _ = _build()
+    assert (st["width_in"], st["depth_in"], st["height_in"]) == (96.0, 66.0, 90.0)
+
+
+def test_there_is_a_tiled_floor_and_a_drain():
+    _st, parts = _build()
+    assert "floor" in _by_role(parts, "surround")
+    assert "floor-drain" in _by_role(parts, "hardware")
+
+
+# -- the four walls, each picked by TYPE (tile / glass / panel) ----------
+
+@pytest.mark.parametrize("side", SIDES)
+def test_each_wall_type_picks_its_material(side):
+    # keep the door off this side so the wall is drawn whole
+    dside = "front" if side != "front" else "left"
+    kw = dict(fixed_side="back", door_side=dside)
+    _s, p_tile = _build(**kw, **{"type_" + side: "tile"})
+    _s, p_glass = _build(**kw, **{"type_" + side: "glass"})
+    _s, p_panel = _build(**kw, **{"type_" + side: "panel"})
+    assert f"wall-{side}" in _by_role(p_tile, "surround")
+    assert f"wall-{side}" in _by_role(p_glass, "glass")
+    assert f"wall-{side}" in _by_role(p_panel, "panel")
+
+
+def test_there_is_no_open_wall_state():
+    # the revised model dropped "open": every wall is always drawn
+    _st, parts = _build(fixed_side="back", door_side="front")
+    n = _names(parts)
+    assert {"wall-back", "wall-left", "wall-right"} <= n
+
+
+def test_a_fiberglass_panel_has_a_material():
+    st, _ = _build(type_left="panel")
+    assert cg.resolve_materials(st).get("panel")
+
+
+@pytest.mark.parametrize("wtype", ["tile", "glass", "panel"])
+def test_every_wall_type_builds_clean(wtype):
+    _s, parts = _build(fixed_side="back", door_side="front", type_front=wtype,
+                       type_back=wtype, type_left=wtype, type_right=wtype)
+    assert parts
+
+
+# -- one fixed wall + three tuneable; the door opens in a tuneable wall --
+
+def test_the_door_cuts_an_opening_into_a_tuneable_wall():
+    _st, parts = _build(fixed_side="back", door_side="left", type_left="tile")
+    n = _names(parts)
+    assert {"wall-left-a", "wall-left-b"} <= n
+    assert "wall-left" not in n          # the whole wall is not drawn
+
+
+def test_the_door_never_opens_in_the_fixed_wall():
+    # asking for the door on the fixed wall moves it to a tuneable wall
+    st, parts = _build(fixed_side="front", door_side="front")
+    assert st["door_side"] != "front"
+    assert "wall-front" in _names(parts)  # the fixed wall stays whole
+
+
+# -- the door drawn by the item -----------------------------------------
+
+def test_doorway_is_an_opening_with_a_sill_and_no_leaf():
+    _st, parts = _build(fixed_side="back", door_side="front", door_type="doorway")
+    n = _names(parts)
+    assert "sill-front" in n
+    assert "door" not in n               # a doorway has no leaf
+
+
+@pytest.mark.parametrize("dt", ["left_hand", "right_hand"])
+def test_a_hinged_glass_door_has_a_glass_leaf_and_a_pull(dt):
+    _st, parts = _build(fixed_side="back", door_side="front", type_front="glass",
+                        door_type=dt)
+    assert "door" in _by_role(parts, "glass")
+    assert "door-pull" in _by_role(parts, "hardware")
+
+
+def test_a_door_in_a_tiled_wall_is_a_solid_panel_leaf():
+    _st, parts = _build(fixed_side="back", door_side="left", type_left="tile",
+                        door_type="left_hand")
+    assert "door" in _by_role(parts, "panel")
+
+
+def test_a_slider_in_a_glass_wall_is_a_glass_panel():
+    _st, parts = _build(fixed_side="back", door_side="front", type_front="glass",
+                        door_type="slider")
+    assert "door" in _by_role(parts, "glass")
+
+
+# -- the shower head (fixed wall) + the valve (a non-glass wall) ----------
+
+def test_wall_head():
+    _st, parts = _build(head="wall")
+    n = _names(parts)
+    assert "wall-head" in n and "rain-head" not in n
+
+
+def test_rain_head():
+    _st, parts = _build(head="rain")
+    n = _names(parts)
+    assert "rain-head" in n and "wall-head" not in n
+
+
+def test_both_heads_and_a_valve():
+    _st, parts = _build(head="both")
+    n = _names(parts)
+    assert {"wall-head", "rain-head", "valve", "valve-handle"} <= n
+
+
+def test_the_head_sits_on_the_fixed_wall():
+    # with the fixed wall on the left, the head arm starts at x = -w/2
+    st, parts = _build(fixed_side="left", head="wall", head_offset_in=20.0)
+    arm = next(p for p in parts if p.name == "head-arm")
+    assert min(vx for vx, _vf in arm.quad) <= -st["width_in"] / 2.0 + 1e-6
+
+
+def test_the_control_valve_never_rides_a_glass_wall():
+    st, _ = _build(control_side="front", type_front="glass")
+    assert st["type_" + st["control_side"]] != "glass"
+
+
+# -- the freestanding tub -----------------------------------------------
+
+def test_the_tub_is_a_freestanding_oval_vessel_with_a_filler():
+    _st, parts = _build()
+    n = _names(parts)
+    assert any(x.startswith("tub-shell-") for x in n)   # the oval shell ring
+    assert {"tub-plinth", "tub-floor", "tub-drain"} <= n
+    assert {"tub-filler", "tub-spout"} <= n             # a floor-standing filler
+
+
+def test_the_tub_stays_inside_the_footprint():
+    st, parts = _build(tub_x_in=500.0, tub_y_in=500.0)   # shoved past the corner
+    xs = [vx for p in parts if p.name.startswith("tub-shell") for vx, _vf in p.quad]
+    fs = [vf for p in parts if p.name.startswith("tub-shell") for _vx, vf in p.quad]
+    assert max(xs) <= st["width_in"] / 2.0 + 1e-6
+    assert min(xs) >= -st["width_in"] / 2.0 - 1e-6
+    assert 0.0 - 1e-6 <= min(fs) and max(fs) <= st["depth_in"] + 1e-6
+
+
+def test_size_is_clamped_to_a_room():
+    st, _ = _build(width_in=10.0, depth_in=400.0, tub_length_in=200.0)
+    assert st["width_in"] == 48.0           # floored
+    assert st["depth_in"] == 180.0          # capped
+    assert st["tub_length_in"] == 84.0      # capped
+
+
+# -- the dialog + the plan symbol (drawn from the parameters) ------------
+
+def test_double_click_opens_the_full_dialog():
+    from floorplanner.parametric.cabinets import CabinetKind
+    labels = [s.label for s in CabinetKind("wet_room").specs()]
+    for want in ("Fixed wall", "Front wall", "Door", "Shower head",
+                 "Controls on", "Tub length"):
+        assert want in labels
+
+
+def test_the_plan_symbol_marks_the_fixed_wall_with_a_blue_dot():
+    from floorplanner.parametric.cabinets import CabinetKind
+    st = cg.normalize_state({"model": "wet_room"}, cg.PRESETS["wet_room"])
+    sym = CabinetKind("wet_room").plan_symbol(st)
+    assert sym is not None and "prims" in sym
+    assert "bluedot" in {p[0] for p in sym["prims"]}
+
+
+def test_the_blue_dot_follows_the_fixed_wall():
+    def bluedot(side):
+        prims = cg.wet_room_plan(cg.normalize_state(
+            {"model": "wet_room", "fixed_side": side}, cg.PRESETS["wet_room"]))
+        return next((p[1], p[2]) for p in prims if p[0] == "bluedot")
+    bx, _bf = bluedot("left")
+    assert bx < 0.0                      # the left wall sits at x = -w/2
+    _fx, ff = bluedot("front")
+    assert ff < 66.0 * 0.5               # the front wall sits near f = 0
