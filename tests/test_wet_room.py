@@ -139,28 +139,46 @@ def test_a_slider_in_a_glass_wall_is_a_glass_panel():
 # -- the shower head (fixed wall) + the valve (a non-glass wall) ----------
 
 def test_wall_head():
-    _st, parts = _build(head="wall")
+    _st, parts = _build(head_wall=True, head_rain=False, head_rinse=False)
     n = _names(parts)
     assert "wall-head" in n and "rain-head" not in n
 
 
 def test_rain_head():
-    _st, parts = _build(head="rain")
+    _st, parts = _build(head_wall=False, head_rain=True, head_rinse=False)
     n = _names(parts)
     assert "rain-head" in n and "wall-head" not in n
 
 
-def test_both_heads_and_a_valve():
-    _st, parts = _build(head="both")
+def test_each_head_is_independent():
+    # only the rinse is on: no wall or rain head
+    _st, parts = _build(head_wall=False, head_rain=False, head_rinse=True)
     n = _names(parts)
-    assert {"wall-head", "rain-head", "valve", "valve-handle"} <= n
+    assert "rinse-head" in n
+    assert "wall-head" not in n and "rain-head" not in n
 
 
-def test_the_head_sits_on_the_fixed_wall():
-    # with the fixed wall on the left, the head arm starts at x = -w/2
-    st, parts = _build(fixed_side="left", head="wall", head_offset_in=20.0)
-    arm = next(p for p in parts if p.name == "head-arm")
+def test_all_three_pieces_and_a_valve():
+    _st, parts = _build(head_wall=True, head_rain=True, head_rinse=True)
+    n = _names(parts)
+    assert {"wall-head", "rain-head", "rinse-head",
+            "valve", "valve-handle"} <= n
+
+
+def test_each_shower_piece_is_its_own_checkable_group():
+    from floorplanner.parametric.cabinets import CabinetKind
+    specs = {s.key: s for s in CabinetKind("wet_room").specs()}
+    for key in ("head_wall", "head_rain", "head_rinse"):
+        assert specs[key].kind == "bool" and specs[key].group_toggle
+
+
+def test_a_piece_carries_its_own_offset_and_height():
+    # the wall head rides the fixed wall at its own offset / height
+    st, parts = _build(fixed_side="left", head_wall=True, wall_offset_in=20.0,
+                       wall_height_in=76.0)
+    arm = next(p for p in parts if p.name == "wall-arm")
     assert min(vx for vx, _vf in arm.quad) <= -st["width_in"] / 2.0 + 1e-6
+    assert arm.z1 <= 76.5 + 1e-6            # near the chosen height
 
 
 def test_the_control_valve_never_rides_a_glass_wall():
@@ -187,6 +205,12 @@ def test_the_tub_stays_inside_the_footprint():
     assert 0.0 - 1e-6 <= min(fs) and max(fs) <= st["depth_in"] + 1e-6
 
 
+def test_the_floorplan_footprint_is_the_real_room_size():
+    # on the canvas the wet room draws at its actual width x depth (1 unit = 1 in)
+    st, _ = _build(width_in=120.0, depth_in=84.0)
+    assert cg.footprint(st) == (120.0, 84.0)
+
+
 def test_size_is_clamped_to_a_room():
     st, _ = _build(width_in=10.0, depth_in=400.0, tub_length_in=200.0)
     assert st["width_in"] == 48.0           # floored
@@ -198,10 +222,22 @@ def test_size_is_clamped_to_a_room():
 
 def test_double_click_opens_the_full_dialog():
     from floorplanner.parametric.cabinets import CabinetKind
-    labels = [s.label for s in CabinetKind("wet_room").specs()]
-    for want in ("Fixed wall", "Front wall", "Door", "Shower head",
-                 "Controls on", "Tub length"):
+    specs = CabinetKind("wet_room").specs()
+    labels = [s.label for s in specs]
+    groups = {s.group for s in specs if s.group}
+    for want in ("Fixed wall", "Front wall", "Door", "Type"):
         assert want in labels
+    assert {"Wall head", "Rain head", "Hand rinse", "Controls", "Tub"} <= groups
+
+
+def test_the_tub_is_stored_as_a_full_substate():
+    # a walled bathtub style coerces to a freestanding one; every tub_* key is
+    # present so the tub's own dialog can edit the whole sub-state
+    st, _ = _build(tub_style="alcove")
+    assert st["tub_style"] in ("soaker", "clawfoot")
+    for key in ("tub_shower", "tub_enclosure", "tub_hand", "tub_colour",
+                "tub_height_in", "tub_length_in", "tub_width_in"):
+        assert key in st
 
 
 def test_the_plan_symbol_marks_the_fixed_wall_with_a_blue_dot():
@@ -210,6 +246,31 @@ def test_the_plan_symbol_marks_the_fixed_wall_with_a_blue_dot():
     sym = CabinetKind("wet_room").plan_symbol(st)
     assert sym is not None and "prims" in sym
     assert "bluedot" in {p[0] for p in sym["prims"]}
+
+
+def test_the_footprint_is_a_fill_and_the_walls_are_the_outline():
+    # 0436: the footprint is a borderless fill; solid walls are thick "wall"
+    # lines, glass walls dashed "gline" -- so the walls form the visible outline
+    prims = cg.wet_room_plan(cg.normalize_state(
+        {"model": "wet_room", "type_front": "glass"}, cg.PRESETS["wet_room"]))
+    ops = {p[0] for p in prims}
+    assert "fillrect" in ops and "outline" not in ops
+    assert "wall" in ops and "gline" in ops
+
+
+def test_a_doorway_is_a_plain_gap():
+    # a doorway leaves the opening as a gap -- no threshold, no swing arc
+    prims = cg.wet_room_plan(cg.normalize_state(
+        {"model": "wet_room", "fixed_side": "back", "door_side": "front",
+         "door_type": "doorway", "type_front": "tile"}, cg.PRESETS["wet_room"]))
+    assert "dline" not in {p[0] for p in prims}      # nothing across the opening
+
+
+def test_a_hinged_door_still_draws_a_swing_arc():
+    prims = cg.wet_room_plan(cg.normalize_state(
+        {"model": "wet_room", "fixed_side": "back", "door_side": "front",
+         "door_type": "left_hand", "type_front": "tile"}, cg.PRESETS["wet_room"]))
+    assert "dline" in {p[0] for p in prims}          # the swing arc
 
 
 def test_the_blue_dot_follows_the_fixed_wall():

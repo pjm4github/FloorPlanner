@@ -70,6 +70,12 @@ class ParamSpec:
     #                                 DISABLED field displays (a linked rise,
     #                                 an automatic riser count)
     tooltip: str = ""
+    # Optional sectioning: specs sharing a non-empty `group` are drawn in one
+    # titled QGroupBox. The group's `group_toggle` BOOL spec becomes the box's
+    # checkable title, so ticking it ACTIVATES the group (its other fields enable
+    # only while it is checked) -- used by the wet room's shower-trim components.
+    group: str = ""
+    group_toggle: bool = False
     # A FLOAT field may offer alternate display UNITS (e.g. pitch as rise/run
     # OR degrees). The value stays CANONICAL in `state`; the dialog shows a
     # dropdown and converts. `unit_setting` names the session preference that

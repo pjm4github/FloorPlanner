@@ -99,12 +99,27 @@ class FurnishingItem(QGraphicsItem):
             return max(sc.views()[0].transform().m11(), 1e-6)
         return 1.0
 
+    def _handle_edge(self) -> tuple:
+        """(anchor on the footprint edge, outward unit vector) the rotator sits
+        off. Normally the top (front) edge; the wet room puts it on its FIXED
+        ("back") wall so the knob reads as the room's back (Patrick, 2026-12-13)."""
+        side = self.params.get("fixed_side") if (
+            self.kind == "wet_room" and self.params) else None
+        if side == "back":
+            return QPointF(0.0, self.d / 2), QPointF(0.0, 1.0)
+        if side == "left":
+            return QPointF(-self.w / 2, 0.0), QPointF(-1.0, 0.0)
+        if side == "right":
+            return QPointF(self.w / 2, 0.0), QPointF(1.0, 0.0)
+        return QPointF(0.0, -self.d / 2), QPointF(0.0, -1.0)   # front / default
+
     def _handle(self) -> tuple:
         """(centre, radius) of the rotator handle in ITEM coordinates;
         sized in view pixels so it stays grabbable at any zoom."""
         s = self._view_scale()
         stem, r = 14.0 / s, 5.0 / s
-        return QPointF(0.0, -self.d / 2 - stem - r), r
+        a, n = self._handle_edge()
+        return QPointF(a.x() + n.x() * (stem + r), a.y() + n.y() * (stem + r)), r
 
     def _on_handle(self, item_pt: QPointF) -> bool:
         c, r = self._handle()
@@ -119,8 +134,9 @@ class FurnishingItem(QGraphicsItem):
     def boundingRect(self) -> QRectF:
         rect = QRectF(-self.w / 2 - 1.5, -self.d / 2 - 1.5,
                       self.w + 3, self.d + 3)
-        c, r = self._handle()
-        rect.setTop(c.y() - r - 1.5)
+        c, r = self._handle()                      # the handle may be on any edge
+        rect = rect.united(QRectF(c.x() - r - 1.5, c.y() - r - 1.5,
+                                  2 * r + 3, 2 * r + 3))
         # 0279: the callout under the footprint is painted, so it is bounded
         # (the view repaints only what changed; outside the box it trails)
         from floorplanner.annotations import (callout_font, callout_rect, callout_text,
@@ -183,11 +199,11 @@ class FurnishingItem(QGraphicsItem):
             painter.setPen(QPen(blue, 0, Qt.PenStyle.DashLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(rect.adjusted(-1, -1, 1, 1))
-            # rotator handle: stem + circle + centre dot
+            # rotator handle: stem (from the wall edge outward) + circle + dot
             c, hr = self._handle()
+            a, n = self._handle_edge()
             painter.setPen(QPen(blue, 0))
-            painter.drawLine(QPointF(0.0, -self.d / 2),
-                             QPointF(c.x(), c.y() + hr))
+            painter.drawLine(a, QPointF(c.x() - n.x() * hr, c.y() - n.y() * hr))
             painter.setBrush(QBrush(QColor(255, 255, 255)))
             painter.drawEllipse(c, hr, hr)
             painter.setBrush(QBrush(blue))
@@ -421,6 +437,18 @@ class FurnishingItem(QGraphicsItem):
                 painter.setBrush(QBrush(QColor(248, 250, 252))
                                  if op == "panel" else Qt.BrushStyle.NoBrush)
                 painter.drawRect(box(x0, f0, x1, f1))
+            elif op == "fillrect":
+                # 0436: a filled footprint with NO border, so the walls drawn
+                # over it (and the door gap between them) form the outline
+                _o, x0, f0, x1, f1 = prim
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(QColor(248, 250, 252)))
+                painter.drawRect(box(x0, f0, x1, f1))
+            elif op == "wall":
+                # 0436: a solid (tile / fiberglass panel) wall -- a thick line
+                _o, x0, f0, x1, f1 = prim
+                painter.setPen(QPen(ink, 1.8))
+                painter.drawLine(pt(x0, f0), pt(x1, f1))
             elif op == "bowl":
                 _o, x0, f0, x1, f1 = prim
                 painter.setPen(QPen(ink, 0.7))
@@ -431,6 +459,13 @@ class FurnishingItem(QGraphicsItem):
                 style = (Qt.PenStyle.DashLine if op == "dline"
                          else Qt.PenStyle.SolidLine)
                 painter.setPen(QPen(ink, 0.6, style))
+                painter.drawLine(pt(x0, f0), pt(x1, f1))
+            elif op == "gline":
+                # 0436: a GLASS wall -- a light blue dashed line so the user can
+                # tell glass walls from solid (tile / panel) ones at a glance
+                _o, x0, f0, x1, f1 = prim
+                painter.setPen(QPen(QColor(90, 150, 185), 0.9,
+                                    Qt.PenStyle.DashLine))
                 painter.drawLine(pt(x0, f0), pt(x1, f1))
             elif op == "dot":
                 _o, cx, cf, r = prim

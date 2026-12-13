@@ -168,20 +168,15 @@ class ParametricDialog(QDialog):
         side = QVBoxLayout()
         top.addLayout(side, 2)
 
-        box = QGroupBox("Controlling parameters")
-        form = QFormLayout(box)
-        # Tight rows so the whole list needs less height (Patrick, 2026-11-15).
-        form.setVerticalSpacing(2)
-        form.setContentsMargins(8, 6, 8, 6)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-        for spec in self._specs:
-            w = self._make_widget(spec)
-            self._widgets[spec.key] = w
-            self._key_by_widget[w] = spec.key
-            label = QLabel(spec.label + ":")
-            label.setBuddy(w)
-            form.addRow(label, self._row_widget(spec, w))
-        side.addWidget(box)
+        # The parameter form is either laid out HERE (the default for every
+        # kind) or loaded from a Qt Designer .ui file whose widgets are named by
+        # their state key (the wet room -- so Patrick can rearrange it visually).
+        ui_path = getattr(self.definition, "form_ui_path", None)
+        ui_path = ui_path() if callable(ui_path) else ui_path
+        if ui_path:
+            self._build_ui_form(ui_path, side)
+        else:
+            self._build_coded_form(side)
 
         calc = QGroupBox("Calculated")
         calc_lay = QVBoxLayout(calc)
@@ -221,7 +216,111 @@ class ParametricDialog(QDialog):
         self.buttons.button(
             QDialogButtonBox.StandardButton.Reset).clicked.connect(self.reset)
         outer.addWidget(self.buttons)
-        self._size_to_screen(1000, 760)
+        # a kind may ask for a smaller window (the wet room opens at ~half size)
+        hint = getattr(self.definition, "dialog_size", None)
+        hint = hint() if callable(hint) else hint
+        want_w, want_h = hint or (1000, 760)
+        self._size_to_screen(want_w, want_h)
+
+    def _build_coded_form(self, side):
+        """Build the parameter form in code (the default for every kind). A spec
+        may belong to a titled GROUP; the first spec of a group opens its
+        QGroupBox, CHECKABLE when that spec is a `group_toggle` BOOL."""
+        box = QGroupBox("Controlling parameters")
+        main_form = QFormLayout(box)
+        # No gap between rows so the whole list needs least height (Patrick,
+        # 2026-12-13: remove the spacing between rows on the right).
+        main_form.setVerticalSpacing(0)
+        main_form.setContentsMargins(8, 4, 8, 4)
+        main_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        side.addWidget(box)
+        group_forms = {}
+        for spec in self._specs:
+            if spec.group:
+                gform = group_forms.get(spec.group)
+                if gform is None:
+                    gb = QGroupBox(spec.group)
+                    gform = QFormLayout(gb)
+                    gform.setVerticalSpacing(0)
+                    gform.setContentsMargins(8, 2, 8, 2)
+                    gform.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+                    group_forms[spec.group] = gform
+                    side.addWidget(gb)
+                    if spec.group_toggle:
+                        gb.setCheckable(True)
+                        gb.setAccessibleName(spec.label)
+                        if spec.tooltip:
+                            gb.setToolTip(spec.tooltip)
+                        gb.toggled.connect(self._on_changed)
+                        self._widgets[spec.key] = gb
+                        self._key_by_widget[gb] = spec.key
+                        continue
+                form = gform
+            else:
+                form = main_form
+            w = self._make_widget(spec)
+            self._widgets[spec.key] = w
+            self._key_by_widget[w] = spec.key
+            label = QLabel(spec.label + ":")
+            label.setBuddy(w)
+            form.addRow(label, self._row_widget(spec, w))
+
+    def _build_ui_form(self, path, side):
+        """Load the parameter form from a Qt Designer .ui file and ADOPT its
+        widgets by objectName == state key, so a kind's form can be edited
+        visually and rearranged without touching this code. Every spec's widget
+        is found by key and wired to the same machinery the coded form uses; a
+        `group_toggle` BOOL binds to a checkable QGroupBox named by its key. A
+        key the .ui omits falls back to a coded widget appended below, so an
+        incomplete layout still exposes every parameter."""
+        from PyQt6 import uic
+        form = uic.loadUi(path)
+        side.addWidget(form)
+        self._ui_form = form
+        missing = []
+        for spec in self._specs:
+            w = form.findChild(QWidget, spec.key)
+            if w is None:
+                missing.append(spec)
+                continue
+            self._adopt_widget(spec, w)
+            self._widgets[spec.key] = w
+            self._key_by_widget[w] = spec.key
+        if missing:                       # expose anything the .ui left out
+            extra = QGroupBox("More parameters")
+            eform = QFormLayout(extra)
+            eform.setVerticalSpacing(0)
+            side.addWidget(extra)
+            for spec in missing:
+                w = self._make_widget(spec)
+                self._widgets[spec.key] = w
+                self._key_by_widget[w] = spec.key
+                eform.addRow(QLabel(spec.label + ":"), self._row_widget(spec, w))
+
+    def _adopt_widget(self, spec, w):
+        """Configure an EXISTING widget (from a .ui) for a spec and connect it to
+        the draft. Mirrors `_make_widget` for the plain float/int/enum/bool kinds
+        a .ui form uses (no typed-unit fields, which the wet room does not have)."""
+        if spec.kind == FLOAT:
+            w.setKeyboardTracking(False)
+            w.setDecimals(spec.decimals)
+            w.setRange(float(spec.minimum), float(spec.maximum))
+            w.setSingleStep(float(spec.step))
+            if spec.unit:
+                w.setSuffix(" " + spec.unit)
+            w.valueChanged.connect(self._on_changed)
+        elif spec.kind == INT:
+            w.setKeyboardTracking(False)
+            w.setRange(int(spec.minimum), int(spec.maximum))
+            w.setSingleStep(max(1, int(spec.step)))
+            w.valueChanged.connect(self._on_changed)
+        elif spec.kind == ENUM:
+            w.currentIndexChanged.connect(self._on_changed)
+        elif spec.kind == BOOL:
+            w.toggled.connect(self._on_changed)    # a QCheckBox or a QGroupBox
+        w.setAccessibleName(spec.label)
+        if spec.tooltip and not w.toolTip():
+            w.setToolTip(spec.tooltip)
 
     def _size_to_screen(self, want_w, want_h):
         """Open at `want_w x want_h`, but never larger than the available screen

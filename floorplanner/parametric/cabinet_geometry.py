@@ -567,9 +567,21 @@ STATE_DEFAULTS = {
     "type_front": "glass", "type_back": "tile", "type_left": "tile",
     "type_right": "tile", "door_side": "front", "door_type": "slider",
     "door_offset_in": 30.0, "door_width_in": 30.0,
-    "head_offset_in": 18.0, "head_height_in": 84.0,
-    "control_side": "back", "control_offset_in": 30.0,
-    "tub_length_in": 60.0, "tub_width_in": 32.0, "tub_x_in": 70.0, "tub_y_in": 33.0,
+    # the shower trim: a wall head, a rain head and a hand rinse, each
+    # independently on/off with its own offset (along the fixed wall) and
+    # height (from the floor); the controls ride any non-glass wall.
+    "head_wall": True, "wall_offset_in": 18.0, "wall_height_in": 80.0,
+    "head_rain": False, "rain_offset_in": 24.0, "rain_height_in": 86.0,
+    "head_rinse": False, "rinse_offset_in": 30.0, "rinse_height_in": 48.0,
+    "control_side": "back", "control_offset_in": 30.0, "control_height_in": 48.0,
+    # the freestanding tub, stored as a full (flattened) tub sub-state so the
+    # tub's own dialog can edit every property (tub_* <-> a bathtub state). The
+    # `tub_style` key is shared with the bathtub fixture; the wet room coerces it
+    # to a freestanding style in normalize_state.
+    "tub_length_in": 60.0, "tub_width_in": 32.0,
+    "tub_height_in": 22.0, "tub_shower": "none", "tub_enclosure": "none",
+    "tub_hand": "left", "tub_colour": "white",
+    "tub_x_in": 70.0, "tub_y_in": 33.0,
     "art": "abstract", "vase_fill": "branches",
     "species": "fig",            # 0398 §3.6 plant_floor; unions w/ tree species
     "trio_order": "ascending", "trio_shape": "row", "gap_in": 3.0,
@@ -627,6 +639,12 @@ _ENUMS = {
     "door_side": WETROOM_SIDES,
     "door_type": tuple(k for k, _l in DOOR_TYPES),
     "control_side": WETROOM_SIDES,
+    # the wet room's flattened tub sub-state (tub_* <-> a bathtub state;
+    # `tub_style` is already enumerated above for the bathtub fixture)
+    "tub_shower": tuple(k for k, _l in SHOWERS),
+    "tub_enclosure": tuple(k for k, _l in ENCLOSURES),
+    "tub_hand": ("left", "right"),
+    "tub_colour": FIXTURE_COLOURS,
     "art": tuple(k for k, _l in ART_STYLES),
     "vase_fill": tuple(k for k, _l in VASE_FILLS),
     # 0398 §3.6 plants + §3 landscape tree: one `species` enum, the union
@@ -908,9 +926,19 @@ def normalize_state(state, preset=None):
             out["door_width_in"] = min(max(out["door_width_in"], 24.0), 48.0)
             out["tub_length_in"] = min(max(out["tub_length_in"], 40.0), 84.0)
             out["tub_width_in"] = min(max(out["tub_width_in"], 26.0), 48.0)
-            for k in ("door_offset_in", "head_offset_in", "control_offset_in",
-                      "head_height_in", "tub_x_in", "tub_y_in"):
+            out["tub_height_in"] = min(max(out["tub_height_in"], 12.0), 36.0)
+            # the wet room's tub is freestanding (it shares tub_style with the
+            # bathtub fixture, whose alcove/insert/walk-in need walls)
+            if out["tub_style"] not in ("soaker", "clawfoot"):
+                out["tub_style"] = "soaker"
+            for k in ("door_offset_in", "wall_offset_in", "rain_offset_in",
+                      "rinse_offset_in", "control_offset_in", "tub_x_in",
+                      "tub_y_in"):
                 out[k] = max(out[k], 0.0)
+            # each trim piece hangs somewhere between the floor and the ceiling
+            for k in ("wall_height_in", "rain_height_in", "rinse_height_in",
+                      "control_height_in"):
+                out[k] = min(max(out[k], 6.0), out["height_in"])
             # the door opens in one of the THREE tuneable walls, never the fixed
             # (plumbing) wall
             fixed = out["fixed_side"]
@@ -921,6 +949,15 @@ def normalize_state(state, preset=None):
                 non_glass = [s for s in WETROOM_SIDES
                              if out["type_" + s] != "glass"]
                 out["control_side"] = non_glass[0] if non_glass else fixed
+            # every position and size is WHOLE inches (Patrick, 2026-12-13: the
+            # position settings carry nothing after the decimal point)
+            for k in ("width_in", "depth_in", "height_in", "door_offset_in",
+                      "door_width_in", "wall_offset_in", "wall_height_in",
+                      "rain_offset_in", "rain_height_in", "rinse_offset_in",
+                      "rinse_height_in", "control_offset_in", "control_height_in",
+                      "tub_length_in", "tub_width_in", "tub_height_in",
+                      "tub_x_in", "tub_y_in"):
+                out[k] = float(round(out[k]))
         elif model == "gas_grill":
             built_in = out["grill_base"] == "built_in"
             if built_in:                           # a drop-in loses cart + shelves
@@ -3057,24 +3094,38 @@ def _wet_room(parts, st):
             _add(parts, "door", leaf, min(ax + xoff - 0.5, ax + xoff),
                  max(ax + xoff - 0.5, ax + xoff), f0 + o0, f0 + o0 + dwid, 0.0, h - 0.5)
 
-    # -- the shower head (on the FIXED wall) + the valve (on a non-glass wall) --
-    head = st["head"]
-    hh = min(st["head_height_in"], h)
-    ax, af, idx, idf = anchor(fixed, min(max(st["head_offset_in"], 0.0),
-                                         side_len(fixed)))
-    if head in ("wall", "both"):
-        bar(ax, af, idx, idf, 9.0, 0.4, hh - 0.6, hh, "hardware", "head-arm")
-        hx, hf = ax + idx * 9.5, af + idf * 9.5
-        _oval(parts, "wall-head", "hardware", hx, hf, 3.2, 3.2, hh - 0.9, hh, n=12)
-    if head in ("rain", "both"):
-        bar(ax, af, idx, idf, 16.0, 0.4, h - 0.9, h - 0.5, "hardware", "rain-arm")
-        rx, rf = ax + idx * 16.0, af + idf * 16.0
-        _oval(parts, "rain-head", "hardware", rx, rf, 5.0, 5.0, h - 1.5, h - 0.7, n=14)
+    # -- the shower trim on the FIXED wall: a wall head, a rain head and/or a
+    # hand rinse, each independently on with its own offset and height; the
+    # valve on its own (non-glass) wall at its offset and height --------------
+    def fixed_anchor(off):
+        return anchor(fixed, min(max(off, 0.0), side_len(fixed)))
+
+    if st["head_wall"]:                            # a short arm, no long riser
+        wh = min(st["wall_height_in"], h)
+        ax, af, idx, idf = fixed_anchor(st["wall_offset_in"])
+        bar(ax, af, idx, idf, 5.0, 0.4, wh - 0.4, wh + 0.2, "hardware", "wall-arm")
+        hx, hf = ax + idx * 5.5, af + idf * 5.5
+        _oval(parts, "wall-head", "hardware", hx, hf, 3.0, 3.0, wh - 2.4, wh, n=12)
+    if st["head_rain"]:
+        rhh = min(st["rain_height_in"], h)
+        ax, af, idx, idf = fixed_anchor(st["rain_offset_in"])
+        bar(ax, af, idx, idf, 14.0, 0.4, rhh + 0.4, rhh + 0.8, "hardware", "rain-arm")
+        rx, rf = ax + idx * 14.0, af + idf * 14.0
+        _oval(parts, "rain-head", "hardware", rx, rf, 5.0, 5.0, rhh - 0.8, rhh, n=14)
+    if st["head_rinse"]:
+        rih = min(st["rinse_height_in"], h)
+        ax, af, idx, idf = fixed_anchor(st["rinse_offset_in"])
+        bar(ax, af, idx, idf, 1.2, 1.0, rih - 1.0, rih + 4.0, "hardware", "rinse-bar")
+        hx, hf = ax + idx * 2.2, af + idf * 2.2
+        _oval(parts, "rinse-head", "hardware", hx, hf, 1.2, 1.2,
+              rih + 2.0, rih + 4.0, n=10)
+
     cside = st["control_side"]
+    chh = min(st["control_height_in"], h)
     cx, cf, cdx, cdf = anchor(cside, min(max(st["control_offset_in"], 0.0),
                                          side_len(cside)))
-    bar(cx, cf, cdx, cdf, 1.4, 2.4, 44.0, 50.0, "hardware", "valve")
-    bar(cx, cf, cdx, cdf, 2.4, 0.9, 46.0, 48.0, "hardware", "valve-handle")
+    bar(cx, cf, cdx, cdf, 1.4, 2.4, chh - 2.0, chh + 2.0, "hardware", "valve")
+    bar(cx, cf, cdx, cdf, 2.4, 0.9, chh - 1.0, chh + 1.0, "hardware", "valve-handle")
 
     # -- the freestanding tub ----------------------------------------------
     tlen, twid = st["tub_length_in"], st["tub_width_in"]
@@ -3101,16 +3152,19 @@ def _wetroom_axes(side, x0, x1, f0, f1):
 
 
 def wet_room_plan(st):
-    """0436: the wet-room plan symbol drawn from its parameters -- the footprint,
-    each wall by type (tile / panel solid, glass dashed), the door opening with
-    its swing or slider, the shower head and valve, the freestanding tub, and a
-    BLUE DOT on the fixed (plumbing) wall."""
+    """0436: the wet-room plan symbol drawn from its parameters -- a filled
+    footprint whose OUTLINE is the walls themselves, each by type (tile / panel a
+    thick solid line, glass a dashed line), with the door drawn as a GAP in that
+    outline (plus a swing arc or slider panel); the shower pieces and valve; the
+    freestanding tub; and a BLUE DOT on the fixed (plumbing) wall."""
     w, d = st["width_in"], st["depth_in"]
     x0, x1, f0, f1 = -w / 2.0, w / 2.0, 0.0, d
     fixed, cside = st["fixed_side"], st["control_side"]
     door_side, dtype = st["door_side"], st["door_type"]
     doff, dwid = st["door_offset_in"], st["door_width_in"]
-    prims = [("outline", x0, f0, x1, f1)]
+    # the footprint is a FILL only -- no border -- so the walls below form the
+    # visible outline and the doorway reads as a true gap in it
+    prims = [("fillrect", x0, f0, x1, f1)]
 
     def pt(side, L):
         along, _inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
@@ -3122,23 +3176,24 @@ def wet_room_plan(st):
 
     for side in WETROOM_SIDES:
         length = w if side in ("front", "back") else d
-        op = "dline" if st["type_" + side] == "glass" else "line"
+        # a glass wall is a dashed line; tile / panel a thick solid "wall" line
+        op = "gline" if st["type_" + side] == "glass" else "wall"
         if side == door_side and side != fixed:
             o0 = min(max(doff, 0.0), max(length - dwid, 0.0))
             o1 = o0 + dwid
             seg(side, 0.0, o0, op)
             seg(side, o1, length, op)
             along, inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
-            if dtype == "doorway":
-                seg(side, o0, o1, "dline")                # the threshold
-            elif dtype == "slider":
+            # the opening [o0, o1] is left as a GAP in the outline; a doorway
+            # draws nothing across it, a slider/hinge adds its own mark
+            if dtype == "slider":
                 # a panel sitting just inside the opening
                 sx0, sf0 = bx + along[0] * o0 + inward[0] * 2.0, \
                     bf + along[1] * o0 + inward[1] * 2.0
                 sx1, sf1 = bx + along[0] * o1 + inward[0] * 2.0, \
                     bf + along[1] * o1 + inward[1] * 2.0
                 prims.append(("line", sx0, sf0, sx1, sf1))
-            else:                                         # hinged: leaf + swing
+            elif dtype in ("left_hand", "right_hand"):    # hinged: leaf + swing
                 hl = o0 if dtype == "left_hand" else o1
                 sgn = 1.0 if dtype == "left_hand" else -1.0
                 hx, hy = bx + along[0] * hl, bf + along[1] * hl
@@ -3158,9 +3213,17 @@ def wet_room_plan(st):
         else:
             seg(side, 0.0, length, op)
 
-    # the shower head on the fixed wall, the valve on the controls wall
-    for side, off, r in ((fixed, st["head_offset_in"], 2.6),
-                         (cside, st["control_offset_in"], 1.4)):
+    # a dot for each shower piece that is ON (wall head / rain head / rinse) on
+    # the fixed wall, and one for the valve on the controls wall
+    dots = []
+    if st["head_wall"]:
+        dots.append((fixed, st["wall_offset_in"], 2.6))
+    if st["head_rain"]:
+        dots.append((fixed, st["rain_offset_in"], 3.2))
+    if st["head_rinse"]:
+        dots.append((fixed, st["rinse_offset_in"], 1.6))
+    dots.append((cside, st["control_offset_in"], 1.4))
+    for side, off, r in dots:
         along, inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
         length = w if side in ("front", "back") else d
         L = min(max(off, 0.0), length)

@@ -470,15 +470,43 @@ class CabinetKind(ParametricKind):
         if model == "wet_room":
             sides = cg.WETROOM_SIDE_CHOICES
             tile = tuple((k, lbl) for k, lbl, _m in cg.SURROUNDS)
+            tub_styles = tuple((k, lbl) for k, lbl in cg.TUB_STYLES
+                               if k in ("soaker", "clawfoot"))
+
+            # every wet-room measurement is in WHOLE inches (Patrick, 2026-12-13:
+            # the position settings carry nothing after the decimal point), so
+            # these helpers all pin the spinbox to 0 decimals.
+            def isize(key, label, lo, hi, step=1.0, tip=""):
+                return ParamSpec(key, label, FLOAT, d[key], unit="in", minimum=lo,
+                                 maximum=hi, step=step, decimals=0, tooltip=tip)
+
+            def comp(key, label, lo, hi, group, toggle, step=1.0, tip=""):
+                """A grouped offset/height field, editable only while its
+                component's group is checked."""
+                return ParamSpec(key, label, FLOAT, d[key], unit="in",
+                                 minimum=lo, maximum=hi, step=step, decimals=0,
+                                 tooltip=tip, group=group,
+                                 enabled_fn=(lambda v, k=toggle: bool(v.get(k)))
+                                 if toggle else None)
+
+            def toggle(key, label, group, tip=""):
+                return ParamSpec(key, label, BOOL, d[key], group=group,
+                                 group_toggle=True, tooltip=tip)
+
+            def grouped(key, label, lo, hi, group, step=1.0, tip=""):
+                return ParamSpec(key, label, FLOAT, d[key], unit="in",
+                                 minimum=lo, maximum=hi, step=step, decimals=0,
+                                 tooltip=tip, group=group)
             return [
-                size("width_in", "Width", 48.0, 180.0),
-                size("depth_in", "Depth", 48.0, 180.0),
-                size("height_in", "Wall height", 78.0, 120.0),
+                isize("width_in", "Width", 48.0, 180.0),
+                isize("depth_in", "Depth", 48.0, 180.0),
+                isize("height_in", "Wall height", 78.0, 120.0),
                 ParamSpec("fixed_side", "Fixed wall", ENUM, d["fixed_side"],
                           choices=sides,
                           tooltip="The plumbing wall -- it carries the shower "
-                                  "head and is marked with a blue dot; the other "
-                                  "three walls are tuneable."),
+                                  "heads and is marked with a blue dot; the other "
+                                  "three walls are tuneable. The elevation view "
+                                  "looks at this wall."),
                 ParamSpec("type_front", "Front wall", ENUM, d["type_front"],
                           choices=cg.WALL_TYPES),
                 ParamSpec("type_back", "Back wall", ENUM, d["type_back"],
@@ -496,27 +524,49 @@ class CabinetKind(ParametricKind):
                           choices=cg.DOOR_TYPES,
                           tooltip="An open doorway, a hinged (left/right-hand) "
                                   "leaf, or a sliding panel."),
-                size("door_offset_in", "Door offset", 0.0, 160.0,
-                     tip="From the near end of that wall to the opening."),
-                size("door_width_in", "Door width", 24.0, 48.0),
-                ParamSpec("head", "Shower head", ENUM, d["head"],
-                          choices=cg.SHOWER_HEADS,
-                          tooltip="On the fixed wall; slide it with the head "
-                                  "offset below."),
-                size("head_offset_in", "Head offset", 0.0, 160.0,
-                     tip="Along the fixed wall, from its near end."),
-                size("head_height_in", "Head height", 48.0, 108.0),
-                ParamSpec("control_side", "Controls on", ENUM, d["control_side"],
-                          choices=sides,
-                          tooltip="The valve rides any wall that is NOT glass."),
-                size("control_offset_in", "Controls offset", 0.0, 160.0,
-                     tip="Along the controls wall, from its near end."),
-                size("tub_length_in", "Tub length", 40.0, 84.0),
-                size("tub_width_in", "Tub width", 26.0, 48.0),
-                size("tub_x_in", "Tub across", 0.0, 180.0,
-                     tip="Tub centre from the left wall."),
-                size("tub_y_in", "Tub along", 0.0, 180.0,
-                     tip="Tub centre from the front wall."), colour]
+                isize("door_offset_in", "Door offset", 0.0, 160.0,
+                      tip="From the near end of that wall to the opening."),
+                isize("door_width_in", "Door width", 24.0, 48.0),
+                # the shower trim: each piece checkable, in its own group box
+                toggle("head_wall", "On", "Wall head",
+                       tip="A wall-mounted head on the fixed wall."),
+                comp("wall_offset_in", "Offset", 0.0, 180.0, "Wall head",
+                     "head_wall", tip="Along the fixed wall, from its left end."),
+                comp("wall_height_in", "Height", 6.0, 120.0, "Wall head",
+                     "head_wall", tip="From the floor."),
+                toggle("head_rain", "On", "Rain head",
+                       tip="A ceiling rain head on the fixed wall."),
+                comp("rain_offset_in", "Offset", 0.0, 180.0, "Rain head",
+                     "head_rain", tip="Along the fixed wall, from its left end."),
+                comp("rain_height_in", "Height", 6.0, 120.0, "Rain head",
+                     "head_rain", tip="From the floor."),
+                toggle("head_rinse", "On", "Hand rinse",
+                       tip="A hand shower on a hose."),
+                comp("rinse_offset_in", "Offset", 0.0, 180.0, "Hand rinse",
+                     "head_rinse", tip="Along the fixed wall, from its left end."),
+                comp("rinse_height_in", "Height", 6.0, 120.0, "Hand rinse",
+                     "head_rinse", tip="From the floor."),
+                # the controls are always present -- a plain group box
+                ParamSpec("control_side", "On wall", ENUM, d["control_side"],
+                          choices=sides, group="Controls",
+                          tooltip="The valve rides any wall that is NOT glass. "
+                                  "On the fixed wall the offset shows in both "
+                                  "views; on a side wall only in the plan."),
+                grouped("control_offset_in", "Offset", 0.0, 180.0, "Controls",
+                        tip="Along the controls wall, from its left end."),
+                grouped("control_height_in", "Height", 6.0, 120.0, "Controls",
+                        tip="From the floor."),
+                # the freestanding tub -- a plain group box
+                ParamSpec("tub_style", "Type", ENUM, d["tub_style"],
+                          choices=tub_styles, group="Tub",
+                          tooltip="A freestanding soaker or a tub on feet. "
+                                  "Double-click the tub in the plan to edit it."),
+                grouped("tub_length_in", "Length", 40.0, 84.0, "Tub"),
+                grouped("tub_width_in", "Width", 26.0, 48.0, "Tub"),
+                grouped("tub_x_in", "Across", 0.0, 180.0, "Tub",
+                        tip="Tub centre from the left wall."),
+                grouped("tub_y_in", "Along", 0.0, 180.0, "Tub",
+                        tip="Tub centre from the front wall."), colour]
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))
@@ -1191,8 +1241,29 @@ class CabinetKind(ParametricKind):
         return rows
 
     def make_preview(self, parent=None):
-        from floorplanner.parametric.cabinet_view import CabinetPreview  # late: Qt
+        # late import: Qt is not loaded in the headless geometry lane
+        if self.type == "fixture" and self.preset.get("model") == "wet_room":
+            from floorplanner.parametric.cabinet_view import WetRoomPreview
+            return WetRoomPreview(parent)
+        from floorplanner.parametric.cabinet_view import CabinetPreview
         return CabinetPreview(parent)
+
+    def dialog_size(self):
+        """The wet room opens at roughly half the usual dialog size; other kinds
+        keep the default (returning None lets the dialog pick it)."""
+        if self.type == "fixture" and self.preset.get("model") == "wet_room":
+            return (600, 560)
+        return None
+
+    def form_ui_path(self):
+        """The wet room's parameter form is a Qt Designer .ui file (widgets named
+        by state key) so Patrick can rearrange the fields visually; the dialog
+        adopts it. Other kinds lay their form out in code (return None)."""
+        if self.type == "fixture" and self.preset.get("model") == "wet_room":
+            from pathlib import Path
+            p = Path(__file__).with_name("wet_room_form.ui")
+            return str(p) if p.exists() else None
+        return None
 
 
 def _material_label(material):
