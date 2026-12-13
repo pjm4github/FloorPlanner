@@ -58,6 +58,15 @@ HARDWARE = (
     ("matte_black", "Matte black", "hw_matte_black"),
     ("brass", "Brass", "hw_brass"),
 )
+# 0441: the wet-room shower-trim finish. Its materials are tuned for THIS
+# renderer (no reflection probe), so even "chrome" keeps a light metal colour
+# instead of mirroring the dark scene to black (the 0439 trap). (key, label, mat)
+FIXTURE_FINISHES = (
+    ("chrome", "Chrome", "fx_chrome"),
+    ("gold", "Gold", "fx_gold"),
+    ("brushed_nickel", "Brushed nickel", "fx_nickel"),
+    ("black_matte", "Black matte", "fx_black_matte"),
+)
 DOOR_STYLES = (("slab", "Slab"), ("shaker", "Shaker (recessed panel)"),
                ("raised", "Raised panel"), ("glass", "Glass front"))
 SHEENS = (("matte", "Matte"), ("gloss", "Gloss"), ("gel_coat", "Gel coat"))
@@ -225,6 +234,13 @@ MATERIALS = {
     # its own bright colour instead of mirroring a dark scene to black (this
     # renderer has no reflection probe, so chrome/metal 1.0 reads near-black).
     "hw_satin_brass": {"colour": [0.82, 0.67, 0.38, 1.0], "roughness": 0.34, "metalness": 0.45},
+    # 0441: the four selectable shower-trim finishes. Metalness is kept MODERATE
+    # (<= 0.55) for the same no-probe reason -- a bright chrome colour at low
+    # metalness reads as polished metal without going black.
+    "fx_chrome":    {"colour": [0.80, 0.82, 0.86, 1.0], "roughness": 0.18, "metalness": 0.55},
+    "fx_gold":      {"colour": [0.85, 0.66, 0.28, 1.0], "roughness": 0.28, "metalness": 0.50},
+    "fx_nickel":    {"colour": [0.73, 0.72, 0.69, 1.0], "roughness": 0.42, "metalness": 0.48},
+    "fx_black_matte": {"colour": [0.09, 0.09, 0.10, 1.0], "roughness": 0.72, "metalness": 0.20},
     # An appliance's CUSTOM finish is a sheen plus a colour. The sheen is a
     # material here (its roughness and metalness); the colour rides on the
     # name as "#rrggbb" and replaces the white below.
@@ -581,7 +597,14 @@ STATE_DEFAULTS = {
     "head_wall": True, "wall_offset_in": 18.0, "wall_height_in": 80.0,
     "head_rain": False, "rain_offset_in": 24.0, "rain_height_in": 86.0,
     "head_rinse": False, "rinse_offset_in": 30.0, "rinse_height_in": 48.0,
-    "control_side": "back", "control_offset_in": 30.0, "control_height_in": 48.0,
+    # 0442: the control defaults OFF to one side and lower so it never lands on
+    # top of the hand rinse (both used to default to offset 30 / height 48).
+    "control_side": "back", "control_offset_in": 12.0, "control_height_in": 44.0,
+    # 0441: the shower-trim finish (chrome / gold / brushed_nickel / black_matte),
+    # and the floor drain -- a round POINT drain at centre, or a linear STRIP
+    # along the fixed wall of an adjustable length, shiftable along it by an offset.
+    "fixture_finish": "brushed_nickel",
+    "drain_type": "point", "drain_length_in": 36.0, "drain_offset_in": 0.0,
     # The wet room has NO built-in tub (removed 2026-12-13): it is shower-only,
     # and a tub is placed as a separate furnishing. `tub_style` (above, line ~565)
     # stays -- it belongs to the standalone bathtub fixture.
@@ -642,6 +665,8 @@ _ENUMS = {
     "door_side": WETROOM_SIDES,
     "door_type": tuple(k for k, _l in DOOR_TYPES),
     "control_side": WETROOM_SIDES,
+    "fixture_finish": tuple(k for k, _l, _m in FIXTURE_FINISHES),
+    "drain_type": ("point", "strip"),
     "art": tuple(k for k, _l in ART_STYLES),
     "vase_fill": tuple(k for k, _l in VASE_FILLS),
     # 0398 §3.6 plants + §3 landscape tree: one `species` enum, the union
@@ -928,6 +953,14 @@ def normalize_state(state, preset=None):
             out["half_wall_height_in"] = min(max(out["half_wall_height_in"], 12.0),
                                              out["height_in"])
             out["half_wall_offset_in"] = max(out["half_wall_offset_in"], 0.0)
+            # a strip drain runs along the fixed wall; its length fits the wall
+            fixed_len = out["width_in"] if out["fixed_side"] in ("front", "back") \
+                else out["depth_in"]
+            out["drain_length_in"] = min(max(out["drain_length_in"], 6.0),
+                                         fixed_len)
+            # the strip's offset cannot push it off the ends of that wall
+            room = (fixed_len - out["drain_length_in"]) / 2.0
+            out["drain_offset_in"] = min(max(out["drain_offset_in"], -room), room)
             for k in ("door_offset_in", "wall_offset_in", "rain_offset_in",
                       "rinse_offset_in", "control_offset_in"):
                 out[k] = max(out[k], 0.0)
@@ -952,7 +985,8 @@ def normalize_state(state, preset=None):
                       "rain_offset_in", "rain_height_in", "rinse_offset_in",
                       "rinse_height_in", "control_offset_in", "control_height_in",
                       "half_wall_width_in", "half_wall_height_in",
-                      "half_wall_offset_in"):
+                      "half_wall_offset_in", "drain_length_in",
+                      "drain_offset_in"):
                 out[k] = float(round(out[k]))
         elif model == "gas_grill":
             built_in = out["grill_base"] == "built_in"
@@ -1162,11 +1196,13 @@ def resolve_materials(st, room_style=None):
             "book_4": "book_4", "book_5": "book_5",
             "cabinet": cabinet, "countertop": counter, "backsplash": backsplash,
             "hardware": _lookup(HARDWARE, hardware, DEFAULT_STYLE["hardware"]),
-            # 0439/0440: warm SATIN BRASS for the shower trim and valves. (0439
-            # used polished chrome, but this renderer has no reflection probe, so
-            # a mirror metal reflects the dark scene and reads near-black --
-            # Patrick's in-app view, 2026-12-13; his reference is satin brass.)
-            "chrome": "hw_satin_brass",
+            # 0441: the shower trim / valve follows the chosen fixture finish
+            # (chrome / gold / brushed nickel / black matte), each tuned to read
+            # in this no-probe renderer. (0439 used a mirror chrome that went
+            # near-black; 0440 pinned satin brass; 0441 makes it selectable.)
+            "chrome": _lookup(FIXTURE_FINISHES,
+                              st.get("fixture_finish", "brushed_nickel"),
+                              "brushed_nickel"),
             "kick": "cabinet_kick", "glass": "cabinet_glass",
             "mirror": "mirror_glass",
             "sink": st["sink_material"], "appliance": appliance,
@@ -3001,7 +3037,6 @@ def _wet_room(parts, st):
     THICK = {"tile": 3.0, "panel": 2.0, "glass": 0.5}
     ROLE = {"tile": "surround", "panel": "panel", "glass": "glass"}
     _add(parts, "floor", "surround", x0, x1, f0, f1, 0.0, 0.5)
-    _oval(parts, "floor-drain", "hardware", 0.0, d * 0.5, 1.4, 1.4, 0.5, 0.62, n=12)
 
     def side_len(side):
         return w if side in ("front", "back") else d
@@ -3148,18 +3183,44 @@ def _wet_room(parts, st):
     chh = min(st["control_height_in"], h)
     cx, cf, cdx, cdf = anchor(cside, min(max(st["control_offset_in"], 0.0),
                                          side_len(cside)))
-    # a ROUND escutcheon flat to the wall (a short fat rod along the inward axis),
-    # a trim collar, and a lever handle reaching out and DOWN
-    parts.append(rod("valve-plate", "chrome", (cx, cf, chh),
-                     (cx + cdx * 0.5, cf + cdf * 0.5, chh), 2.8, sides=22))
-    parts.append(rod("valve", "chrome", (cx + cdx * 0.5, cf + cdf * 0.5, chh),
-                     (cx + cdx * 1.6, cf + cdf * 1.6, chh), 1.3, sides=16))
-    parts.append(rod("valve-handle", "chrome",
-                     (cx + cdx * 1.6, cf + cdf * 1.6, chh),
-                     (cx + cdx * 2.5, cf + cdf * 2.5, chh - 3.2), 0.4, sides=8))
-    parts.append(rod("valve-knob", "chrome",
-                     (cx + cdx * 2.5, cf + cdf * 2.5, chh - 3.2),
-                     (cx + cdx * 2.8, cf + cdf * 2.8, chh - 3.6), 0.7, sides=10))
+    tx, tf = -cdf, cdx                     # along the wall, horizontal
+
+    def ctrl(up, out):                     # a point `out` off the plate, `up` high
+        return (cx + cdx * out, cf + cdf * out, chh + up)
+
+    # 0441: a STANDARD ROUND control (Patrick's reference): a big round escutcheon
+    # plate flush to the wall, an UPPER round boss + lever, and a LOWER round knob
+    # + lever -- a pressure-balance / diverter trim.
+    parts.append(rod("valve-plate", "chrome", ctrl(0.0, 0.0), ctrl(0.0, 0.5),
+                     3.4, sides=24))
+    parts.append(rod("valve", "chrome", ctrl(1.5, 0.3), ctrl(1.5, 1.3),
+                     1.4, sides=16))
+    parts.append(rod("valve-handle", "chrome", ctrl(1.5, 1.3),
+                     (cx + cdx * 1.8 + tx * 1.6, cf + cdf * 1.8 + tf * 1.6,
+                      chh + 3.2), 0.35, sides=8))
+    parts.append(rod("valve-knob", "chrome", ctrl(-1.6, 0.3), ctrl(-1.6, 1.5),
+                     1.6, sides=18))
+    parts.append(rod("valve-lever", "chrome", ctrl(-1.6, 1.5),
+                     (cx + cdx * 1.9, cf + cdf * 1.9, chh - 3.8), 0.35, sides=8))
+
+    # the floor drain: a round POINT drain at centre, or a linear STRIP along the
+    # fixed wall, centred on it, of an adjustable length (Patrick, 2026-12-13)
+    if st.get("drain_type", "point") == "strip":
+        slen = side_len(fixed)
+        dlen = min(max(st.get("drain_length_in", 36.0), 6.0), slen)
+        c = slen / 2.0 + st.get("drain_offset_in", 0.0)      # shift along the wall
+        c = min(max(c, dlen / 2.0), slen - dlen / 2.0)       # ...kept on the wall
+        inset = 5.0                        # the strip sits this far off the wall
+        ax0, af0, gdx, gdf = anchor(fixed, c - dlen / 2.0)
+        ax1, af1, _i, _j = anchor(fixed, c + dlen / 2.0)
+        p0 = (ax0 + gdx * (inset - 1.4), af0 + gdf * (inset - 1.4))
+        p1 = (ax1 + gdx * (inset + 1.4), af1 + gdf * (inset + 1.4))
+        xa, xb = sorted((p0[0], p1[0]))
+        fa, fb = sorted((p0[1], p1[1]))
+        _add(parts, "floor-drain", "hardware", xa, xb, fa, fb, 0.5, 0.72)
+    else:
+        _oval(parts, "floor-drain", "hardware", 0.0, d * 0.5, 1.4, 1.4,
+              0.5, 0.62, n=12)
 
     # No built-in tub: the wet room is shower-only. Patrick places a tub as a
     # separate furnishing where he wants it (ruling 2026-12-13, after the on/off
@@ -3275,8 +3336,22 @@ def wet_room_plan(st):
         cy = bf + along[1] * L + inward[1] * 3.0
         prims.append(("dot", cx, cy, r))
 
-    # the floor drain (the wet room is shower-only -- no built-in tub)
-    prims.append(("dot", 0.0, d * 0.5, 1.4))
+    # the floor drain: a round POINT at centre, or a STRIP along the fixed wall
+    # (centred, adjustable length) drawn as a thin filled panel (Patrick, 0441)
+    if st.get("drain_type", "point") == "strip":
+        along, inward, (bx, bf) = _wetroom_axes(fixed, x0, x1, f0, f1)
+        flen = w if fixed in ("front", "back") else d
+        dlen = min(max(st.get("drain_length_in", 36.0), 6.0), flen)
+        c = flen / 2.0 + st.get("drain_offset_in", 0.0)
+        c = min(max(c, dlen / 2.0), flen - dlen / 2.0)
+        q = []
+        for ll, tt in ((c - dlen / 2.0, 3.6), (c + dlen / 2.0, 3.6),
+                       (c + dlen / 2.0, 6.4), (c - dlen / 2.0, 6.4)):
+            q.append((bx + along[0] * ll + inward[0] * tt,
+                      bf + along[1] * ll + inward[1] * tt))
+        prims.append(("poly", "drain", q))
+    else:
+        prims.append(("dot", 0.0, d * 0.5, 1.4))
 
     # the BLUE DOT that marks the fixed (plumbing) wall
     along, inward, (bx, bf) = _wetroom_axes(fixed, x0, x1, f0, f1)

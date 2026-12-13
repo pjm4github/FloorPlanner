@@ -126,6 +126,17 @@ def test_the_controls_box_is_plain_and_there_is_no_tub_box():
     assert "tub_on" not in dlg._widgets
 
 
+def test_the_dialog_has_a_finish_selector_and_a_drain_group():
+    # 0441: a fixture-finish picker + a drain picker whose strip-length field
+    # greys out unless the strip drain is chosen (Patrick, 2026-12-13)
+    dlg = ParametricDialog(KINDS["wet_room"], _state())
+    assert "fixture_finish" in dlg._widgets
+    assert "drain_type" in dlg._widgets and "drain_length_in" in dlg._widgets
+    assert not dlg._widgets["drain_length_in"].isEnabled()      # point drain
+    strip = ParametricDialog(KINDS["wet_room"], _state(drain_type="strip"))
+    assert strip._widgets["drain_length_in"].isEnabled()
+
+
 def test_the_wet_room_dialog_opens_at_its_compact_size():
     # 30% larger than the original (600, 560) half-size cut (Patrick, 2026-12-13)
     assert KINDS["wet_room"].dialog_size() == (780, 728)

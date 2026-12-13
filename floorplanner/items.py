@@ -434,9 +434,15 @@ class FurnishingItem(QGraphicsItem):
                 _o, style, points = prim
                 pen_style = (Qt.PenStyle.DashLine if style == "dashed"
                              else Qt.PenStyle.SolidLine)
-                painter.setPen(QPen(ink, 1.0, pen_style))
-                painter.setBrush(QBrush(QColor(248, 250, 252))
-                                 if style == "panel" else Qt.BrushStyle.NoBrush)
+                # 0441: "drain" is a filled grey strip (the linear floor drain)
+                if style == "drain":
+                    painter.setPen(QPen(QColor(120, 124, 130), 0.6))
+                    painter.setBrush(QBrush(QColor(176, 180, 186)))
+                else:
+                    painter.setPen(QPen(ink, 1.0, pen_style))
+                    painter.setBrush(QBrush(QColor(248, 250, 252))
+                                     if style == "panel"
+                                     else Qt.BrushStyle.NoBrush)
                 painter.drawPolygon(QPolygonF([pt(x, f) for x, f in points]))
             elif op in ("outline", "panel", "dashed"):
                 _o, x0, f0, x1, f1 = prim

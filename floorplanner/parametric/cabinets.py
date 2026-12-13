@@ -470,6 +470,8 @@ class CabinetKind(ParametricKind):
         if model == "wet_room":
             sides = cg.WETROOM_SIDE_CHOICES
             tile = tuple((k, lbl) for k, lbl, _m in cg.SURROUNDS)
+            fixture_finishes = tuple((k, lbl) for k, lbl, _m
+                                     in cg.FIXTURE_FINISHES)
 
             # every wet-room measurement is in WHOLE inches (Patrick, 2026-12-13:
             # the position settings carry nothing after the decimal point), so
@@ -567,7 +569,33 @@ class CabinetKind(ParametricKind):
                 # shower-only and its walls carry their own tile / glass / panel
                 # materials; a tub is a separate furnishing (Patrick, 2026-12-13).
                 grouped("control_height_in", "Height", 6.0, 120.0, "Controls",
-                        tip="From the floor.")]
+                        tip="From the floor."),
+                # the shower-trim FINISH (every head, arm, hose and the valve)
+                ParamSpec("fixture_finish", "Finish", ENUM, d["fixture_finish"],
+                          choices=fixture_finishes, group="Fixtures",
+                          tooltip="The metal finish of the shower heads, arms, "
+                                  "hose and the control valve."),
+                # the floor DRAIN: a round point, or a linear strip whose length
+                # is editable only while the strip is chosen
+                ParamSpec("drain_type", "Drain", ENUM, d["drain_type"],
+                          choices=(("point", "Round (point)"),
+                                   ("strip", "Linear strip")),
+                          group="Drain",
+                          tooltip="A round centre drain, or a linear strip drain "
+                                  "running along the fixed wall, centred on it."),
+                ParamSpec("drain_length_in", "Strip length", FLOAT,
+                          d["drain_length_in"], unit="in", minimum=6.0,
+                          maximum=180.0, step=1.0, decimals=0, group="Drain",
+                          enabled_fn=lambda v: v.get("drain_type") == "strip",
+                          tooltip="The strip drain's length, centred on the "
+                                  "fixed wall."),
+                ParamSpec("drain_offset_in", "Strip offset", FLOAT,
+                          d["drain_offset_in"], unit="in", minimum=-120.0,
+                          maximum=120.0, step=1.0, decimals=0, group="Drain",
+                          enabled_fn=lambda v: v.get("drain_type") == "strip",
+                          tooltip="Shift the strip drain along the fixed wall "
+                                  "from centred (0); + moves one way, - the "
+                                  "other.")]
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))

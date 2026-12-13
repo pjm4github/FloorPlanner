@@ -324,13 +324,18 @@ class WetRoomElevationView(QWidget):
         place = control_placement(fixed, st.get("control_side", fixed))
         cv = min(float(st["control_height_in"]), h)
         if place in ("face", "opposite"):
+            # 0441: a standard ROUND control -- a round escutcheon plate with an
+            # UPPER boss + lever and a LOWER knob + lever (matches the 3D)
             cu = clampu(float(st["control_offset_in"]))
-            ell(cu, cv, 3.3, 3.3, QColor(214, 219, 224), QPen(_CHROME_LT, 1.0))
-            ell(cu, cv, 1.9, 1.9, _CHROME, thin)
-            p.setPen(QPen(_CHROME, 2.6, Qt.PenStyle.SolidLine,
-                          Qt.PenCapStyle.RoundCap))
-            p.drawLine(pt(cu, cv), pt(cu - 3.0, cv + 3.2))
-            ell(cu - 3.6, cv + 3.6, 1.2, 0.8, _CHROME, thin)
+            ell(cu, cv, 3.4, 3.4, QColor(214, 219, 224), QPen(_CHROME_LT, 1.0))
+            lever = QPen(_CHROME, 2.4, Qt.PenStyle.SolidLine,
+                         Qt.PenCapStyle.RoundCap)
+            ell(cu, cv + 1.5, 1.2, 1.2, _CHROME, thin)       # upper boss
+            p.setPen(lever)
+            p.drawLine(pt(cu, cv + 1.5), pt(cu + 2.2, cv + 3.0))
+            ell(cu, cv - 1.6, 1.5, 1.5, _CHROME, thin)       # lower knob
+            p.setPen(lever)
+            p.drawLine(pt(cu, cv - 1.6), pt(cu, cv - 3.9))
         else:
             out = 1.0 if place == "left_edge" else -1.0
             cu = 0.0 if place == "left_edge" else U

@@ -254,6 +254,71 @@ def test_the_wet_room_has_no_built_in_tub():
     assert not any(p[0] == "poly" and p[1] == "solid" for p in plan)  # no tub oval
 
 
+# -- 0441: the finish selector, the round control, and the drain --------
+
+def test_the_fixture_finish_selects_the_trim_material():
+    for fin, mat in (("chrome", "fx_chrome"), ("gold", "fx_gold"),
+                     ("brushed_nickel", "fx_nickel"),
+                     ("black_matte", "fx_black_matte")):
+        st, _ = _build(fixture_finish=fin)
+        assert cg.resolve_materials(st)["chrome"] == mat
+
+
+def test_the_control_is_a_round_two_part_valve():
+    _st, parts = _build()
+    n = _names(parts)
+    assert {"valve-plate", "valve", "valve-handle",
+            "valve-knob", "valve-lever"} <= n
+
+
+def test_the_drain_is_a_round_point_or_a_wall_strip():
+    _st, pt_parts = _build(drain_type="point")
+    point = next(p for p in pt_parts if p.name == "floor-drain")
+    pxs = [x for x, _f in point.quad]
+    assert max(pxs) - min(pxs) < 4.0                      # a small round point
+    st, strip = _build(drain_type="strip", drain_length_in=48.0,
+                       fixed_side="back", width_in=90.0)
+    line = next(p for p in strip if p.name == "floor-drain")
+    lxs = [x for x, _f in line.quad]
+    assert max(lxs) - min(lxs) == pytest.approx(48.0, abs=0.5)   # runs the wall
+
+
+def test_the_strip_drain_draws_a_panel_in_the_plan():
+    strip = cg.wet_room_plan(_build(drain_type="strip")[0])
+    assert any(p[0] == "poly" and p[1] == "drain" for p in strip)
+    point = cg.wet_room_plan(_build(drain_type="point")[0])
+    assert not any(p[0] == "poly" and p[1] == "drain" for p in point)
+    assert any(p[0] == "dot" for p in point)             # a round point instead
+
+
+def test_the_strip_drain_offset_shifts_it_along_the_wall():
+    def midx(parts):
+        dr = next(p for p in parts if p.name == "floor-drain")
+        xs = [x for x, _f in dr.quad]
+        return (min(xs) + max(xs)) / 2.0
+    _c, centred = _build(drain_type="strip", drain_length_in=36.0,
+                         fixed_side="back", width_in=96.0)
+    _s, shifted = _build(drain_type="strip", drain_length_in=36.0,
+                         drain_offset_in=18.0, fixed_side="back", width_in=96.0)
+    assert abs(midx(shifted) - midx(centred)) == pytest.approx(18.0, abs=0.5)
+
+
+def test_the_strip_drain_offset_cannot_push_it_off_the_wall():
+    st = cg.normalize_state(
+        {"model": "wet_room", "drain_type": "strip", "drain_length_in": 36.0,
+         "drain_offset_in": 999.0, "fixed_side": "back", "width_in": 96.0},
+        cg.PRESETS["wet_room"])
+    assert st["drain_offset_in"] == (96.0 - 36.0) / 2.0   # clamped to the edge
+
+
+def test_the_control_default_does_not_sit_on_the_hand_rinse():
+    # 0442: both used to default to offset 30 / height 48, which buried the
+    # valve directly behind the hand-rinse handset in the 3D view (Patrick)
+    st, _ = _build()
+    assert (st["control_offset_in"], st["control_height_in"]) != \
+           (st["rinse_offset_in"], st["rinse_height_in"])
+
+
 def test_the_floorplan_footprint_is_the_real_room_size():
     # on the canvas the wet room draws at its actual width x depth (1 unit = 1 in)
     st, _ = _build(width_in=120.0, depth_in=84.0)

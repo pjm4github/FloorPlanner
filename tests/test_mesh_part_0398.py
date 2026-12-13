@@ -132,10 +132,11 @@ def test_the_wet_room_3d_is_not_a_front_back_mirror_of_the_plan(fp, qapp):
     cgq = fp3d.CABGEO
     preset = cgq.PRESETS["wet_room"]
     state = {"model": "wet_room", "fixed_side": "back", "control_side": "back",
-             "head_wall": True, "head_rain": False, "head_rinse": False}
+             "head_wall": True, "head_rain": False, "head_rinse": False,
+             "fixture_finish": "gold"}
     out, _light = fp3d.build_cabinet(preset, state, None,
                                      lambda x, y: (float(x), float(y)), 0.0, 96.0)
-    trim = out.get("hw_satin_brass")
+    trim = out.get("fx_gold")       # the chosen fixture finish (0441)
     assert trim, "the shower trim should be built"
     ys = [float(v[1]) for verts, _f in trim for v in verts]
     assert min(ys) > 0.0            # the back-wall trim is on the FAR half
