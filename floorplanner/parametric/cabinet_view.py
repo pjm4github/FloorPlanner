@@ -299,6 +299,8 @@ class WetRoomElevationView(QWidget):
         lines. Its place in the view re-projects when the fixed wall changes:
         looking at the front/back wall we see its WIDTH at its 'across' position;
         looking at a side wall we see its LENGTH at its 'along' position."""
+        if not st.get("tub_on", True):     # the tub is switched off: nothing here
+            return
         th = min(float(st.get("tub_height_in", 22.0)), h)
         uc, half = tub_elevation_span(st, fixed, U)
         p.setPen(QPen(QColor(150, 120, 96), 1.1, Qt.PenStyle.DashLine))

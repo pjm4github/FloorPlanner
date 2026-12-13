@@ -186,6 +186,38 @@ def test_the_control_valve_never_rides_a_glass_wall():
     assert st["type_" + st["control_side"]] != "glass"
 
 
+# -- the half wall on the door wall -------------------------------------
+
+def test_the_half_wall_is_absent_unless_switched_on():
+    _st, off = _build(half_wall=False)
+    assert "half-wall" not in _names(off)
+    _st2, on = _build(half_wall=True, door_side="front", fixed_side="back")
+    assert "half-wall" in _names(on)
+
+
+def test_the_half_wall_is_a_tiled_partial_height_wall_on_the_door_wall():
+    st, parts = _build(half_wall=True, door_side="front", fixed_side="back",
+                       half_wall_height_in=40.0, half_wall_width_in=48.0,
+                       half_wall_offset_in=0.0, type_front="glass")
+    hw = next(p for p in parts if p.name == "half-wall")
+    assert hw.role == "surround"                 # tiled
+    assert hw.z0 == 0.0 and hw.z1 <= 40.5        # partial height, from the floor
+    # it sits on the FRONT (door) wall: its plan faces hug f = 0
+    assert min(vf for _vx, vf in hw.quad) <= 1e-6
+    # ... at a standard plumbing thickness (~5.5 in), not a thin glass line
+    assert max(vf for _vx, vf in hw.quad) >= 5.0
+
+
+def test_the_half_wall_draws_a_filled_panel_in_the_plan():
+    on = cg.wet_room_plan(cg.normalize_state(
+        {"model": "wet_room", "half_wall": True, "door_side": "front",
+         "fixed_side": "back"}, cg.PRESETS["wet_room"]))
+    assert any(p[0] == "poly" and p[1] == "panel" for p in on)
+    off = cg.wet_room_plan(cg.normalize_state(
+        {"model": "wet_room", "half_wall": False}, cg.PRESETS["wet_room"]))
+    assert not any(p[0] == "poly" and p[1] == "panel" for p in off)
+
+
 # -- the freestanding tub -----------------------------------------------
 
 def test_the_tub_is_a_freestanding_oval_vessel_with_a_filler():

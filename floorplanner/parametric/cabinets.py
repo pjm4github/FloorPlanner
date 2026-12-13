@@ -527,6 +527,17 @@ class CabinetKind(ParametricKind):
                 isize("door_offset_in", "Door offset", 0.0, 160.0,
                       tip="From the near end of that wall to the opening."),
                 isize("door_width_in", "Door width", 24.0, 48.0),
+                # a tiled half wall (knee wall) on the door wall: a checkable
+                # group, its width/height editable only while it is on
+                toggle("half_wall", "On", "Half wall",
+                       tip="A partial-height tiled wall on the door wall, at a "
+                           "standard plumbing thickness."),
+                comp("half_wall_width_in", "Width", 6.0, 180.0, "Half wall",
+                     "half_wall", tip="Along the door wall."),
+                comp("half_wall_height_in", "Height", 12.0, 120.0, "Half wall",
+                     "half_wall", tip="From the floor."),
+                comp("half_wall_offset_in", "Offset", 0.0, 180.0, "Half wall",
+                     "half_wall", tip="From the near end of the door wall."),
                 # the shower trim: each piece checkable, in its own group box
                 toggle("head_wall", "On", "Wall head",
                        tip="A wall-mounted head on the fixed wall."),
@@ -556,17 +567,22 @@ class CabinetKind(ParametricKind):
                         tip="Along the controls wall, from its left end."),
                 grouped("control_height_in", "Height", 6.0, 120.0, "Controls",
                         tip="From the floor."),
-                # the freestanding tub -- a plain group box
+                # the freestanding tub -- a checkable group box: switch it OFF to
+                # leave the tub out entirely (Patrick places one by hand)
+                toggle("tub_on", "On", "Tub",
+                       tip="Include a freestanding tub. Off: no tub is drawn or "
+                           "built, so you can place one manually."),
                 ParamSpec("tub_style", "Type", ENUM, d["tub_style"],
                           choices=tub_styles, group="Tub",
+                          enabled_fn=lambda v: bool(v.get("tub_on", True)),
                           tooltip="A freestanding soaker or a tub on feet. "
                                   "Double-click the tub in the plan to edit it."),
-                grouped("tub_length_in", "Length", 40.0, 84.0, "Tub"),
-                grouped("tub_width_in", "Width", 26.0, 48.0, "Tub"),
-                grouped("tub_x_in", "Across", 0.0, 180.0, "Tub",
-                        tip="Tub centre from the left wall."),
-                grouped("tub_y_in", "Along", 0.0, 180.0, "Tub",
-                        tip="Tub centre from the front wall."), colour]
+                comp("tub_length_in", "Length", 40.0, 84.0, "Tub", "tub_on"),
+                comp("tub_width_in", "Width", 26.0, 48.0, "Tub", "tub_on"),
+                comp("tub_x_in", "Across", 0.0, 180.0, "Tub", "tub_on",
+                     tip="Tub centre from the left wall."),
+                comp("tub_y_in", "Along", 0.0, 180.0, "Tub", "tub_on",
+                     tip="Tub centre from the front wall."), colour]
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))
@@ -886,7 +902,10 @@ class CabinetKind(ParametricKind):
         if self.type == "fixture" and st["model"] == "gas_grill":
             return {"prims": cg.gas_grill_plan(st)}
         if self.type == "fixture" and st["model"] == "wet_room":
-            return {"prims": cg.wet_room_plan(st)}
+            # the plan is always drawn BACK-on-top / FRONT-on-bottom (Patrick,
+            # 2026-12-13) -- the same orientation the dialog inset uses -- so the
+            # canvas symbol is not a vertical mirror of the preview
+            return {"prims": cg.wet_room_plan(st), "flip_f": True}
         if self.type == "fixture" and st["model"] == "ceiling_fan":
             return {"prims": cg.ceiling_fan_plan(st)}
         if self.type == "fixture" and st["model"] == "tree":

@@ -567,6 +567,10 @@ STATE_DEFAULTS = {
     "type_front": "glass", "type_back": "tile", "type_left": "tile",
     "type_right": "tile", "door_side": "front", "door_type": "slider",
     "door_offset_in": 30.0, "door_width_in": 30.0,
+    # a partial-height TILED half wall (knee wall) on the door wall, of a chosen
+    # width and height at a standard plumbing thickness (Patrick, 2026-12-13)
+    "half_wall": False, "half_wall_width_in": 36.0, "half_wall_height_in": 36.0,
+    "half_wall_offset_in": 0.0,
     # the shower trim: a wall head, a rain head and a hand rinse, each
     # independently on/off with its own offset (along the fixed wall) and
     # height (from the floor); the controls ride any non-glass wall.
@@ -577,7 +581,10 @@ STATE_DEFAULTS = {
     # the freestanding tub, stored as a full (flattened) tub sub-state so the
     # tub's own dialog can edit every property (tub_* <-> a bathtub state). The
     # `tub_style` key is shared with the bathtub fixture; the wet room coerces it
-    # to a freestanding style in normalize_state.
+    # to a freestanding style in normalize_state. `tub_on` includes it at all --
+    # off, no tub is drawn or built, so one can be placed manually (Patrick,
+    # 2026-12-13).
+    "tub_on": True,
     "tub_length_in": 60.0, "tub_width_in": 32.0,
     "tub_height_in": 22.0, "tub_shower": "none", "tub_enclosure": "none",
     "tub_hand": "left", "tub_colour": "white",
@@ -931,6 +938,13 @@ def normalize_state(state, preset=None):
             # bathtub fixture, whose alcove/insert/walk-in need walls)
             if out["tub_style"] not in ("soaker", "clawfoot"):
                 out["tub_style"] = "soaker"
+            out["tub_on"] = bool(out.get("tub_on", True))
+            out["half_wall"] = bool(out.get("half_wall", False))
+            out["half_wall_width_in"] = min(max(out["half_wall_width_in"], 6.0),
+                                            out["width_in"])
+            out["half_wall_height_in"] = min(max(out["half_wall_height_in"], 12.0),
+                                             out["height_in"])
+            out["half_wall_offset_in"] = max(out["half_wall_offset_in"], 0.0)
             for k in ("door_offset_in", "wall_offset_in", "rain_offset_in",
                       "rinse_offset_in", "control_offset_in", "tub_x_in",
                       "tub_y_in"):
@@ -956,7 +970,8 @@ def normalize_state(state, preset=None):
                       "rain_offset_in", "rain_height_in", "rinse_offset_in",
                       "rinse_height_in", "control_offset_in", "control_height_in",
                       "tub_length_in", "tub_width_in", "tub_height_in",
-                      "tub_x_in", "tub_y_in"):
+                      "tub_x_in", "tub_y_in", "half_wall_width_in",
+                      "half_wall_height_in", "half_wall_offset_in"):
                 out[k] = float(round(out[k]))
         elif model == "gas_grill":
             built_in = out["grill_base"] == "built_in"
@@ -1166,6 +1181,9 @@ def resolve_materials(st, room_style=None):
             "book_4": "book_4", "book_5": "book_5",
             "cabinet": cabinet, "countertop": counter, "backsplash": backsplash,
             "hardware": _lookup(HARDWARE, hardware, DEFAULT_STYLE["hardware"]),
+            # 0439: polished chrome for shower trim and valves -- crisper than the
+            # unit's brushed-nickel hardware, the way real bath fittings read
+            "chrome": "hw_chrome",
             "kick": "cabinet_kick", "glass": "cabinet_glass",
             "mirror": "mirror_glass",
             "sink": st["sink_material"], "appliance": appliance,
@@ -3071,6 +3089,17 @@ def _wet_room(parts, st):
         else:
             band(side, 0.0, length, role, thick, 0.0, h, f"wall-{side}")
 
+    # -- a tiled HALF WALL (knee wall) on the door wall: a partial-width,
+    # partial-height solid at a standard plumbing thickness (Patrick, 2026-12-13)
+    if st.get("half_wall"):
+        HALF_WALL_THICK = 5.5                      # a 2x6 plumbing wall + tile
+        dlen = side_len(door_side)
+        hw_w = min(max(st["half_wall_width_in"], 1.0), dlen)
+        hw_h = min(max(st["half_wall_height_in"], 1.0), h)
+        o0 = min(max(st["half_wall_offset_in"], 0.0), dlen - hw_w)
+        band(door_side, o0, o0 + hw_w, "surround", HALF_WALL_THICK,
+             0.0, hw_h, "half-wall")
+
     # -- the door leaf (glass in a glass wall, else a solid panel leaf) --------
     length = side_len(door_side)
     o0 = min(max(doff, 0.0), max(length - dwid, 0.0))
@@ -3100,43 +3129,59 @@ def _wet_room(parts, st):
     def fixed_anchor(off):
         return anchor(fixed, min(max(off, 0.0), side_len(fixed)))
 
+    # 0439: the trim is polished CHROME, and each head is a proper fitting -- a
+    # round escutcheon at the wall, a slim arm/riser, and a flared spray face
+    # built from stacked discs (high facet count so it reads as round, not
+    # chunky) -- in place of the single dull cylinder the heads used to be.
     if st["head_wall"]:                            # a short arm, no long riser
         wh = min(st["wall_height_in"], h)
         ax, af, idx, idf = fixed_anchor(st["wall_offset_in"])
-        bar(ax, af, idx, idf, 5.0, 0.4, wh - 0.4, wh + 0.2, "hardware", "wall-arm")
-        hx, hf = ax + idx * 5.5, af + idf * 5.5
-        _oval(parts, "wall-head", "hardware", hx, hf, 3.0, 3.0, wh - 2.4, wh, n=12)
+        bar(ax, af, idx, idf, 1.4, 1.3, wh - 1.3, wh + 1.3, "chrome", "wall-escutcheon")
+        bar(ax, af, idx, idf, 5.4, 0.35, wh - 0.3, wh + 0.1, "chrome", "wall-arm")
+        hx, hf = ax + idx * 5.6, af + idf * 5.6
+        # the bell flares DOWN from a narrow neck to a wide spray face
+        _oval(parts, "wall-neck", "chrome", hx, hf, 1.1, 1.1, wh - 1.3, wh + 0.2, n=18)
+        _oval(parts, "wall-bell", "chrome", hx, hf, 2.6, 2.6, wh - 2.6, wh - 1.1, n=24)
+        _oval(parts, "wall-head", "chrome", hx, hf, 3.1, 3.1, wh - 3.0, wh - 2.5, n=24)
     if st["head_rain"]:
         rhh = min(st["rain_height_in"], h)
         ax, af, idx, idf = fixed_anchor(st["rain_offset_in"])
-        bar(ax, af, idx, idf, 14.0, 0.4, rhh + 0.4, rhh + 0.8, "hardware", "rain-arm")
+        bar(ax, af, idx, idf, 14.0, 0.35, rhh + 0.5, rhh + 0.9, "chrome", "rain-arm")
         rx, rf = ax + idx * 14.0, af + idf * 14.0
-        _oval(parts, "rain-head", "hardware", rx, rf, 5.0, 5.0, rhh - 0.8, rhh, n=14)
+        _oval(parts, "rain-neck", "chrome", rx, rf, 1.0, 1.0, rhh + 0.2, rhh + 0.9, n=16)
+        _oval(parts, "rain-rim", "chrome", rx, rf, 5.4, 5.4, rhh - 0.3, rhh + 0.2, n=28)
+        _oval(parts, "rain-head", "chrome", rx, rf, 5.0, 5.0, rhh - 0.7, rhh - 0.3, n=28)
     if st["head_rinse"]:
         rih = min(st["rinse_height_in"], h)
         ax, af, idx, idf = fixed_anchor(st["rinse_offset_in"])
-        bar(ax, af, idx, idf, 1.2, 1.0, rih - 1.0, rih + 4.0, "hardware", "rinse-bar")
-        hx, hf = ax + idx * 2.2, af + idf * 2.2
-        _oval(parts, "rinse-head", "hardware", hx, hf, 1.2, 1.2,
-              rih + 2.0, rih + 4.0, n=10)
+        # a slide bar on the wall, a slim grip, and a conical handset head
+        bar(ax, af, idx, idf, 0.9, 0.6, rih - 2.0, rih + 10.0, "chrome", "rinse-bar")
+        hx, hf = ax + idx * 2.3, af + idf * 2.3
+        _oval(parts, "rinse-grip", "chrome", hx, hf, 0.7, 0.7, rih - 0.5, rih + 4.6, n=12)
+        _oval(parts, "rinse-neck", "chrome", hx, hf, 0.9, 0.9, rih + 4.6, rih + 5.2, n=12)
+        _oval(parts, "rinse-head", "chrome", hx, hf, 1.5, 1.5, rih + 5.2, rih + 6.4, n=18)
 
     cside = st["control_side"]
     chh = min(st["control_height_in"], h)
     cx, cf, cdx, cdf = anchor(cside, min(max(st["control_offset_in"], 0.0),
                                          side_len(cside)))
-    bar(cx, cf, cdx, cdf, 1.4, 2.4, chh - 2.0, chh + 2.0, "hardware", "valve")
-    bar(cx, cf, cdx, cdf, 2.4, 0.9, chh - 1.0, chh + 1.0, "hardware", "valve-handle")
+    # a flat trim plate flush to the wall, a round body boss, and a lever handle
+    bar(cx, cf, cdx, cdf, 0.8, 3.0, chh - 3.0, chh + 3.0, "chrome", "valve-plate")
+    bar(cx, cf, cdx, cdf, 2.0, 1.6, chh - 1.6, chh + 1.6, "chrome", "valve")
+    bar(cx, cf, cdx, cdf, 3.4, 0.5, chh + 1.0, chh + 1.7, "chrome", "valve-handle")
 
-    # -- the freestanding tub ----------------------------------------------
-    tlen, twid = st["tub_length_in"], st["tub_width_in"]
-    tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
-             x1 - twid / 2.0 - 1.0)
-    tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
-    _oval_vessel(parts, "tub", tx, tf, twid / 2.0, tlen / 2.0, 0.5, 21.0)
-    _add(parts, "tub-filler", "hardware", tx - 0.7, tx + 0.7,
-         tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 - 0.4, 0.0, 30.0)
-    _add(parts, "tub-spout", "hardware", tx - 0.55, tx + 0.55,
-         tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 + 3.0, 29.0, 30.0)
+    # -- the freestanding tub (omitted when switched off: Patrick adds one
+    # manually -- 2026-12-13) ----------------------------------------------
+    if st.get("tub_on", True):
+        tlen, twid = st["tub_length_in"], st["tub_width_in"]
+        tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
+                 x1 - twid / 2.0 - 1.0)
+        tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
+        _oval_vessel(parts, "tub", tx, tf, twid / 2.0, tlen / 2.0, 0.5, 21.0)
+        _add(parts, "tub-filler", "hardware", tx - 0.7, tx + 0.7,
+             tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 - 0.4, 0.0, 30.0)
+        _add(parts, "tub-spout", "hardware", tx - 0.55, tx + 0.55,
+             tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 + 3.0, 29.0, 30.0)
 
 
 # the plan frame of a wet-room side, as (along_unit, inward_unit, base_point):
@@ -3213,6 +3258,22 @@ def wet_room_plan(st):
         else:
             seg(side, 0.0, length, op)
 
+    # a tiled HALF WALL on the door wall -- a filled rectangle of its standard
+    # thickness, so the knee wall reads on the plan (Patrick, 2026-12-13)
+    if st.get("half_wall"):
+        HALF_WALL_THICK = 5.5
+        along, inward, (bx, bf) = _wetroom_axes(door_side, x0, x1, f0, f1)
+        dlen = w if door_side in ("front", "back") else d
+        hw_w = min(max(st["half_wall_width_in"], 1.0), dlen)
+        o0 = min(max(st["half_wall_offset_in"], 0.0), dlen - hw_w)
+        o1 = o0 + hw_w
+        q = []
+        for ll, tt in ((o0, 0.0), (o1, 0.0), (o1, HALF_WALL_THICK),
+                       (o0, HALF_WALL_THICK)):
+            q.append((bx + along[0] * ll + inward[0] * tt,
+                      bf + along[1] * ll + inward[1] * tt))
+        prims.append(("poly", "panel", q))
+
     # a dot for each shower piece that is ON (wall head / rain head / rinse) on
     # the fixed wall, and one for the valve on the controls wall
     dots = []
@@ -3231,16 +3292,18 @@ def wet_room_plan(st):
         cy = bf + along[1] * L + inward[1] * 3.0
         prims.append(("dot", cx, cy, r))
 
-    # the floor drain, and the freestanding tub as a solid oval
+    # the floor drain, and the freestanding tub as a solid oval (the tub is
+    # omitted entirely when it is switched off -- Patrick places one manually)
     prims.append(("dot", 0.0, d * 0.5, 1.4))
-    tlen, twid = st["tub_length_in"], st["tub_width_in"]
-    tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
-             x1 - twid / 2.0 - 1.0)
-    tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
-    prims.append(("poly", "solid",
-                  [(tx + twid / 2.0 * math.cos(2.0 * math.pi * i / 24),
-                    tf + tlen / 2.0 * math.sin(2.0 * math.pi * i / 24))
-                   for i in range(24)]))
+    if st.get("tub_on", True):
+        tlen, twid = st["tub_length_in"], st["tub_width_in"]
+        tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
+                 x1 - twid / 2.0 - 1.0)
+        tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
+        prims.append(("poly", "solid",
+                      [(tx + twid / 2.0 * math.cos(2.0 * math.pi * i / 24),
+                        tf + tlen / 2.0 * math.sin(2.0 * math.pi * i / 24))
+                       for i in range(24)]))
 
     # the BLUE DOT that marks the fixed (plumbing) wall
     along, inward, (bx, bf) = _wetroom_axes(fixed, x0, x1, f0, f1)

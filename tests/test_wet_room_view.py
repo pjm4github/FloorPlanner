@@ -116,10 +116,33 @@ def test_each_shower_piece_gets_its_own_checkable_group_box():
     assert not dlg._widgets["rain_offset_in"].isEnabled()    # rain head is off
 
 
-def test_the_controls_and_tub_are_plain_group_boxes():
+def test_the_controls_box_is_plain_and_the_tub_box_toggles():
+    # the controls are always present (plain box); the tub can be switched off,
+    # so its box is checkable (Patrick, 2026-12-13)
     dlg = ParametricDialog(KINDS["wet_room"], _state())
     plain = {g.title() for g in dlg.findChildren(QGroupBox) if not g.isCheckable()}
-    assert {"Controls", "Tub"} <= plain
+    checkable = {g.title() for g in dlg.findChildren(QGroupBox) if g.isCheckable()}
+    assert "Controls" in plain
+    assert "Tub" in checkable
+    assert isinstance(dlg._widgets["tub_on"], QGroupBox)
+    # the tub fields follow the toggle
+    assert dlg._widgets["tub_length_in"].isEnabled()         # tub on by default
+    off = ParametricDialog(KINDS["wet_room"], _state(tub_on=False))
+    assert not off._widgets["tub_length_in"].isEnabled()
+
+
+def test_switching_the_tub_off_removes_it_from_the_plan_and_the_build():
+    import floorplanner.parametric.cabinet_geometry as _cg
+
+    on = _cg.wet_room_plan(_state(tub_on=True))
+    off = _cg.wet_room_plan(_state(tub_on=False))
+    assert any(p[0] == "poly" for p in on)       # the tub oval is drawn
+    assert not any(p[0] == "poly" for p in off)  # ... and gone when off
+    # the 3D build drops every tub part too
+    parts_on = _cg.cabinet_parts(_state(tub_on=True))
+    parts_off = _cg.cabinet_parts(_state(tub_on=False))
+    assert any(pt.name.startswith("tub") for pt in parts_on)
+    assert not any(pt.name.startswith("tub") for pt in parts_off)
 
 
 def test_the_wet_room_dialog_opens_at_its_compact_size():
@@ -186,7 +209,16 @@ def test_the_rotation_handle_sits_on_the_fixed_wall():
     it.params = _state(fixed_side="back")
     it._apply_footprint()
     _a, n = it._handle_edge()
-    assert (n.x(), n.y()) == (0.0, 1.0)         # outward to the back (bottom)
+    assert (n.x(), n.y()) == (0.0, -1.0)        # back is on top, so handle up
     it.params = _state(fixed_side="left")
     _a2, n2 = it._handle_edge()
     assert (n2.x(), n2.y()) == (-1.0, 0.0)      # follows the fixed wall
+
+
+def test_the_canvas_symbol_is_not_a_mirror_of_the_dialog_inset():
+    # 0439: the canvas item draws the plan BACK-on-top like the dialog inset
+    # (flip_f), so the floorplan symbol is not a vertical mirror of the preview
+    from floorplanner.parametric.cabinets import CabinetKind
+
+    sym = CabinetKind("wet_room").plan_symbol(_state(fixed_side="back"))
+    assert sym.get("flip_f") is True

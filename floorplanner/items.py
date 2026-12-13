@@ -102,11 +102,16 @@ class FurnishingItem(QGraphicsItem):
     def _handle_edge(self) -> tuple:
         """(anchor on the footprint edge, outward unit vector) the rotator sits
         off. Normally the top (front) edge; the wet room puts it on its FIXED
-        ("back") wall so the knob reads as the room's back (Patrick, 2026-12-13)."""
+        wall so the knob reads as the fixtures wall (Patrick, 2026-12-13).
+
+        0439: the wet-room plan draws BACK-on-top, so the back wall's handle is
+        the TOP edge and the front wall's the BOTTOM -- matching what is drawn."""
         side = self.params.get("fixed_side") if (
             self.kind == "wet_room" and self.params) else None
         if side == "back":
-            return QPointF(0.0, self.d / 2), QPointF(0.0, 1.0)
+            return QPointF(0.0, -self.d / 2), QPointF(0.0, -1.0)   # back: top
+        if side == "front":
+            return QPointF(0.0, self.d / 2), QPointF(0.0, 1.0)     # front: bottom
         if side == "left":
             return QPointF(-self.w / 2, 0.0), QPointF(-1.0, 0.0)
         if side == "right":
@@ -365,7 +370,8 @@ class FurnishingItem(QGraphicsItem):
         0366: a `{"prims": [...]}` symbol (a vanity's offset sink, a mirror's
         lights) is a generic primitive list; the island keeps its own dict."""
         if isinstance(symbol, dict) and "prims" in symbol:
-            self._paint_plan_prims(painter, symbol["prims"])
+            self._paint_plan_prims(painter, symbol["prims"],
+                                   flip_f=symbol.get("flip_f", False))
             return
         top = -self.d / 2.0
         ink = self._plan_ink()
@@ -402,16 +408,19 @@ class FurnishingItem(QGraphicsItem):
             painter.drawLine(QPointF(sx0 + 1.5, top + sf1 - 1.6),
                              QPointF(sx1 - 1.5, top + sf1 - 1.6))
 
-    def _paint_plan_prims(self, painter, prims):
+    def _paint_plan_prims(self, painter, prims, flip_f=False):
         """0366: draw a generic plan-symbol primitive list (cabinet frame, f
         down from the back edge). Ops: outline/panel/dashed rectangles, bowl
         (rounded white), line/dline, dot (small outline circle), bulb (a lit
-        mark). Shared by the vanity and the mirror so each draws as its type."""
+        mark). Shared by the vanity and the mirror so each draws as its type.
+
+        0439: `flip_f` mirrors f about the footprint centre (f -> d - f) so the
+        wet room draws BACK-on-top like its dialog inset, not front-on-top."""
         top = -self.d / 2.0
         ink = self._plan_ink()
 
         def pt(x, f):
-            return QPointF(x, top + f)
+            return QPointF(x, top + (self.d - f if flip_f else f))
 
         def box(x0, f0, x1, f1):
             return QRectF(pt(x0, f0), pt(x1, f1))

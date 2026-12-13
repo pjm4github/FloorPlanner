@@ -119,3 +119,27 @@ def test_build_cabinet_emits_a_mesh_as_its_own_triangles(fp, qapp, monkeypatch):
     assert isinstance(verts, np.ndarray) and isinstance(faces, np.ndarray)
     assert len(verts) == len(mesh.verts)
     assert faces.shape[0] == mesh.tri_count()   # not re-extruded into a prism
+
+
+def test_the_wet_room_3d_is_not_a_front_back_mirror_of_the_plan(fp, qapp):
+    # 0439: the wet room authors its plan with f = 0 at the FRONT and draws it
+    # back-on-top; build_cabinet must map its depth as `f - d/2` so the 3D is
+    # NOT a front/back mirror of the plan. With the fixtures on the BACK wall,
+    # every chrome trim vertex must land on the FAR (+y) half, not the near one.
+    import floorplanner.viewer.fp3d as fp3d
+    cgq = fp3d.CABGEO
+    preset = cgq.PRESETS["wet_room"]
+    state = {"model": "wet_room", "fixed_side": "back", "control_side": "back",
+             "head_wall": True, "head_rain": False, "head_rinse": False,
+             "tub_on": False}
+    out, _light = fp3d.build_cabinet(preset, state, None,
+                                     lambda x, y: (float(x), float(y)), 0.0, 96.0)
+    chrome = out.get("hw_chrome")
+    assert chrome, "the chrome shower trim should be built"
+    ys = [float(v[1]) for verts, _f in chrome for v in verts]
+    assert min(ys) > 0.0            # the back-wall trim is on the FAR half
+    # the FRONT (door) wall glass is on the near half -- the two ends are apart
+    glass = out.get("cabinet_glass")
+    if glass:
+        gy = [float(v[1]) for verts, _f in glass for v in verts]
+        assert min(gy) < 0.0

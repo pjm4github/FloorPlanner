@@ -2585,20 +2585,32 @@ def build_cabinet(preset, state, room_style, place, floor_z, ceiling_in=96.0):
     st = cg.normalize_state(state, preset)
     _w, d = cg.footprint(st)
     mats = cg.resolve_materials(st, room_style)
+    # 0439: a part's `f` is normally distance out from the BACK wall, so it maps
+    # to local y as `d/2 - f` (a REFLECTION, back-up). The wet room authors its
+    # plan with f = 0 at the FRONT and draws its 2D symbol back-up via `flip_f`,
+    # so its correct local y is `f - d/2` (a TRANSLATION) -- without this the 3D
+    # is a front/back MIRROR of the plan and the dialog (Patrick, 2026-12-13).
+    flip_wet = st.get("model") == "wet_room"
+
+    def plan_y(f):
+        return (f - d / 2.0) if flip_wet else (d / 2.0 - f)
+
     out = {}
     for part in cg.cabinet_parts(st, room_style, ceiling_in):
         faces = getattr(part, "faces", None)
         if faces is not None:
             # 0398 §2: a Mesh part carries its own verts and triangles. Each
             # vertex (x, f, z) maps to the world the same way a quad corner does
-            # -- place(x, d/2 - f), z above the level floor. That `d/2 - f` map is
+            # -- place(x, plan_y(f)), z above the level floor. The default map is
             # a REFLECTION, which reverses winding, so each triangle is flipped
-            # (0398 §3.6) to keep a helper's outward faces outward in the world.
-            verts = [(*place(x, d / 2.0 - f), floor_z + z) for x, f, z in part.verts]
-            tris = [(t[0], t[2], t[1]) for t in faces]
+            # (0398 §3.6) to keep a helper's outward faces outward; the wet room's
+            # map is a translation, so there its winding is kept as-is.
+            verts = [(*place(x, plan_y(f)), floor_z + z) for x, f, z in part.verts]
+            tris = (list(faces) if flip_wet
+                    else [(t[0], t[2], t[1]) for t in faces])
             solid = (np.array(verts, dtype=float), np.array(tris, dtype=int))
         else:
-            quad = [place(x, d / 2.0 - f) for x, f in part.quad]
+            quad = [place(x, plan_y(f)) for x, f in part.quad]
             # 0338: a part's plan outline is a quad or any CONVEX ring (a toilet
             # bowl, a tub's rounded corner)
             solid = (_box(quad, floor_z + part.z0, floor_z + part.z1)
