@@ -122,8 +122,9 @@ def test_the_controls_and_tub_are_plain_group_boxes():
     assert {"Controls", "Tub"} <= plain
 
 
-def test_the_wet_room_dialog_opens_at_about_half_size():
-    assert KINDS["wet_room"].dialog_size() == (600, 560)
+def test_the_wet_room_dialog_opens_at_its_compact_size():
+    # 30% larger than the original (600, 560) half-size cut (Patrick, 2026-12-13)
+    assert KINDS["wet_room"].dialog_size() == (780, 728)
     assert KINDS["vanity_24"].dialog_size() is None       # others keep default
 
 

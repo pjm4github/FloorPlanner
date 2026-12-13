@@ -1249,10 +1249,11 @@ class CabinetKind(ParametricKind):
         return CabinetPreview(parent)
 
     def dialog_size(self):
-        """The wet room opens at roughly half the usual dialog size; other kinds
-        keep the default (returning None lets the dialog pick it)."""
+        """The wet room opens at a compact size (Patrick, 2026-12-13: 30% larger
+        than the first half-size cut, so the .ui form breathes); other kinds keep
+        the default (returning None lets the dialog pick it)."""
         if self.type == "fixture" and self.preset.get("model") == "wet_room":
-            return (600, 560)
+            return (780, 728)           # 30% up from the original (600, 560)
         return None
 
     def form_ui_path(self):

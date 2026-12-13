@@ -1824,29 +1824,68 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             except Exception:
                 soundscape = None
 
+            # 0438 (Patrick, 2026-12-13): the soundscape does NOT start with the
+            # 3D walk. It stays OFF until the user turns it on from the Sound
+            # palette, and every component (each furnishing kind + the outdoor
+            # beds) is OFF by default -- the user switches on only what they want.
+            sound_on = [False]            # master gate, shared with the callbacks
+
+            def _sound_start(cam=camera):
+                """Fade the engine up -- only while a walk is captured AND the
+                master Sound switch is on."""
+                if soundscape is None:
+                    return
+                soundscape.rebuild(self._soundscape_doc())   # R12: pick up edits
+                soundscape.activate()
+                # place the ears at the camera NOW, not only on the first walk
+                # step -- else the listener sits at the origin, far from every
+                # source.
+                soundscape.set_listener(*cam.pose_3d(), pitch=0.0,
+                                        level=getattr(cam, "floor", None))
+
+            def _sound_stop():
+                if soundscape is not None:
+                    soundscape.deactivate()
+
             if soundscape is not None:
-                # A per-sound on/off switch in the view: one checkable entry per
-                # furnishing kind + the outdoor beds. Lets the ear isolate a
-                # single source (mute the beds, solo the dishwasher) -- the tool
-                # to tell a mixer/polyphony problem from a per-source one. Mutes
-                # are remembered and applied on the next capture too.
+                # The Sound palette: a master "Sound" checkbox (OFF by default)
+                # and a per-component menu (each entry OFF by default). The master
+                # only starts the engine while the walk is captured; a component
+                # tick un-mutes that clip, remembered across captures.
                 try:
                     snd_bar = QWidget(dlg)
                     snd_lay = QHBoxLayout(snd_bar)
                     snd_lay.setContentsMargins(0, 0, 0, 0)
-                    snd_lay.addWidget(QLabel("Sounds:"))
+                    snd_cb = QCheckBox("Sound", snd_bar)
+                    snd_cb.setChecked(False)                 # OFF by default
+                    snd_cb.setToolTip("Turn the walk's spatial audio on. Off by "
+                                      "default; it plays only while you walk the "
+                                      "view, and only the components you tick.")
+
+                    def _master_toggled(on):
+                        sound_on[0] = bool(on)
+                        if not on:
+                            _sound_stop()
+                        elif id(dlg) in self._camera_walk_captured:
+                            _sound_start()
+
+                    snd_cb.toggled.connect(_master_toggled)
+                    snd_lay.addWidget(snd_cb)
+                    snd_lay.addWidget(QLabel("components:"))
                     snd_btn = QToolButton(snd_bar)
                     snd_btn.setText("choose")
                     snd_btn.setPopupMode(
                         QToolButton.ToolButtonPopupMode.InstantPopup)
                     snd_menu = QMenu(snd_btn)
                     for _info in soundscape.planned_clips(doc):
-                        act = QAction(_info["clip_id"], snd_menu)
+                        cid = _info["clip_id"]
+                        soundscape.set_clip_muted(cid, True)  # OFF by default
+                        act = QAction(cid, snd_menu)
                         act.setCheckable(True)
-                        act.setChecked(not _info["muted"])     # checked = ON
+                        act.setChecked(False)                 # unchecked = OFF
                         act.toggled.connect(
-                            lambda on, cid=_info["clip_id"], ss=soundscape:
-                            ss.set_clip_muted(cid, not on))
+                            lambda on, c=cid, ss=soundscape:
+                            ss.set_clip_muted(c, not on))
                         snd_menu.addAction(act)
                     snd_btn.setMenu(snd_menu)
                     snd_lay.addWidget(snd_btn)
@@ -1857,27 +1896,20 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
 
             def _walk_step(fwd, strafe, dyaw, cam=camera, ss=soundscape):
                 cam.apply_walk_step(fwd, strafe, dyaw)
-                if ss is not None:
+                if ss is not None and sound_on[0]:
                     # pose_3d() -> (x, y, eye_z, aim); pitch stays 0 in S1
                     ss.set_listener(*cam.pose_3d(), pitch=0.0,
                                     level=getattr(cam, "floor", None))
 
-            def _walk_capture(d=dlg, cam=camera, ss=soundscape):
+            def _walk_capture(d=dlg):
                 self._camera_walk_captured.add(id(d))
                 hold_camera_walk(self.scene, True)
-                if ss is not None:
-                    ss.rebuild(self._soundscape_doc())   # R12: pick up edits
-                    ss.activate()
-                    # place the ears at the camera NOW, not only on the first
-                    # walk step -- else a capture without moving leaves the
-                    # listener at the origin, far from every source.
-                    ss.set_listener(*cam.pose_3d(), pitch=0.0,
-                                    level=getattr(cam, "floor", None))
+                if sound_on[0]:          # only once the user has turned Sound on
+                    _sound_start()
 
-            def _walk_release(d=dlg, ss=soundscape):
+            def _walk_release(d=dlg):
                 self._release_camera_walk(d)
-                if ss is not None:
-                    ss.deactivate()
+                _sound_stop()
 
             body.set_walk_callbacks(step_cb=_walk_step, capture_cb=_walk_capture,
                                     release_cb=_walk_release)
