@@ -190,6 +190,27 @@ def test_the_tub_reprojects_onto_the_fixed_wall():
     assert uc_front == pytest.approx(66.0)       # 96 - 30
 
 
+def test_rotating_the_tub_swaps_its_elevation_silhouette():
+    # 0440: tub_rotated turns the tub a quarter turn -- facing the back wall we
+    # then see its LENGTH (not its width); the plan oval widens across x too
+    st = _state(tub_width_in=34, tub_length_in=60, width_in=96, depth_in=84)
+    _uc, half_normal = tub_elevation_span(st, "back", 96.0)
+    assert half_normal == pytest.approx(17.0)             # tub_width / 2
+    rot = _state(tub_width_in=34, tub_length_in=60, width_in=96, depth_in=84,
+                 tub_rotated=True)
+    _uc2, half_rot = tub_elevation_span(rot, "back", 96.0)
+    assert half_rot == pytest.approx(30.0)                # tub_length / 2
+    # the plan oval's x half-extent follows: width/2 normally, length/2 rotated
+    import floorplanner.parametric.cabinet_geometry as _cg
+    poly_n = next(p for p in _cg.wet_room_plan(st) if p[0] == "poly"
+                  and p[1] == "solid")[2]
+    poly_r = next(p for p in _cg.wet_room_plan(rot) if p[0] == "poly"
+                  and p[1] == "solid")[2]
+    span_n = max(x for x, _f in poly_n) - min(x for x, _f in poly_n)
+    span_r = max(x for x, _f in poly_r) - min(x for x, _f in poly_r)
+    assert span_r > span_n                                # 60 across vs 34 across
+
+
 def test_the_dialog_adopts_every_parameter_from_the_ui():
     dlg = ParametricDialog(KINDS["wet_room"], _state())
     assert all(s.key in dlg._widgets for s in KINDS["wet_room"].specs())

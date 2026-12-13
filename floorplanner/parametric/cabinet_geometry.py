@@ -221,6 +221,10 @@ MATERIALS = {
     "hw_chrome":    {"colour": [0.82, 0.83, 0.85, 1.0], "roughness": 0.12, "metalness": 1.0},
     "hw_matte_black": {"colour": [0.07, 0.07, 0.08, 1.0], "roughness": 0.75, "metalness": 0.3},
     "hw_brass":     {"colour": [0.76, 0.60, 0.26, 1.0], "roughness": 0.30, "metalness": 0.9},
+    # 0440: a warm SATIN brass for shower trim -- moderate metalness so it keeps
+    # its own bright colour instead of mirroring a dark scene to black (this
+    # renderer has no reflection probe, so chrome/metal 1.0 reads near-black).
+    "hw_satin_brass": {"colour": [0.82, 0.67, 0.38, 1.0], "roughness": 0.34, "metalness": 0.45},
     # An appliance's CUSTOM finish is a sheen plus a colour. The sheen is a
     # material here (its roughness and metalness); the colour rides on the
     # name as "#rrggbb" and replaces the white below.
@@ -584,7 +588,7 @@ STATE_DEFAULTS = {
     # to a freestanding style in normalize_state. `tub_on` includes it at all --
     # off, no tub is drawn or built, so one can be placed manually (Patrick,
     # 2026-12-13).
-    "tub_on": True,
+    "tub_on": True, "tub_rotated": False,
     "tub_length_in": 60.0, "tub_width_in": 32.0,
     "tub_height_in": 22.0, "tub_shower": "none", "tub_enclosure": "none",
     "tub_hand": "left", "tub_colour": "white",
@@ -939,6 +943,7 @@ def normalize_state(state, preset=None):
             if out["tub_style"] not in ("soaker", "clawfoot"):
                 out["tub_style"] = "soaker"
             out["tub_on"] = bool(out.get("tub_on", True))
+            out["tub_rotated"] = bool(out.get("tub_rotated", False))
             out["half_wall"] = bool(out.get("half_wall", False))
             out["half_wall_width_in"] = min(max(out["half_wall_width_in"], 6.0),
                                             out["width_in"])
@@ -1181,9 +1186,11 @@ def resolve_materials(st, room_style=None):
             "book_4": "book_4", "book_5": "book_5",
             "cabinet": cabinet, "countertop": counter, "backsplash": backsplash,
             "hardware": _lookup(HARDWARE, hardware, DEFAULT_STYLE["hardware"]),
-            # 0439: polished chrome for shower trim and valves -- crisper than the
-            # unit's brushed-nickel hardware, the way real bath fittings read
-            "chrome": "hw_chrome",
+            # 0439/0440: warm SATIN BRASS for the shower trim and valves. (0439
+            # used polished chrome, but this renderer has no reflection probe, so
+            # a mirror metal reflects the dark scene and reads near-black --
+            # Patrick's in-app view, 2026-12-13; his reference is satin brass.)
+            "chrome": "hw_satin_brass",
             "kick": "cabinet_kick", "glass": "cabinet_glass",
             "mirror": "mirror_glass",
             "sink": st["sink_material"], "appliance": appliance,
@@ -3129,59 +3136,85 @@ def _wet_room(parts, st):
     def fixed_anchor(off):
         return anchor(fixed, min(max(off, 0.0), side_len(fixed)))
 
-    # 0439: the trim is polished CHROME, and each head is a proper fitting -- a
-    # round escutcheon at the wall, a slim arm/riser, and a flared spray face
-    # built from stacked discs (high facet count so it reads as round, not
-    # chunky) -- in place of the single dull cylinder the heads used to be.
-    if st["head_wall"]:                            # a short arm, no long riser
+    # 0440: the trim is built from ROUND solids (rod = a cylinder at any angle,
+    # frustum = a tapered disc) in satin brass, so the arms are real pipes, the
+    # heads real spray faces, and the valve a round escutcheon + lever -- a far
+    # better model than the stacked boxes/ovals before (Patrick, 2026-12-13).
+    def circ(cx, cf, r, n=16):
+        return [(cx + r * math.cos(2.0 * math.pi * i / n),
+                 cf + r * math.sin(2.0 * math.pi * i / n)) for i in range(n)]
+
+    if st["head_wall"]:                            # a wall-mount head on an arm
         wh = min(st["wall_height_in"], h)
         ax, af, idx, idf = fixed_anchor(st["wall_offset_in"])
-        bar(ax, af, idx, idf, 1.4, 1.3, wh - 1.3, wh + 1.3, "chrome", "wall-escutcheon")
-        bar(ax, af, idx, idf, 5.4, 0.35, wh - 0.3, wh + 0.1, "chrome", "wall-arm")
-        hx, hf = ax + idx * 5.6, af + idf * 5.6
-        # the bell flares DOWN from a narrow neck to a wide spray face
-        _oval(parts, "wall-neck", "chrome", hx, hf, 1.1, 1.1, wh - 1.3, wh + 0.2, n=18)
-        _oval(parts, "wall-bell", "chrome", hx, hf, 2.6, 2.6, wh - 2.6, wh - 1.1, n=24)
-        _oval(parts, "wall-head", "chrome", hx, hf, 3.1, 3.1, wh - 3.0, wh - 2.5, n=24)
-    if st["head_rain"]:
+        hx, hf = ax + idx * 5.0, af + idf * 5.0
+        parts.append(rod("wall-arm", "chrome", (ax, af, wh), (hx, hf, wh),
+                         0.4, sides=10))
+        # the spray face flares DOWN from a narrow neck (a bell)
+        parts.append(frustum("wall-head", "chrome", circ(hx, hf, 3.0, 20),
+                             wh - 2.6, circ(hx, hf, 1.0, 20), wh))
+    if st["head_rain"]:                            # a ceiling rain head on an arm
         rhh = min(st["rain_height_in"], h)
         ax, af, idx, idf = fixed_anchor(st["rain_offset_in"])
-        bar(ax, af, idx, idf, 14.0, 0.35, rhh + 0.5, rhh + 0.9, "chrome", "rain-arm")
-        rx, rf = ax + idx * 14.0, af + idf * 14.0
-        _oval(parts, "rain-neck", "chrome", rx, rf, 1.0, 1.0, rhh + 0.2, rhh + 0.9, n=16)
-        _oval(parts, "rain-rim", "chrome", rx, rf, 5.4, 5.4, rhh - 0.3, rhh + 0.2, n=28)
-        _oval(parts, "rain-head", "chrome", rx, rf, 5.0, 5.0, rhh - 0.7, rhh - 0.3, n=28)
-    if st["head_rinse"]:
+        rx, rf = ax + idx * 13.0, af + idf * 13.0
+        parts.append(rod("rain-arm", "chrome", (ax, af, rhh + 1.2),
+                         (rx, rf, rhh + 1.2), 0.45, sides=10))
+        parts.append(rod("rain-drop", "chrome", (rx, rf, rhh + 1.2),
+                         (rx, rf, rhh + 0.3), 0.5, sides=10))
+        # a wide, shallow disc -- the rain face
+        parts.append(frustum("rain-head", "chrome", circ(rx, rf, 5.2, 24),
+                             rhh - 0.4, circ(rx, rf, 4.4, 24), rhh + 0.3))
+    if st["head_rinse"]:                           # a handset on a vertical bar
         rih = min(st["rinse_height_in"], h)
         ax, af, idx, idf = fixed_anchor(st["rinse_offset_in"])
-        # a slide bar on the wall, a slim grip, and a conical handset head
-        bar(ax, af, idx, idf, 0.9, 0.6, rih - 2.0, rih + 10.0, "chrome", "rinse-bar")
-        hx, hf = ax + idx * 2.3, af + idf * 2.3
-        _oval(parts, "rinse-grip", "chrome", hx, hf, 0.7, 0.7, rih - 0.5, rih + 4.6, n=12)
-        _oval(parts, "rinse-neck", "chrome", hx, hf, 0.9, 0.9, rih + 4.6, rih + 5.2, n=12)
-        _oval(parts, "rinse-head", "chrome", hx, hf, 1.5, 1.5, rih + 5.2, rih + 6.4, n=18)
+        bx, bf = ax + idx * 1.2, af + idf * 1.2
+        parts.append(rod("rinse-bar", "chrome", (bx, bf, rih - 2.0),
+                         (bx, bf, rih + 10.0), 0.4, sides=8))
+        hx, hf = ax + idx * 2.6, af + idf * 2.6
+        parts.append(rod("rinse-grip", "chrome", (hx, hf, rih - 1.0),
+                         (hx, hf, rih + 4.0), 0.7, sides=10))
+        parts.append(frustum("rinse-head", "chrome", circ(hx, hf, 1.5, 14),
+                             rih + 4.0, circ(hx, hf, 1.0, 14), rih + 6.0))
 
     cside = st["control_side"]
     chh = min(st["control_height_in"], h)
     cx, cf, cdx, cdf = anchor(cside, min(max(st["control_offset_in"], 0.0),
                                          side_len(cside)))
-    # a flat trim plate flush to the wall, a round body boss, and a lever handle
-    bar(cx, cf, cdx, cdf, 0.8, 3.0, chh - 3.0, chh + 3.0, "chrome", "valve-plate")
-    bar(cx, cf, cdx, cdf, 2.0, 1.6, chh - 1.6, chh + 1.6, "chrome", "valve")
-    bar(cx, cf, cdx, cdf, 3.4, 0.5, chh + 1.0, chh + 1.7, "chrome", "valve-handle")
+    # a ROUND escutcheon facing into the room (a short fat rod along the inward
+    # axis), a proud valve body, and a lever handle reaching out and down
+    parts.append(rod("valve-plate", "chrome", (cx, cf, chh),
+                     (cx + cdx * 0.8, cf + cdf * 0.8, chh), 2.8, sides=18))
+    parts.append(rod("valve", "chrome", (cx + cdx * 0.8, cf + cdf * 0.8, chh),
+                     (cx + cdx * 2.0, cf + cdf * 2.0, chh), 1.4, sides=14))
+    parts.append(rod("valve-handle", "chrome",
+                     (cx + cdx * 2.0, cf + cdf * 2.0, chh),
+                     (cx + cdx * 2.6, cf + cdf * 2.6, chh - 3.0), 0.4, sides=8))
 
     # -- the freestanding tub (omitted when switched off: Patrick adds one
     # manually -- 2026-12-13) ----------------------------------------------
     if st.get("tub_on", True):
         tlen, twid = st["tub_length_in"], st["tub_width_in"]
-        tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
-                 x1 - twid / 2.0 - 1.0)
-        tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
-        _oval_vessel(parts, "tub", tx, tf, twid / 2.0, tlen / 2.0, 0.5, 21.0)
-        _add(parts, "tub-filler", "hardware", tx - 0.7, tx + 0.7,
-             tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 - 0.4, 0.0, 30.0)
-        _add(parts, "tub-spout", "hardware", tx - 0.55, tx + 0.55,
-             tf - tlen / 2.0 - 1.8, tf - tlen / 2.0 + 3.0, 29.0, 30.0)
+        # tub_rotated turns it a quarter turn: the LONG axis runs across (x)
+        # instead of along (f) the room (Patrick, 2026-12-13)
+        rot = st.get("tub_rotated", False)
+        ex, ef = (tlen / 2.0, twid / 2.0) if rot else (twid / 2.0, tlen / 2.0)
+        tx = min(max(st["tub_x_in"] - w / 2.0, x0 + ex + 1.0), x1 - ex - 1.0)
+        tf = min(max(st["tub_y_in"], f0 + ef + 1.0), f1 - ef - 1.0)
+        _oval_vessel(parts, "tub", tx, tf, ex, ef, 0.5, 21.0)
+        # the floor-standing filler stands at the HEAD -- the far end of the
+        # tub's long axis, which turns with it
+        if rot:
+            hx = tx - tlen / 2.0
+            _add(parts, "tub-filler", "hardware", hx - 1.8, hx - 0.4,
+                 tf - 0.7, tf + 0.7, 0.0, 30.0)
+            _add(parts, "tub-spout", "hardware", hx - 1.8, hx + 3.0,
+                 tf - 0.55, tf + 0.55, 29.0, 30.0)
+        else:
+            hf = tf - tlen / 2.0
+            _add(parts, "tub-filler", "hardware", tx - 0.7, tx + 0.7,
+                 hf - 1.8, hf - 0.4, 0.0, 30.0)
+            _add(parts, "tub-spout", "hardware", tx - 0.55, tx + 0.55,
+                 hf - 1.8, hf + 3.0, 29.0, 30.0)
 
 
 # the plan frame of a wet-room side, as (along_unit, inward_unit, base_point):
@@ -3297,12 +3330,14 @@ def wet_room_plan(st):
     prims.append(("dot", 0.0, d * 0.5, 1.4))
     if st.get("tub_on", True):
         tlen, twid = st["tub_length_in"], st["tub_width_in"]
-        tx = min(max(st["tub_x_in"] - w / 2.0, x0 + twid / 2.0 + 1.0),
-                 x1 - twid / 2.0 - 1.0)
-        tf = min(max(st["tub_y_in"], f0 + tlen / 2.0 + 1.0), f1 - tlen / 2.0 - 1.0)
+        # tub_rotated runs the LONG axis across (x) instead of along (f)
+        rot = st.get("tub_rotated", False)
+        ex, ef = (tlen / 2.0, twid / 2.0) if rot else (twid / 2.0, tlen / 2.0)
+        tx = min(max(st["tub_x_in"] - w / 2.0, x0 + ex + 1.0), x1 - ex - 1.0)
+        tf = min(max(st["tub_y_in"], f0 + ef + 1.0), f1 - ef - 1.0)
         prims.append(("poly", "solid",
-                      [(tx + twid / 2.0 * math.cos(2.0 * math.pi * i / 24),
-                        tf + tlen / 2.0 * math.sin(2.0 * math.pi * i / 24))
+                      [(tx + ex * math.cos(2.0 * math.pi * i / 24),
+                        tf + ef * math.sin(2.0 * math.pi * i / 24))
                        for i in range(24)]))
 
     # the BLUE DOT that marks the fixed (plumbing) wall

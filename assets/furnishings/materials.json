@@ -549,6 +549,16 @@
     "roughness": 0.3,
     "metalness": 0.9
   },
+  "hw_satin_brass": {
+    "colour": [
+      0.82,
+      0.67,
+      0.38,
+      1.0
+    ],
+    "roughness": 0.34,
+    "metalness": 0.45
+  },
   "sheen_matte": {
     "colour": [
       1.0,

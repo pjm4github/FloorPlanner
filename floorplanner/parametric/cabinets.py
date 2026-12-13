@@ -577,6 +577,11 @@ class CabinetKind(ParametricKind):
                           enabled_fn=lambda v: bool(v.get("tub_on", True)),
                           tooltip="A freestanding soaker or a tub on feet. "
                                   "Double-click the tub in the plan to edit it."),
+                ParamSpec("tub_rotated", "Rotate 90°", BOOL,
+                          d["tub_rotated"], group="Tub",
+                          enabled_fn=lambda v: bool(v.get("tub_on", True)),
+                          tooltip="Turn the tub a quarter turn -- its long axis "
+                                  "runs across the room instead of along it."),
                 comp("tub_length_in", "Length", 40.0, 84.0, "Tub", "tub_on"),
                 comp("tub_width_in", "Width", 26.0, 48.0, "Tub", "tub_on"),
                 comp("tub_x_in", "Across", 0.0, 180.0, "Tub", "tub_on",

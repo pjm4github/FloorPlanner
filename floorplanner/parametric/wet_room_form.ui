@@ -672,6 +672,13 @@
            </property>
           </widget>
          </item>
+         <item row="3" column="0" colspan="2">
+          <widget class="QCheckBox" name="tub_rotated">
+           <property name="text">
+            <string>Rotate 90&#176;</string>
+           </property>
+          </widget>
+         </item>
         </layout>
        </widget>
       </item>
