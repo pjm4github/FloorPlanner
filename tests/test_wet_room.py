@@ -177,7 +177,10 @@ def test_a_piece_carries_its_own_offset_and_height():
     st, parts = _build(fixed_side="left", head_wall=True, wall_offset_in=20.0,
                        wall_height_in=76.0)
     arm = next(p for p in parts if p.name == "wall-arm")
-    assert min(vx for vx, _vf in arm.quad) <= -st["width_in"] / 2.0 + 1e-6
+    xs = [vx for vx, _vf in arm.quad]
+    # 0442: mounts on the room-side face of the 3"-thick left wall (not the
+    # footprint edge), then projects inward into the room
+    assert min(xs) == pytest.approx(-st["width_in"] / 2.0 + 3.0, abs=0.6)
     assert arm.z1 <= 76.5 + 1e-6            # near the chosen height
 
 
@@ -317,6 +320,33 @@ def test_the_control_default_does_not_sit_on_the_hand_rinse():
     st, _ = _build()
     assert (st["control_offset_in"], st["control_height_in"]) != \
            (st["rinse_offset_in"], st["rinse_height_in"])
+
+
+def test_the_fixtures_stand_proud_of_the_thick_fixed_wall():
+    # 0442: trim used to mount on the footprint edge and bury itself in the 3"
+    # tile wall; it now mounts on the room-side face so it stands proud (Patrick)
+    st, parts = _build(head_wall=True, head_rain=True, head_rinse=True,
+                       fixed_side="back")
+    room_face = st["depth_in"] - 3.0          # 3"-thick tile wall at f = depth
+    for nm in ("valve", "valve-knob", "rinse-grip", "rinse-head"):
+        part = next(p for p in parts if p.name == nm)
+        fs = [f for _x, f in part.quad]
+        assert max(fs) <= room_face + 0.01, f"{nm} is buried in the wall"
+        assert min(fs) < room_face           # ...and it projects into the room
+
+
+def test_the_plan_draws_the_drain_behind_the_fixtures():
+    # 0442: the strip drain paints first (behind), the fixtures over it, and the
+    # tallest fixture (the rain head) paints last / on top (Patrick)
+    st, _ = _build(drain_type="strip", head_wall=True, head_rain=True,
+                   head_rinse=True)
+    prims = cg.wet_room_plan(st)
+    drain_i = next(i for i, p in enumerate(prims)
+                   if p[0] == "poly" and p[1] == "drain")
+    dot_i = next(i for i, p in enumerate(prims) if p[0] == "dot")
+    assert drain_i < dot_i                    # drain painted first = behind
+    dots = [p for p in prims if p[0] == "dot"]
+    assert dots[-1][3] == 3.2                 # the rain head (tallest) on top
 
 
 def test_the_floorplan_footprint_is_the_real_room_size():

@@ -3125,8 +3125,16 @@ def _wet_room(parts, st):
     # -- the shower trim on the FIXED wall: a wall head, a rain head and/or a
     # hand rinse, each independently on with its own offset and height; the
     # valve on its own (non-glass) wall at its offset and height --------------
+    def inner_anchor(side, off):
+        # 0442: mount trim on the ROOM-SIDE face of the wall, not the footprint
+        # edge -- the wall is THICK[type] deep, so anchoring at the edge buried
+        # the shorter fixtures (valve, rinse) inside the tile (Patrick).
+        ax, af, idx, idf = anchor(side, min(max(off, 0.0), side_len(side)))
+        t = THICK[st["type_" + side]]
+        return (ax + idx * t, af + idf * t, idx, idf)
+
     def fixed_anchor(off):
-        return anchor(fixed, min(max(off, 0.0), side_len(fixed)))
+        return inner_anchor(fixed, off)
 
     # 0440: the trim is built from ROUND solids (rod = a cylinder at any angle,
     # frustum = a tapered disc) in satin brass, so the arms are real pipes, the
@@ -3181,8 +3189,7 @@ def _wet_room(parts, st):
 
     cside = st["control_side"]
     chh = min(st["control_height_in"], h)
-    cx, cf, cdx, cdf = anchor(cside, min(max(st["control_offset_in"], 0.0),
-                                         side_len(cside)))
+    cx, cf, cdx, cdf = inner_anchor(cside, st["control_offset_in"])
     tx, tf = -cdf, cdx                     # along the wall, horizontal
 
     def ctrl(up, out):                     # a point `out` off the plate, `up` high
@@ -3318,26 +3325,9 @@ def wet_room_plan(st):
                       bf + along[1] * ll + inward[1] * tt))
         prims.append(("poly", "panel", q))
 
-    # a dot for each shower piece that is ON (wall head / rain head / rinse) on
-    # the fixed wall, and one for the valve on the controls wall
-    dots = []
-    if st["head_wall"]:
-        dots.append((fixed, st["wall_offset_in"], 2.6))
-    if st["head_rain"]:
-        dots.append((fixed, st["rain_offset_in"], 3.2))
-    if st["head_rinse"]:
-        dots.append((fixed, st["rinse_offset_in"], 1.6))
-    dots.append((cside, st["control_offset_in"], 1.4))
-    for side, off, r in dots:
-        along, inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
-        length = w if side in ("front", "back") else d
-        L = min(max(off, 0.0), length)
-        cx = bx + along[0] * L + inward[0] * 3.0
-        cy = bf + along[1] * L + inward[1] * 3.0
-        prims.append(("dot", cx, cy, r))
-
-    # the floor drain: a round POINT at centre, or a STRIP along the fixed wall
-    # (centred, adjustable length) drawn as a thin filled panel (Patrick, 0441)
+    # 0442: the floor drain goes down FIRST, right at the fixed (back) wall, so
+    # the fixtures paint OVER it -- a round POINT at centre, or a STRIP along the
+    # fixed wall near it (centred + an offset, adjustable length) (Patrick)
     if st.get("drain_type", "point") == "strip":
         along, inward, (bx, bf) = _wetroom_axes(fixed, x0, x1, f0, f1)
         flen = w if fixed in ("front", "back") else d
@@ -3345,13 +3335,32 @@ def wet_room_plan(st):
         c = flen / 2.0 + st.get("drain_offset_in", 0.0)
         c = min(max(c, dlen / 2.0), flen - dlen / 2.0)
         q = []
-        for ll, tt in ((c - dlen / 2.0, 3.6), (c + dlen / 2.0, 3.6),
-                       (c + dlen / 2.0, 6.4), (c - dlen / 2.0, 6.4)):
+        for ll, tt in ((c - dlen / 2.0, 1.5), (c + dlen / 2.0, 1.5),
+                       (c + dlen / 2.0, 4.3), (c - dlen / 2.0, 4.3)):
             q.append((bx + along[0] * ll + inward[0] * tt,
                       bf + along[1] * ll + inward[1] * tt))
         prims.append(("poly", "drain", q))
     else:
         prims.append(("dot", 0.0, d * 0.5, 1.4))
+
+    # then a dot for each shower piece that is ON (wall head / rain head / rinse
+    # on the fixed wall, the valve on the controls wall), drawn SHORTEST-FIRST so
+    # the tallest fixture lands on top -- back-to-front by height (Patrick, 0442)
+    dots = []
+    if st["head_wall"]:
+        dots.append((st["wall_height_in"], fixed, st["wall_offset_in"], 2.6))
+    if st["head_rain"]:
+        dots.append((st["rain_height_in"], fixed, st["rain_offset_in"], 3.2))
+    if st["head_rinse"]:
+        dots.append((st["rinse_height_in"], fixed, st["rinse_offset_in"], 1.6))
+    dots.append((st["control_height_in"], cside, st["control_offset_in"], 1.4))
+    for _hgt, side, off, r in sorted(dots, key=lambda t: t[0]):
+        along, inward, (bx, bf) = _wetroom_axes(side, x0, x1, f0, f1)
+        length = w if side in ("front", "back") else d
+        L = min(max(off, 0.0), length)
+        cx = bx + along[0] * L + inward[0] * 3.0
+        cy = bf + along[1] * L + inward[1] * 3.0
+        prims.append(("dot", cx, cy, r))
 
     # the BLUE DOT that marks the fixed (plumbing) wall
     along, inward, (bx, bf) = _wetroom_axes(fixed, x0, x1, f0, f1)
