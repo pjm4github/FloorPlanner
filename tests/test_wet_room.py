@@ -186,6 +186,31 @@ def test_the_control_valve_never_rides_a_glass_wall():
     assert st["type_" + st["control_side"]] != "glass"
 
 
+# -- 0441: the trim reads as real fixtures ------------------------------
+
+def test_the_rain_head_hangs_from_the_ceiling_on_a_drop_pipe():
+    # the rain head is fed by a pipe that reaches (near) the ceiling, not an
+    # arm out of the wall -- Patrick, 2026-12-13
+    st, parts = _build(head_rain=True, rain_height_in=80.0)
+    pipe = next(p for p in parts if p.name == "rain-pipe")
+    assert pipe.z1 >= st["height_in"] - 1.0           # top is at the ceiling
+    assert pipe.z0 < st["height_in"] - 2.0            # drops to the head
+
+
+def test_the_hand_rinse_has_a_draped_hose():
+    _st, parts = _build(head_rinse=True)
+    assert any(p.name == "rinse-hose" for p in parts)
+    assert any(p.name == "rinse-bracket" for p in parts)
+
+
+def test_the_wall_head_sits_on_an_elbow():
+    # the arm touches the wall; the neck bends DOWN below it to the head
+    _st, parts = _build(head_wall=True, wall_height_in=62.0)
+    arm = next(p for p in parts if p.name == "wall-arm")
+    neck = next(p for p in parts if p.name == "wall-neck")
+    assert neck.z0 < arm.z0                            # the neck drops below
+
+
 # -- the half wall on the door wall -------------------------------------
 
 def test_the_half_wall_is_absent_unless_switched_on():
@@ -218,23 +243,15 @@ def test_the_half_wall_draws_a_filled_panel_in_the_plan():
     assert not any(p[0] == "poly" and p[1] == "panel" for p in off)
 
 
-# -- the freestanding tub -----------------------------------------------
+# -- no built-in tub: the wet room is shower-only (2026-12-13) -----------
 
-def test_the_tub_is_a_freestanding_oval_vessel_with_a_filler():
-    _st, parts = _build()
-    n = _names(parts)
-    assert any(x.startswith("tub-shell-") for x in n)   # the oval shell ring
-    assert {"tub-plinth", "tub-floor", "tub-drain"} <= n
-    assert {"tub-filler", "tub-spout"} <= n             # a floor-standing filler
-
-
-def test_the_tub_stays_inside_the_footprint():
-    st, parts = _build(tub_x_in=500.0, tub_y_in=500.0)   # shoved past the corner
-    xs = [vx for p in parts if p.name.startswith("tub-shell") for vx, _vf in p.quad]
-    fs = [vf for p in parts if p.name.startswith("tub-shell") for _vx, vf in p.quad]
-    assert max(xs) <= st["width_in"] / 2.0 + 1e-6
-    assert min(xs) >= -st["width_in"] / 2.0 - 1e-6
-    assert 0.0 - 1e-6 <= min(fs) and max(fs) <= st["depth_in"] + 1e-6
+def test_the_wet_room_has_no_built_in_tub():
+    # the tub was removed entirely -- the on/off toggle kept leaking a tub into
+    # the 3D build, so a tub is placed as a separate furnishing now (Patrick)
+    st, parts = _build()
+    assert not any("tub" in p.name for p in parts)       # no tub solids built
+    plan = cg.wet_room_plan(st)
+    assert not any(p[0] == "poly" and p[1] == "solid" for p in plan)  # no tub oval
 
 
 def test_the_floorplan_footprint_is_the_real_room_size():
@@ -244,10 +261,9 @@ def test_the_floorplan_footprint_is_the_real_room_size():
 
 
 def test_size_is_clamped_to_a_room():
-    st, _ = _build(width_in=10.0, depth_in=400.0, tub_length_in=200.0)
+    st, _ = _build(width_in=10.0, depth_in=400.0)
     assert st["width_in"] == 48.0           # floored
     assert st["depth_in"] == 180.0          # capped
-    assert st["tub_length_in"] == 84.0      # capped
 
 
 # -- the dialog + the plan symbol (drawn from the parameters) ------------
@@ -257,19 +273,10 @@ def test_double_click_opens_the_full_dialog():
     specs = CabinetKind("wet_room").specs()
     labels = [s.label for s in specs]
     groups = {s.group for s in specs if s.group}
-    for want in ("Fixed wall", "Front wall", "Door", "Type"):
+    for want in ("Fixed wall", "Front wall", "Door"):
         assert want in labels
-    assert {"Wall head", "Rain head", "Hand rinse", "Controls", "Tub"} <= groups
-
-
-def test_the_tub_is_stored_as_a_full_substate():
-    # a walled bathtub style coerces to a freestanding one; every tub_* key is
-    # present so the tub's own dialog can edit the whole sub-state
-    st, _ = _build(tub_style="alcove")
-    assert st["tub_style"] in ("soaker", "clawfoot")
-    for key in ("tub_shower", "tub_enclosure", "tub_hand", "tub_colour",
-                "tub_height_in", "tub_length_in", "tub_width_in"):
-        assert key in st
+    assert {"Wall head", "Rain head", "Hand rinse", "Controls"} <= groups
+    assert "Tub" not in groups                   # no built-in tub any more
 
 
 def test_the_plan_symbol_marks_the_fixed_wall_with_a_blue_dot():

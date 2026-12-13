@@ -17,8 +17,7 @@ from PyQt6.QtWidgets import QGroupBox
 import floorplanner.parametric.cabinet_geometry as cg
 from floorplanner.parametric.cabinets import KINDS
 from floorplanner.parametric.cabinet_view import (
-    CabinetPreview, WetRoomElevationView, WetRoomPreview, control_placement,
-    tub_elevation_span)
+    CabinetPreview, WetRoomElevationView, WetRoomPreview, control_placement)
 from floorplanner.parametric.dialog import ParametricDialog
 
 pytestmark = pytest.mark.viewer
@@ -116,33 +115,15 @@ def test_each_shower_piece_gets_its_own_checkable_group_box():
     assert not dlg._widgets["rain_offset_in"].isEnabled()    # rain head is off
 
 
-def test_the_controls_box_is_plain_and_the_tub_box_toggles():
-    # the controls are always present (plain box); the tub can be switched off,
-    # so its box is checkable (Patrick, 2026-12-13)
+def test_the_controls_box_is_plain_and_there_is_no_tub_box():
+    # the controls are always present (plain box); there is no built-in tub, so
+    # no Tub group exists at all (Patrick, 2026-12-13)
     dlg = ParametricDialog(KINDS["wet_room"], _state())
     plain = {g.title() for g in dlg.findChildren(QGroupBox) if not g.isCheckable()}
-    checkable = {g.title() for g in dlg.findChildren(QGroupBox) if g.isCheckable()}
+    titles = {g.title() for g in dlg.findChildren(QGroupBox)}
     assert "Controls" in plain
-    assert "Tub" in checkable
-    assert isinstance(dlg._widgets["tub_on"], QGroupBox)
-    # the tub fields follow the toggle
-    assert dlg._widgets["tub_length_in"].isEnabled()         # tub on by default
-    off = ParametricDialog(KINDS["wet_room"], _state(tub_on=False))
-    assert not off._widgets["tub_length_in"].isEnabled()
-
-
-def test_switching_the_tub_off_removes_it_from_the_plan_and_the_build():
-    import floorplanner.parametric.cabinet_geometry as _cg
-
-    on = _cg.wet_room_plan(_state(tub_on=True))
-    off = _cg.wet_room_plan(_state(tub_on=False))
-    assert any(p[0] == "poly" for p in on)       # the tub oval is drawn
-    assert not any(p[0] == "poly" for p in off)  # ... and gone when off
-    # the 3D build drops every tub part too
-    parts_on = _cg.cabinet_parts(_state(tub_on=True))
-    parts_off = _cg.cabinet_parts(_state(tub_on=False))
-    assert any(pt.name.startswith("tub") for pt in parts_on)
-    assert not any(pt.name.startswith("tub") for pt in parts_off)
+    assert "Tub" not in titles
+    assert "tub_on" not in dlg._widgets
 
 
 def test_the_wet_room_dialog_opens_at_its_compact_size():
@@ -165,50 +146,12 @@ def test_every_position_field_is_whole_inches():
     # the inch spinboxes show no decimal places ...
     specs = {s.key: s for s in KINDS["wet_room"].specs()}
     for key in ("width_in", "depth_in", "height_in", "door_offset_in",
-                "wall_offset_in", "control_height_in", "tub_x_in", "tub_y_in"):
+                "wall_offset_in", "control_height_in", "rain_offset_in"):
         assert specs[key].decimals == 0, key
     # ... and a fractional stored value is rounded to a whole inch
-    st = _state(wall_offset_in=18.6, tub_x_in=40.4, control_height_in=47.5)
+    st = _state(wall_offset_in=18.6, control_height_in=47.5)
     assert st["wall_offset_in"] == 19.0
-    assert st["tub_x_in"] == 40.0
     assert st["control_height_in"] in (47.0, 48.0)  # round-half-to-even is fine
-
-
-def test_the_tub_reprojects_onto_the_fixed_wall():
-    # facing the front/back wall we see the tub's WIDTH; facing a side wall its
-    # (longer) LENGTH -- so the span changes when the fixed wall changes
-    st = _state(tub_width_in=34, tub_length_in=60, tub_x_in=30, tub_y_in=50,
-                width_in=96, depth_in=84)
-    _uc_back, half_back = tub_elevation_span(st, "back", 96.0)
-    _uc_left, half_left = tub_elevation_span(st, "left", 84.0)
-    assert half_back == pytest.approx(17.0)      # tub_width / 2
-    assert half_left == pytest.approx(30.0)      # tub_length / 2
-    # the front wall mirrors the back's across-position
-    uc_back, _ = tub_elevation_span(st, "back", 96.0)
-    uc_front, _ = tub_elevation_span(st, "front", 96.0)
-    assert uc_back == pytest.approx(30.0)
-    assert uc_front == pytest.approx(66.0)       # 96 - 30
-
-
-def test_rotating_the_tub_swaps_its_elevation_silhouette():
-    # 0440: tub_rotated turns the tub a quarter turn -- facing the back wall we
-    # then see its LENGTH (not its width); the plan oval widens across x too
-    st = _state(tub_width_in=34, tub_length_in=60, width_in=96, depth_in=84)
-    _uc, half_normal = tub_elevation_span(st, "back", 96.0)
-    assert half_normal == pytest.approx(17.0)             # tub_width / 2
-    rot = _state(tub_width_in=34, tub_length_in=60, width_in=96, depth_in=84,
-                 tub_rotated=True)
-    _uc2, half_rot = tub_elevation_span(rot, "back", 96.0)
-    assert half_rot == pytest.approx(30.0)                # tub_length / 2
-    # the plan oval's x half-extent follows: width/2 normally, length/2 rotated
-    import floorplanner.parametric.cabinet_geometry as _cg
-    poly_n = next(p for p in _cg.wet_room_plan(st) if p[0] == "poly"
-                  and p[1] == "solid")[2]
-    poly_r = next(p for p in _cg.wet_room_plan(rot) if p[0] == "poly"
-                  and p[1] == "solid")[2]
-    span_n = max(x for x, _f in poly_n) - min(x for x, _f in poly_n)
-    span_r = max(x for x, _f in poly_r) - min(x for x, _f in poly_r)
-    assert span_r > span_n                                # 60 across vs 34 across
 
 
 def test_the_dialog_adopts_every_parameter_from_the_ui():

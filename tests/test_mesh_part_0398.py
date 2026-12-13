@@ -132,8 +132,7 @@ def test_the_wet_room_3d_is_not_a_front_back_mirror_of_the_plan(fp, qapp):
     cgq = fp3d.CABGEO
     preset = cgq.PRESETS["wet_room"]
     state = {"model": "wet_room", "fixed_side": "back", "control_side": "back",
-             "head_wall": True, "head_rain": False, "head_rinse": False,
-             "tub_on": False}
+             "head_wall": True, "head_rain": False, "head_rinse": False}
     out, _light = fp3d.build_cabinet(preset, state, None,
                                      lambda x, y: (float(x), float(y)), 0.0, 96.0)
     trim = out.get("hw_satin_brass")

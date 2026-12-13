@@ -168,37 +168,6 @@ _EDGE_WALLS = {"back": ("left", "right"), "front": ("left", "right"),
                "left": ("front", "back"), "right": ("front", "back")}
 
 
-def tub_elevation_span(st, fixed, U):
-    """Where the freestanding tub falls on the fixed-wall elevation: (centre,
-    half-width) in inches along that wall's u-axis. Looking at the front/back
-    wall we see the tub's WIDTH at its 'across' position; looking at a side wall
-    we see its LENGTH at its 'along' position (mirrored for the far side so
-    left/right read correctly). So the tub re-projects when the fixed wall
-    changes. The centre is clamped to keep the silhouette inside the wall."""
-    tlen = float(st.get("tub_length_in", 60.0))
-    twid = float(st.get("tub_width_in", 32.0))
-    across = float(st.get("tub_x_in", U / 2.0))          # from the left wall
-    along = float(st.get("tub_y_in", U / 2.0))           # from the front wall
-    # tub_rotated runs the LONG axis across the room, so the silhouette we see on
-    # a front/back wall is the LENGTH, and on a side wall the WIDTH (swapped)
-    rot = bool(st.get("tub_rotated", False))
-    fb_half, lr_half = ((tlen / 2.0, twid / 2.0) if rot
-                        else (twid / 2.0, tlen / 2.0))
-    if fixed == "back":
-        uc, half = across, fb_half
-    elif fixed == "front":
-        uc, half = U - across, fb_half
-    elif fixed == "left":
-        uc, half = along, lr_half
-    else:                                                # right
-        uc, half = U - along, lr_half
-    if 2.0 * half < U:
-        uc = min(max(uc, half), U - half)
-    else:
-        uc, half = U / 2.0, min(half, U / 2.0)
-    return uc, half
-
-
 def control_placement(fixed_side, control_side):
     """How the controls read in the fixed-wall elevation: 'face' (on the viewed
     wall, drawn at its offset), 'left_edge'/'right_edge' (on a side wall, drawn
@@ -295,24 +264,8 @@ class WetRoomElevationView(QWidget):
         p.setPen(QPen(_INK, 1.4))                        # floor line
         p.drawLine(pt(0.0, 0.0), pt(U, 0.0))
 
-        self._draw_tub(p, pt, sc, st, fixed, U, h)
         self._draw_trim(p, pt, sc, st, U, h)
         p.end()
-
-    def _draw_tub(self, p, pt, sc, st, fixed, U, h):
-        """The freestanding tub, seen through the fixed wall as HIDDEN (dashed)
-        lines. Its place in the view re-projects when the fixed wall changes:
-        looking at the front/back wall we see its WIDTH at its 'across' position;
-        looking at a side wall we see its LENGTH at its 'along' position."""
-        if not st.get("tub_on", True):     # the tub is switched off: nothing here
-            return
-        th = min(float(st.get("tub_height_in", 22.0)), h)
-        uc, half = tub_elevation_span(st, fixed, U)
-        p.setPen(QPen(QColor(150, 120, 96), 1.1, Qt.PenStyle.DashLine))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        body = QRectF(pt(uc - half, th), pt(uc + half, 0.0)).normalized()
-        p.drawRoundedRect(body, sc(2.4), sc(2.4))
-        p.drawLine(pt(uc - half + 1.6, th - 2.2), pt(uc + half - 1.6, th - 2.2))
 
     def _draw_trim(self, p, pt, sc, st, U, h):
         chrome = QPen(_CHROME, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)

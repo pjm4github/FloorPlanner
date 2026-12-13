@@ -470,8 +470,6 @@ class CabinetKind(ParametricKind):
         if model == "wet_room":
             sides = cg.WETROOM_SIDE_CHOICES
             tile = tuple((k, lbl) for k, lbl, _m in cg.SURROUNDS)
-            tub_styles = tuple((k, lbl) for k, lbl in cg.TUB_STYLES
-                               if k in ("soaker", "clawfoot"))
 
             # every wet-room measurement is in WHOLE inches (Patrick, 2026-12-13:
             # the position settings carry nothing after the decimal point), so
@@ -565,29 +563,11 @@ class CabinetKind(ParametricKind):
                                   "views; on a side wall only in the plan."),
                 grouped("control_offset_in", "Offset", 0.0, 180.0, "Controls",
                         tip="Along the controls wall, from its left end."),
+                # No built-in tub, and no single colour field: the wet room is
+                # shower-only and its walls carry their own tile / glass / panel
+                # materials; a tub is a separate furnishing (Patrick, 2026-12-13).
                 grouped("control_height_in", "Height", 6.0, 120.0, "Controls",
-                        tip="From the floor."),
-                # the freestanding tub -- a checkable group box: switch it OFF to
-                # leave the tub out entirely (Patrick places one by hand)
-                toggle("tub_on", "On", "Tub",
-                       tip="Include a freestanding tub. Off: no tub is drawn or "
-                           "built, so you can place one manually."),
-                ParamSpec("tub_style", "Type", ENUM, d["tub_style"],
-                          choices=tub_styles, group="Tub",
-                          enabled_fn=lambda v: bool(v.get("tub_on", True)),
-                          tooltip="A freestanding soaker or a tub on feet. "
-                                  "Double-click the tub in the plan to edit it."),
-                ParamSpec("tub_rotated", "Rotate 90°", BOOL,
-                          d["tub_rotated"], group="Tub",
-                          enabled_fn=lambda v: bool(v.get("tub_on", True)),
-                          tooltip="Turn the tub a quarter turn -- its long axis "
-                                  "runs across the room instead of along it."),
-                comp("tub_length_in", "Length", 40.0, 84.0, "Tub", "tub_on"),
-                comp("tub_width_in", "Width", 26.0, 48.0, "Tub", "tub_on"),
-                comp("tub_x_in", "Across", 0.0, 180.0, "Tub", "tub_on",
-                     tip="Tub centre from the left wall."),
-                comp("tub_y_in", "Along", 0.0, 180.0, "Tub", "tub_on",
-                     tip="Tub centre from the front wall."), colour]
+                        tip="From the floor.")]
         all_colours = tuple((k, label) for k, label, _h in cg.COLOURS)
         finish = ParamSpec("finish", "Finish", ENUM, d["finish"],
                            choices=_choices(cg.FINISHES))
