@@ -122,6 +122,91 @@ def test_the_state_and_anchor_round_trip_through_the_document(form):
     assert _geo(loaded) == before, "the reloaded dormer is geometrically identical"
 
 
+# --------------------------------------------------------------------------
+# slice 2 -- the furnishing's parametric dialog, now on a RoofItem dormer
+# --------------------------------------------------------------------------
+def test_the_param_context_carries_the_host_plane():
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    ctx = d._dormer_param_context()
+    # the dialog's coupling + above-host / off-axis checks all read these
+    for key in ("host_z_face_in", "host_slope", "host_ridge_in",
+                "host_eave_in", "host_anchor_in"):
+        assert key in ctx
+    assert ctx["host_slope"] == pytest.approx((150.0 - 96.0) / 100.0)  # 0.54
+    assert ctx["host_ridge_in"] == pytest.approx(150.0)
+
+
+def test_the_param_context_is_empty_with_no_host():
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    d.host = None
+    assert d._dormer_param_context() == {}
+
+
+def test_apply_dormer_params_redraws_and_keeps_it_parametric():
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    assert d.ridge_h_in == pytest.approx(140.0)         # pitch 9: 110 + 9/12*40
+    st = dict(d.dormer_params)
+    st["pitch_12"] = 12.0
+    d.apply_dormer_params(st)
+    assert d.ridge_h_in == pytest.approx(150.0)         # pitch 12: 110 + 40
+    assert d.dormer_params["pitch_12"] == 12.0
+    assert d.is_parametric_dormer()
+
+
+def test_the_dialog_builds_on_a_roof_dormer():
+    """The furnishing's own dialog opens against a RoofItem dormer's state +
+    context -- the editor is shared, not reimplemented."""
+    from floorplanner.parametric import registry as reg
+    from floorplanner.parametric.dialog import ParametricDialog
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    dlg = ParametricDialog(reg.get("dormer"),
+                           dg.normalize_state(d.dormer_params),
+                           d._dormer_param_context(), None)
+    assert dlg is not None and hasattr(dlg, "result_state")
+
+
+def test_the_generic_doors_route_a_parametric_dormer_to_the_parametric_dialog(monkeypatch):
+    scene = QGraphicsScene()
+    host = _host(scene)
+    para = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(para)
+    calls = []
+    monkeypatch.setattr(para, "open_parametric_dialog", lambda *a, **k: calls.append("param"))
+    monkeypatch.setattr(para, "open_end_on_dialog", lambda *a, **k: calls.append("endon"))
+    para.open_dormer_editor()
+    assert calls == ["param"], "a parametric dormer's generic door is the parametric dialog"
+    # a specific window still goes to the End-On window list
+    calls.clear()
+    para.open_dormer_editor(select_opening="op1")
+    assert calls == ["endon"]
+
+
+def test_a_sketched_dormer_still_opens_the_end_on_dialog(scene, monkeypatch):
+    # a plain (non-parametric) dormer keeps the End-On editor
+    from tests.test_roof_dormer import _host as _dh, _dormer, _room
+    _room(scene)
+    host = _dh(scene)
+    sketched = _dormer(scene, host)
+    assert sketched.is_dormer() and not sketched.is_parametric_dormer()
+    calls = []
+    monkeypatch.setattr(sketched, "open_parametric_dialog", lambda *a, **k: calls.append("param"))
+    monkeypatch.setattr(sketched, "open_end_on_dialog", lambda *a, **k: calls.append("endon"))
+    sketched.open_dormer_editor()
+    assert calls == ["endon"]
+
+
 def test_an_ordinary_roof_writes_no_dormer_params():
     scene = QGraphicsScene()
     _host(scene)

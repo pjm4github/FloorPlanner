@@ -1650,7 +1650,10 @@ class RoofItem(QGraphicsItem):
         depth = max(st["depth_in"], 1.0)
         ux, uy = _dg.ridge_direction(rotation)
         face = (anchor.x() - ux * depth, anchor.y() - uy * depth)
-        shift = float(floor_elevation(host.floor)) - float(floor_elevation(floor))
+        # to_roof_record composes in the HOST's datum: datum_shift = this level's
+        # elevation minus the host's (the as_camera_roof convention). Only the
+        # SIGN matters across levels; it is 0 for a same-level dormer.
+        shift = float(floor_elevation(floor)) - float(floor_elevation(host.floor))
         rec = _dg.to_roof_record(st, face, rotation, depth, datum_shift=shift)
         (x0, y0), (x1, y1) = rec["ridge"]
         item = cls(QPointF(x0, y0), QPointF(x1, y1),
@@ -1684,7 +1687,8 @@ class RoofItem(QGraphicsItem):
         ux, uy = _dg.ridge_direction(self._dormer_rotation)
         anchor = self._dormer_anchor
         face = (anchor.x() - ux * depth, anchor.y() - uy * depth)
-        shift = float(floor_elevation(host.floor)) - float(floor_elevation(self.floor))
+        # host datum: this level's elevation minus the host's (as_camera_roof)
+        shift = float(floor_elevation(self.floor)) - float(floor_elevation(host.floor))
         rec = _dg.to_roof_record(st, face, self._dormer_rotation, depth,
                                  datum_shift=shift)
         (x0, y0), (x1, y1) = rec["ridge"]
@@ -3240,10 +3244,130 @@ class RoofItem(QGraphicsItem):
             if v is not None and dlg.binding is not None:
                 v.win.status(dlg.binding.status_line())
 
+    def open_dormer_editor(self, select_opening=None):
+        """The one entry the generic doors (ridge double-click, the apex grip,
+        the 'Edit dormer…' menu) reach (0445 slice 2). A PARAMETRIC dormer opens
+        the furnishing's parametric control surface -- the dialog `DormerItem`
+        used -- now editing this persistent RoofItem's `dormer_params`; every
+        other roof keeps the End-On dialog. Windows stay on the End-On dialog's
+        window list, reached by 'Edit windows…' or a plan window's double-click
+        (`select_opening`)."""
+        if select_opening is None and self.is_parametric_dormer():
+            return self.open_parametric_dialog()
+        return self.open_end_on_dialog(select_opening=select_opening)
+
+    def open_parametric_dialog(self, parent=None):
+        """Open the furnishing dormer's `ParametricDialog` on this parametric
+        RoofItem dormer; apply the accepted state to `dormer_params` and rebuild
+        (0445 slice 2). True when applied. No-op for a non-parametric roof."""
+        if not self.is_parametric_dormer():
+            return False
+        from floorplanner.parametric import registry as _reg
+        from floorplanner.parametric import dormer_geometry as _dg
+        from floorplanner.parametric.dialog import ParametricDialog  # late: Qt widgets
+        definition = _reg.get("dormer")
+        if definition is None:
+            return False
+        if parent is None:
+            v = self._view()
+            parent = v.window() if v is not None else None
+        dlg = ParametricDialog(definition, _dg.normalize_state(self.dormer_params),
+                               self._dormer_param_context(), parent)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        state = dlg.result_state()
+        if state is None:
+            return False
+        self.apply_dormer_params(state)
+        return True
+
+    def apply_dormer_params(self, state):
+        """Take an accepted parameter set for a parametric dormer and redraw --
+        the roof twin of `FurnishingItem.apply_params` (0445 slice 2). The
+        anchor and rotation hold; the geometry re-derives from the new state."""
+        from floorplanner.parametric import dormer_geometry as _dg
+        self.dormer_params = _dg.normalize_state(state)
+        self.rebuild()
+        self.update()
+
+    def make_parametric_from_geometry(self):
+        """Give a SKETCHED dormer the parametric control surface (0445 slice 3)
+        by reading its OWN current geometry back into a dormer_geometry state --
+        the inverse trip `from_roof_record` does on load. After this the dormer
+        edits through the furnishing's parametric dialog and saves its state.
+        False (left untouched) for a roof with no host to parametrise against."""
+        host = self.host
+        if host is None or sip.isdeleted(host) or not self.is_dormer():
+            return False
+        from floorplanner.parametric import dormer_geometry as _dg
+        ws = getattr(self, "_wall_span_in", None)
+        bh = getattr(self, "_box_half_in", None)
+        rec = {
+            "ridge": [[self.p1.x(), self.p1.y()], [self.p2.x(), self.p2.y()]],
+            "eaves_h_in": float(self.eaves_h_in),
+            "ridge_h_in": float(self.ridge_h_in),
+            "span_in": [float(self.span_in[0]), float(self.span_in[1])],
+            "overhang_in": [float(self.overhang_in[0]), float(self.overhang_in[1])],
+            "end_overhang_in": list(self.end_overhang_in) if self.end_overhang_in
+                               else [0.0, 0.0],
+            "wall_span_in": [float(ws[0]), float(ws[1])] if ws else None,
+            "box_half_in": [float(bh[0]), float(bh[1])] if bh else None,
+            "form": self.form,
+        }
+        shift = float(floor_elevation(self.floor)) - float(floor_elevation(host.floor))
+        state, face_pos, rotation, depth = _dg.from_roof_record(rec, datum_shift=shift)
+        ux, uy = _dg.ridge_direction(rotation)
+        self.dormer_params = state
+        self._dormer_rotation = rotation
+        self._dormer_anchor = QPointF(face_pos[0] + ux * depth,
+                                      face_pos[1] + uy * depth)
+        self.rebuild()
+        return True
+
+    def _dormer_param_context(self):
+        """The context the furnishing's dormer dialog reads (0445 slice 2): the
+        host plane at this dormer's ANCHOR, in the dormer's own level datum, so
+        the dialog's coupling and its above-host/off-axis checks work. Mirrors
+        the host block of `DormerItem.param_context`; the wall/room-below keys
+        (furnishing-only, advisory) are left out, so no false warnings arise."""
+        ctx = {}
+        host = self.host
+        if host is None or sip.isdeleted(host) or not self.dormer_params:
+            return ctx
+        from floorplanner.parametric import dormer_geometry as _dg
+        from floorplanner.roofclip import surface_height
+        st = _dg.normalize_state(self.dormer_params)
+        anchor = self._dormer_anchor
+        shift = float(floor_elevation(host.floor)) - float(floor_elevation(self.floor))
+        direction = _dg.ridge_direction(self._dormer_rotation)
+        z_anchor, slope = _dg.host_plane(
+            lambda p: surface_height(host, QPointF(p[0], p[1])) + shift,
+            (anchor.x(), anchor.y()), direction)
+        if z_anchor is None:
+            return ctx
+        depth = max(st["depth_in"], 1.0)
+        z_face = _dg.ridge_height(st) - slope * depth
+        ctx.update(host_z_face_in=z_face, host_slope=slope,
+                   host_ridge_in=float(host.ridge_h_in) + shift,
+                   host_eave_in=float(host.eaves_h_in) + shift,
+                   host_anchor_in=z_anchor)
+        up = upslope_direction(host, anchor)
+        if up is not None:
+            dot = max(-1.0, min(1.0, direction[0] * up[0] + direction[1] * up[1]))
+            ctx["host_offaxis_deg"] = math.degrees(math.acos(dot))
+        _, _, nx, ny = host._axis()
+        perp = (anchor.x() - host.p1.x()) * nx + (anchor.y() - host.p1.y()) * ny
+        ctx["host_overhang_in"] = float(
+            host.overhang_in[0] if perp >= 0 else host.overhang_in[1])
+        return ctx
+
     def contextMenuEvent(self, e):
         menu = QMenu()
+        a_windows = None
         if self.is_dormer():
             a_heights = menu.addAction("Edit dormer…")
+            if self.is_parametric_dormer():
+                a_windows = menu.addAction("Edit windows…")
             a_del = menu.addAction("Delete dormer")
         else:
             a_heights = menu.addAction("Roof parameters…")
@@ -3251,7 +3375,12 @@ class RoofItem(QGraphicsItem):
         a_outline = menu.addAction(
             "Hide outline" if getattr(self, "_show_outline", False) else "Show outline")
         chosen = menu.exec(e.screenPos())
+        if chosen is None:
+            e.accept()
+            return
         if chosen is a_heights:
+            self.open_dormer_editor()
+        elif chosen is a_windows:
             self.open_end_on_dialog()
         elif chosen is a_del:
             self.remove_with_dormers()
@@ -3271,7 +3400,7 @@ class RoofItem(QGraphicsItem):
         tool = getattr(getattr(v, "win", None), "tool", None)
         if (e.button() == Qt.MouseButton.LeftButton
                 and tool in (None, TOOL_SELECT) and _roof_hittable(self)):
-            self.open_end_on_dialog()
+            self.open_dormer_editor()
             e.accept()
         else:
             super().mouseDoubleClickEvent(e)
@@ -3514,7 +3643,7 @@ class RoofGripItem(QGraphicsItem):
         if self.kind == "apex" and e.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
             hold_roof_clips(self.scene(), False)     # a press started a hold
-            self.roof.open_end_on_dialog()
+            self.roof.open_dormer_editor()
             e.accept()
         else:
             super().mouseDoubleClickEvent(e)
@@ -3633,8 +3762,11 @@ class RoofEndMarkerItem(QGraphicsItem):
         roof = self.roof
         menu = QMenu()
         move_actions = {}
+        a_windows = None
         if roof.is_dormer():
             a_edit = menu.addAction("Edit dormer…")
+            if roof.is_parametric_dormer():
+                a_windows = menu.addAction("Edit windows…")
             a_del = menu.addAction("Delete dormer")
             # P3 (0295 §1, 0296 §1): move the dormer between its two legal
             # levels -- the host's and the one directly above. Only EXISTING
@@ -3658,7 +3790,12 @@ class RoofEndMarkerItem(QGraphicsItem):
         a_outline = menu.addAction(
             "Hide outline" if getattr(roof, "_show_outline", False) else "Show outline")
         chosen = menu.exec(e.screenPos())
+        if chosen is None:
+            e.accept()
+            return
         if chosen is a_edit:
+            roof.open_dormer_editor()
+        elif chosen is a_windows:
             roof.open_end_on_dialog()
         elif chosen is a_del:
             roof.remove_with_dormers()
@@ -3676,7 +3813,7 @@ class RoofEndMarkerItem(QGraphicsItem):
         # dialog" instead, so it is never ambiguous with a drag.
         self._dragging = False
         if e.button() == Qt.MouseButton.LeftButton:
-            self.roof.open_end_on_dialog()
+            self.roof.open_dormer_editor()
         e.accept()
 
 

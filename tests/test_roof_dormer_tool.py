@@ -77,6 +77,21 @@ def test_press_on_the_plane_drag_along_the_trace_makes_a_dormer(fp, win, monkeyp
     assert d.marker_end == 0
 
 
+def test_the_tool_creates_a_parametric_dormer(fp, win, monkeypatch):
+    """0445 slice 3: a dormer made by the tool carries the furnishing's
+    parametric control surface, so it edits through the parametric dialog and
+    saves its state -- its sketched geometry is preserved by the conversion."""
+    win.prepare_headless()
+    _house(fp, win)
+    win.set_tool(fp.TOOL_ROOF_DORMER)
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    _drag(win, (204.0, TRACE_Y + 3.0), (240.0, TRACE_Y + 3.0))
+    d = next(r for r in _roofs(win) if r.is_dormer())
+    assert d.is_parametric_dormer(), "the tool's dormer is parametric"
+    assert d.dormer_params["span_left_in"] == pytest.approx(18.0)
+    assert d.eaves_h_in == pytest.approx(120.0), "the conversion preserved the eaves"
+
+
 def test_a_press_off_every_roof_makes_nothing(fp, win):
     win.prepare_headless()
     _house(fp, win)

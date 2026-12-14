@@ -2048,6 +2048,12 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                             else "Dormer dropped: its ridge cannot meet the host roof "
                                  "(ridge height too high).")
                 return None
+        # 0445 slice 3: the finished dormer becomes PARAMETRIC -- its geometry
+        # is read back into a dormer_geometry state so it carries the furnishing's
+        # control surface and from now on edits through the parametric dialog
+        # (double-click) and saves that state. The creation dialog above is
+        # unchanged, and the conversion round-trips the geometry exactly.
+        item.make_parametric_from_geometry()
         self.status(f"Dormer added ({fmt_ftin(item.span_in[0] + item.span_in[1])} "
                     f"wide, ridge {fmt_in(item.ridge_h_in)}, "
                     f"eaves {fmt_in(item.eaves_h_in)}).")
