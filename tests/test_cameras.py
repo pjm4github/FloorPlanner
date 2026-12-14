@@ -464,6 +464,34 @@ def test_the_full_elevation_is_a_hidden_surface_projection_to_the_gable(fp, scen
         set_floor_state(active=saved_active, elevations=saved_elevs)
 
 
+def test_the_house_side_draws_gable_triangle_windows(fp, scene):
+    """0444: a MAIN gable roof shows the window(s) in its TRIANGLE (above the
+    eaves) in the house-side elevation, not only dormers -- an empty gable
+    triangle with its glass dropped was the bug (Patrick, 2026-12-14)."""
+    from floorplanner.config import active_floor, floor_elevations, set_floor_state
+    saved_active, saved_elevs = active_floor(), floor_elevations()
+    try:
+        _two_storey_house(fp, scene)
+        front = next(it for it in scene.items()
+                     if isinstance(it, WallItem) and getattr(it, "floor", "") == "L2"
+                     and it.p1.y() == 0 and it.p2.y() == 0 and it.p1.x() == 0)
+        op = fp.OpeningItem(front, "window", "3636", 75.0)
+        op.sill_in = 120.0                    # above the 108 eaves -> in the triangle
+        front.openings.append(op)
+        fp.rebuild_all_walls(scene)
+        cam = CameraItem(QPointF(150, -90), rotation=90.0, floor="L1",
+                         show_house_side=True)
+        scene.addItem(cam)
+        e = cam.elevation()
+        assert e["mode"] == "house_elev"
+        # the eaves sit at datum(108) + eaves(108) = 216; the triangle window rides
+        # above that -- before 0444 it was dropped (the draw was gated to dormers)
+        assert any(sill >= 216.0 - 1.0 for (_u0, _u1, sill, _head, kind)
+                   in e["dormer_windows"] if kind == "window"), e["dormer_windows"]
+    finally:
+        set_floor_state(active=saved_active, elevations=saved_elevs)
+
+
 def test_a_roof_overhang_is_its_own_geometry_and_degeneracy_is_guarded(fp, scene):
     """0318 tweak: the elevation eave overhang is the roof's OWN parameters --
     `overhang_in` * the true slope -- not a drawn-in constant. A roof that stores

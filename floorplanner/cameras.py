@@ -859,6 +859,21 @@ class CameraItem(QGraphicsItem):
                 pieces.append({"kind": "roof", "depth": depth, "outline": uz,
                                "dormer": r.is_dormer()})
 
+            # 0444: a MAIN gable roof whose gable END faces the camera shows the
+            # windows/doors in its TRIANGLE (above the eaves) too, not only
+            # dormers -- an empty gable triangle was the bug (Patrick 2026-12-14).
+            if not r.is_dormer():
+                for E, tri in ((0, [ll1, qq1, rr1]), (1, [ll2, qq2, rr2])):
+                    if not gable[E]:
+                        continue
+                    n = face_outward_normal(tri, cen)
+                    if n[0] * fwd[0] + n[1] * fwd[1] + n[2] * fwd[2] >= -1e-6:
+                        continue                           # that end faces away
+                    us = [pt_u(q[0], q[1]) for q in tri]
+                    if max(us) - min(us) < 24.0:           # edge-on sliver
+                        continue
+                    dormer_windows.extend(self._gable_face_windows(r, pt_u, E))
+
         # Far -> near by depth, BUT a dormer's own faces paint AFTER the main
         # roofs: a dormer PROJECTS from the slope it sits on, so its gable end
         # stands in FRONT of that roof, yet the host slope's nearest edge (its
@@ -929,6 +944,38 @@ class CameraItem(QGraphicsItem):
             hw = float(wn["w_in"]) / 2.0
             out.append((uc - hw, uc + hw, fab + wn["sill_in"], fab + wn["head_in"],
                         wn.get("kind", "window")))
+        return out
+
+    @staticmethod
+    def _gable_face_windows(r, pt_u, end):
+        """0444: a MAIN gable roof's gable-END openings that sit in the TRIANGLE
+        above the eaves -- the glass/doors the `gable_elevation` locates but that
+        only dormers used to draw. Each as `(u0, u1, sill_abs, head_abs, kind)`.
+        Below-eaves openings are the wall's own and are drawn by the wall pieces,
+        so they are skipped here to avoid a double draw (Patrick, 2026-12-14)."""
+        ge = r.gable_elevation(end=end)
+        if not ge:
+            return []
+        ux, uy, _nx, _ny = r._axis()
+        gable = list(getattr(r, "gable", [True, True]))
+        wall, e = r._gable_end_wall(gable, (ux, uy), end=end)
+        end_pt = r.p1 if e == 0 else r.p2
+        px, py = -uy, ux                                   # the width (perp) axis
+        if wall is not None:                               # ...signed to the wall p1->p2
+            pa, pb = wall.p1, wall.p2
+            if (pb.x() - pa.x()) * px + (pb.y() - pa.y()) * py < 0:
+                px, py = -px, -py
+        apex_in = float(ge.get("apex_in", 0.0))
+        eaves, fab = float(ge["eaves_in"]), float(ge["floor_abs_in"])
+        out = []
+        for wn in list(ge.get("windows", [])) + list(ge.get("doors", [])):
+            if float(wn["sill_in"]) < eaves - 1.0:         # a wall opening, not gable
+                continue
+            off = float(wn["centre_in"]) - apex_in
+            uc = pt_u(end_pt.x() + px * off, end_pt.y() + py * off)
+            hw = float(wn["w_in"]) / 2.0
+            out.append((uc - hw, uc + hw, fab + float(wn["sill_in"]),
+                        fab + float(wn["head_in"]), wn.get("kind", "window")))
         return out
 
     def _face_record(self, wall, dx, dy):
