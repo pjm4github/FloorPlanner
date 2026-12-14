@@ -1,0 +1,3 @@
+# GPL fixtures carry intentional byte-exact line endings (lone CR
+# tails, CRLF) that `* text=auto eol=lf` must not normalise.
+*.gpl binary

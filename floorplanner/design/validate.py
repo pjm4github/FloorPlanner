@@ -70,6 +70,97 @@ def schema_errors(doc, schema=None) -> list:
     return [f"{list(e.path)}: {e.message}" for e in errs]
 
 
+def exterior_errors(doc) -> list:
+    """0431 A1 R5: the semantic checks on the optional `exterior` block that
+    JSON Schema cannot express -- unique ids project-wide, and that every
+    reference resolves. Returns `['path: message', ...]`, `[]` when clean.
+
+    NEVER RAISES. Load calls this to REPORT (0431 R5: "Load never aborts on a
+    bad `exterior` block: the plan opens, art mode reports"). Pure Python, no
+    third-party import, so it is safe from the Qt-free callers `check` serves.
+    A failure names the JSON path and the id, per R5."""
+    ext = doc.get("exterior")
+    if not ext:
+        return []
+    E = []
+    pal_ids = set()
+    colour_ids = set()                 # proposal §2: colour ids are project-unique
+    for pi, pal in enumerate(ext.get("palettes", []) or []):
+        pid = pal.get("id")
+        if pid in pal_ids:
+            E.append(f"exterior.palettes[{pi}].id: duplicate palette id {pid!r}")
+        pal_ids.add(pid)
+        local = set()
+        for ci, col in enumerate(pal.get("colors", []) or []):
+            cid = col.get("id")
+            if cid in colour_ids:
+                E.append(f"exterior.palettes[{pi}].colors[{ci}].id: duplicate "
+                         f"colour id {cid!r}")
+            colour_ids.add(cid)
+            local.add(cid)
+        for role, cref in (pal.get("roles") or {}).items():
+            if cref not in local:      # R1: a role maps to a colour IN THIS palette
+                E.append(f"exterior.palettes[{pi}].roles.{role}: unknown colour "
+                         f"id {cref!r} (not in palette {pid!r})")
+    ap = ext.get("active_palette")
+    active = next((p for p in (ext.get("palettes") or []) if p.get("id") == ap), None)
+    if ap is not None and active is None:
+        E.append(f"exterior.active_palette: unknown palette id {ap!r}")
+    active_roles = (active or {}).get("roles") or {}
+    mat_ids = set()
+    for mi, mat in enumerate(ext.get("materials", []) or []):
+        mid = mat.get("id")
+        if mid in mat_ids:
+            E.append(f"exterior.materials[{mi}].id: duplicate material id {mid!r}")
+        mat_ids.add(mid)
+        if "base_color_ref" in mat and mat["base_color_ref"] not in colour_ids:
+            E.append(f"exterior.materials[{mi}].base_color_ref: unknown colour "
+                     f"id {mat['base_color_ref']!r}")
+        if "base_color_role" in mat:
+            role = mat["base_color_role"]
+            if active is None:
+                E.append(f"exterior.materials[{mi}].base_color_role: role "
+                         f"{role!r} needs an active palette, but none is set")
+            elif role not in active_roles:
+                E.append(f"exterior.materials[{mi}].base_color_role: role "
+                         f"{role!r} not in active palette {ap!r}")
+    for kind, tr in (ext.get("kinds") or {}).items():
+        if isinstance(tr, dict) and "material" in tr and tr["material"] not in mat_ids:
+            E.append(f"exterior.kinds.{kind}.material: unknown material id "
+                     f"{tr['material']!r}")
+    # item overrides (R3): a wall / opening / roof may pin a material
+    def _ov(path, ov):
+        if isinstance(ov, dict) and "material" in ov and ov["material"] not in mat_ids:
+            E.append(f"{path}.exterior.material: unknown material id "
+                     f"{ov['material']!r}")
+    for wi, w in enumerate(doc.get("walls", []) or []):
+        _ov(f"walls[{wi}]", w.get("exterior"))
+        for oi, op in enumerate(w.get("openings", []) or []):
+            _ov(f"walls[{wi}].openings[{oi}]", op.get("exterior"))
+    for ri, rf in enumerate(doc.get("roofs", []) or []):
+        _ov(f"roofs[{ri}]", rf.get("exterior"))
+        for oi, op in enumerate(rf.get("openings", []) or []):
+            _ov(f"roofs[{ri}].openings[{oi}]", op.get("exterior"))
+    return E
+
+
+def exterior_colour_users(ext, colour_id) -> list:
+    """0431 A1 R6: everything that would dangle if `colour_id` were removed --
+    palette roles that map to it and materials that pin it with
+    `base_color_ref`. `[]` means it is safe to delete; a non-empty list is what
+    the delete operation shows and refuses on (R6: "with the users listed").
+    Rename and reorder touch nothing here, so they break nothing."""
+    users = []
+    for pal in (ext.get("palettes") or []):
+        for role, cref in (pal.get("roles") or {}).items():
+            if cref == colour_id:
+                users.append(f"palette {pal.get('id')!r} role {role!r}")
+    for mat in (ext.get("materials") or []):
+        if mat.get("base_color_ref") == colour_id:
+            users.append(f"material {mat.get('id')!r}")
+    return users
+
+
 def _area2(pts):
     n = len(pts)
     return sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1]

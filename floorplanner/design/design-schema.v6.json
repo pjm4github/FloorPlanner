@@ -65,7 +65,9 @@
         "openings_deduped":  { "type": "integer", "minimum": 0 },
         "notes":             { "type": "array", "items": { "type": "string" } }
       }
-    }
+    },
+
+    "exterior": { "description": "0431 A1: optional exterior-art data -- palettes, materials and per-kind treatments for the building's outside. Used ONLY in art mode (A2); normal 3D, Dollhouse and camera views ignore it. Absent on a plan that has never opened art mode, and omitted on save when empty so such a plan stays byte-identical (R7).", "$ref": "#/$defs/exterior" }
   },
 
   "$defs": {
@@ -229,6 +231,7 @@
           "description": "R5b (0191-ruling.md sec1): the id of the roof this roof STANDS ON -- present only on a DORMER, and its presence is what makes one: a dormer is a roof record like any other (ridge, heights, spans, gable flags), reusing every writer, loader, clip and mesh a roof has, with two derived facts on top. `ridge[0]` is the FACE (the front, where the End-On marker sits, `marker_end` 0); `ridge[1]` is DERIVED -- the point along the ridge line where the host's surface rises to `ridge_h_in` -- and still written here so the document is self-contained (the `eaves_bind` discipline: re-derived by the app on any edit of the dormer or its host, never on load). The two cheeks (along the eaves-start lines, back to where the eaves meet the host plane) and the face are derived geometry, not `walls` records. Must name a roof on the dormer's own level OR the one directly below it by elevation (PR #101 / 3761819: a dormer drawn on the storey its gable occupies hosts on the roof a floor down, and its geometry is anchored to the host's level while its `level` is where it is drawn and edited); a dangling host, or a host not on one of those two levels, is reported and the record skipped on load, never a silent floating roof. Additive optional (ROADMAP R-B): no version bump.",
           "$ref": "#/$defs/id"
         },
+        "exterior": { "description": "0431 A1 R3: per-item exterior-art OVERRIDE -- the treatment keys this roof sets for itself, winning over its kind, else the default. Ignored outside art mode.", "$ref": "#/$defs/exterior_treatment" },
         "uid": { "$ref": "#/$defs/uid" }
       },
       "allOf": [
@@ -236,6 +239,90 @@
           "else": { "properties": { "span_in": { "prefixItems": [{}, { "exclusiveMinimum": 0 }] } } } },
         { "if": { "required": ["openings"] }, "then": { "required": ["host"] } }
       ]
+    },
+
+    "exterior": {
+      "description": "0431 A1: the building's exterior-art data. Mirrors the room_style precedent (0329): treatment VALUES are opaque string keys, not enums, so a newer build's added key never makes an older build reject the file -- an unknown key falls back to the application default. Resolution is item, else kind, else default. The JSON Schema checks types, the hex pattern, the colour space and the 0-1 ranges; the APPLICATION (validate.py) checks unique ids and that every reference resolves, and refuses deleting a colour a role or material uses. USED ONLY IN ART MODE.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "palettes":       { "type": "array", "items": { "$ref": "#/$defs/exterior_palette" } },
+        "active_palette": { "description": "Id of the palette art mode currently shows; must be one of palettes[].id (checked in the application).", "$ref": "#/$defs/id" },
+        "materials":      { "type": "array", "items": { "$ref": "#/$defs/exterior_material" } },
+        "kinds": {
+          "description": "Part kind -> its treatment. Kinds to start: body_siding, gable_siding, trim, window, shutter, front_door, roof, foundation. Other kinds allowed (string-keyed, 0329 rule).",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/exterior_treatment" }
+        }
+      }
+    },
+
+    "exterior_palette": {
+      "type": "object",
+      "required": ["id", "name", "color_space", "colors"],
+      "additionalProperties": false,
+      "properties": {
+        "id":          { "$ref": "#/$defs/id" },
+        "name":        { "type": "string" },
+        "color_space": { "enum": ["srgb"] },
+        "colors":      { "type": "array", "items": { "$ref": "#/$defs/exterior_color" } },
+        "roles": {
+          "description": "Role name -> a colour id IN THIS palette (resolution checked in the application). Roles to start: body, trim, sash, accent, roof, masonry; others allowed.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+
+    "exterior_color": {
+      "type": "object",
+      "required": ["id", "name", "hex"],
+      "additionalProperties": false,
+      "properties": {
+        "id":   { "$ref": "#/$defs/id" },
+        "name": { "type": "string" },
+        "hex":  { "description": "sRGB, uppercase, no alpha.", "type": "string", "pattern": "^#[0-9A-F]{6}$" }
+      }
+    },
+
+    "exterior_material": {
+      "description": "A glTF-style flat material. Carries EXACTLY ONE of base_color_role (resolved through the active palette -- the normal path) or base_color_ref (a pinned colour id -- the override that ignores the palette).",
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id":              { "$ref": "#/$defs/id" },
+        "name":            { "type": "string" },
+        "base_color_role": { "description": "A role name resolved through the active palette.", "type": "string" },
+        "base_color_ref":  { "description": "A pinned colour id -- overrides the palette.", "$ref": "#/$defs/id" },
+        "roughness":       { "type": "number", "minimum": 0, "maximum": 1 },
+        "metallic":        { "type": "number", "minimum": 0, "maximum": 1 },
+        "opacity":         { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "oneOf": [
+        { "required": ["base_color_role"], "not": { "required": ["base_color_ref"] } },
+        { "required": ["base_color_ref"],  "not": { "required": ["base_color_role"] } }
+      ]
+    },
+
+    "exterior_treatment": {
+      "description": "0431 A1 R2: a part kind's treatment, and also the shape of a per-item override (only the keys it sets). `material` names an exterior_material; the other keys are per-kind STRING KEYS (0329 rule: not enums, so a newer build's added key is not rejected by an older one -- an unknown key falls back to the application default). Starter keys from SURVEY §4 -- siding: pattern, orientation, exposure_in, finish; window: type, grille, frame, casing_role, glass, reflection, shutters. A2 draws colour/roughness/flat only; A3 draws the siding patterns, grilles, shutters and glass.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "material":     { "$ref": "#/$defs/id" },
+        "pattern":      { "type": "string" },
+        "orientation":  { "type": "string" },
+        "exposure_in":  { "type": "number", "minimum": 0 },
+        "finish":       { "type": "string" },
+        "type":         { "type": "string" },
+        "grille":       { "type": "string" },
+        "frame":        { "type": "string" },
+        "casing_role":  { "type": "string" },
+        "glass":        { "type": "string" },
+        "reflection":   { "type": "string" },
+        "shutters":     { "type": "string" }
+      }
     },
 
     "vertex": {
@@ -289,6 +376,7 @@
 
         "openings": { "type": "array", "items": { "$ref": "#/$defs/opening" } },
         "name": { "description": "A user-given name for the wall (the wall-properties dialog). Optional; omitted when empty.", "type": "string" },
+        "exterior": { "description": "0431 A1 R3: per-item exterior-art OVERRIDE -- only the treatment keys this wall sets for itself, winning over its kind, else the default. Ignored outside art mode.", "$ref": "#/$defs/exterior_treatment" },
         "uid": { "$ref": "#/$defs/uid" }
       },
 
@@ -339,6 +427,7 @@
         "door_type": { "description": "Catalog leaf type; meaningful only when kind is \"door\" or \"gate\" (a gate is drawn as the door it is, 0255-report.md: its type and swing are written like a door's).", "type": "string" },
         "hinge":     { "description": "Hinged end, named by vertex so handedness is unambiguous under wall reversal (v4's LH/RH was not).", "enum": ["v1", "v2", "none"] },
         "swings_toward": { "description": "Side the leaf opens into, relative to v1->v2. Replaces the bare swing: -1|1.", "enum": ["left", "right", "none"] },
+        "exterior": { "description": "0431 A1 R3: per-item exterior-art OVERRIDE -- the treatment keys this opening (window/door) sets for itself, winning over its kind, else the default. Ignored outside art mode.", "$ref": "#/$defs/exterior_treatment" },
         "uid": { "$ref": "#/$defs/uid" }
       }
     },

@@ -1,0 +1,54 @@
+{
+  "active_palette": "farmhouse_exterior",
+  "palettes": [
+    {
+      "id": "farmhouse_exterior",
+      "name": "Farmhouse Exterior",
+      "color_space": "srgb",
+      "colors": [
+        { "id": "siding_white", "name": "Warm White", "hex": "#F2EFE6" },
+        { "id": "roof_charcoal", "name": "Charcoal", "hex": "#34383A" },
+        { "id": "trim_green", "name": "Sage Green", "hex": "#879580" },
+        { "id": "natural_wood", "name": "Natural Oak", "hex": "#B58B5E" }
+      ],
+      "roles": {
+        "body": "siding_white",
+        "trim": "trim_green",
+        "sash": "trim_green",
+        "accent": "natural_wood",
+        "roof": "roof_charcoal",
+        "masonry": "roof_charcoal"
+      }
+    }
+  ],
+  "materials": [
+    {
+      "id": "exterior_siding",
+      "name": "Painted Wood Siding",
+      "base_color_role": "body",
+      "roughness": 0.8,
+      "metallic": 0,
+      "opacity": 1
+    },
+    {
+      "id": "metal_roof",
+      "name": "Painted Standing Seam Roof",
+      "base_color_role": "roof",
+      "roughness": 0.35,
+      "metallic": 0,
+      "opacity": 1
+    }
+  ],
+  "kinds": {
+    "body_siding": {
+      "material": "exterior_siding",
+      "pattern": "lap",
+      "orientation": "horizontal",
+      "exposure_in": 7,
+      "finish": "painted"
+    },
+    "gable_siding": { "material": "exterior_siding", "pattern": "board_and_batten", "orientation": "vertical" },
+    "trim": { "material": "exterior_siding" },
+    "roof": { "material": "metal_roof" }
+  }
+}

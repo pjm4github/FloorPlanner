@@ -1145,6 +1145,7 @@ def design_from_scene(source, floors=None, report=None, strict=False, ids_out=No
     scene, roster = _resolve(source, floors)
     _removals = getattr(source, "_removals", None) or []   # 0394 Phase C
     _site = getattr(source, "_site", None) or {}           # 0412 site datum
+    _exterior = getattr(source, "_exterior", None) or None  # 0431 A1 exterior-art scheme
     seq = defaultdict(int)
 
     def nid(prefix):
@@ -1350,6 +1351,13 @@ def design_from_scene(source, floors=None, report=None, strict=False, ids_out=No
         # rides snapshot() and is rewound by undo. Absent until set, so a plan
         # with no site carries no block and never dirties over it.
         **({"site": dict(_site)} if _site else {}),
+        # 0431 A1: the exterior-art scheme (palettes/materials/kinds) is
+        # document side-state the scene cannot hold -- carried on the window
+        # and emitted here so it rides snapshot() (A2's undo rewinds it) and
+        # design_document() (the file). deepcopy so the snapshot is an
+        # independent record; absent when empty so a plan with no scheme
+        # carries no block and never dirties over it (R7).
+        **({"exterior": copy.deepcopy(_exterior)} if _exterior else {}),
     })
     # 0101-ruling.md: canonicalize() mutated `walls`' dicts IN PLACE (sorted
     # the list, renumbered each "id"), so the same objects `wall_of_item`
