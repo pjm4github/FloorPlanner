@@ -258,6 +258,8 @@ class Roof(_Node):
                         ("openings", RAW), ("hip_run_in", RAW),
                         ("end_overhang_in", RAW), ("wall_span_in", RAW),
                         ("box_half_in", RAW), ("dormer_walls", RAW),
+                        ("dormer_params", RAW), ("dormer_anchor", RAW),
+                        ("dormer_rotation", RAW),
                         ("exterior", RAW), ("uid", RAW)]
     id: Any = _MISSING
     level: Any = _MISSING
@@ -297,6 +299,15 @@ class Roof(_Node):
     box_half_in: Any = _MISSING
     # 0296: which of a dormer's minted walls are on. OPTIONAL, omitted = all.
     dormer_walls: Any = _MISSING
+    # 0445 (dormer unification): a PARAMETRIC dormer's `dormer_geometry` STATE --
+    # the furnishing dormer's full control surface, now driving a persistent
+    # RoofItem dormer. OPTIONAL, dormer only, omitted on an ordinary roof.
+    dormer_params: Any = _MISSING
+    # 0445: a parametric dormer's ANCHOR `[x, y]` (the furnishing `pos`: the
+    # face frame origin shifted up the ridge) and the ridge ROTATION (degrees),
+    # the source of truth p1/p2 are derived from. OPTIONAL, parametric dormer only.
+    dormer_anchor: Any = _MISSING
+    dormer_rotation: Any = _MISSING
     # 0431 A1 R3: per-item exterior-art override (raw dict of overridden keys).
     exterior: Any = _MISSING
     # 0316: the persisted session label (RF<n>), so a Find by number survives

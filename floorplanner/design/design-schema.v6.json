@@ -223,6 +223,38 @@
           "type": "array", "items": { "enum": ["face", "cheek_left", "cheek_right"] },
           "uniqueItems": true
         },
+        "dormer_params": {
+          "description": "0445 (dormer unification): a PARAMETRIC dormer's `dormer_geometry` STATE -- the furnishing dormer's full control surface (form, spans, pitch, eave/face overhangs, side guides, box half-widths, depth, face/skirt modes), now driving a persistent RoofItem dormer that re-derives its ridge/heights/spans from this state and the live host on every rebuild. Present only on a dormer (a record with `host`; the conditional below enforces it). Additive optional: no version bump; omitted on an ordinary roof-tool roof/dormer. Unknown keys are carried through (forward compatibility), so a new control need not bump the schema.",
+          "type": "object",
+          "properties": {
+            "form": { "enum": ["gable", "shed"] },
+            "symmetric": { "type": "boolean" },
+            "anchored": { "type": "boolean" },
+            "face_mode": { "enum": ["auto", "plain_wall", "setback", "balcony"] },
+            "skirt_mode": { "enum": ["auto", "on", "off"] },
+            "span_left_in": { "type": "number" },
+            "span_right_in": { "type": "number" },
+            "eaves_h_in": { "type": "number" },
+            "pitch_12": { "type": "number" },
+            "eave_overhang_left_in": { "type": "number" },
+            "eave_overhang_right_in": { "type": "number" },
+            "face_overhang_in": { "type": "number" },
+            "guide_left_in": { "type": "number" },
+            "guide_right_in": { "type": "number" },
+            "box_left_in": { "type": "number" },
+            "box_right_in": { "type": "number" },
+            "depth_in": { "type": "number" }
+          }
+        },
+        "dormer_anchor": {
+          "description": "0445: a PARAMETRIC dormer's anchor `[x, y]` -- the furnishing `pos` (the face frame origin shifted `depth` up the ridge), the source of truth from which the ridge ends p1/p2 are derived each rebuild. Present with `dormer_params` only.",
+          "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }],
+          "minItems": 2, "maxItems": 2
+        },
+        "dormer_rotation": {
+          "description": "0445: a PARAMETRIC dormer's ridge bearing in degrees (the furnishing's rotation). Present with `dormer_params` only.",
+          "type": "number"
+        },
         "openings": {
           "description": "0248-report.md sec3 plan B: the openings in a DORMER's generated face (the gable face of a gable dormer; the low front edge of a shed dormer) -- the same `opening` records a wall carries, cut into the generated face the way a wall's are cut. The face is dimensioned like a wall: `v1` is its LEFT end (the `span_in[0]` side for a gable dormer; the `ridge[0]` end of the front edge for a shed dormer), `v2` the right, `center` its middle; `sill_in`/`head_in` are heights above the HOST roof's level base -- the dormer's datum, where `fp3d` lifts the dormer (0291 §1) -- as a wall's are above its own level base. Only on a dormer (a record with `host`; the conditional below enforces it); the plan view draws them as a read-only shadow on the dormer's floor (Phase C, PR #102). Additive optional (ROADMAP R-B): no version bump.",
           "type": "array", "items": { "$ref": "#/$defs/opening" }
@@ -237,7 +269,8 @@
       "allOf": [
         { "if": { "properties": { "form": { "const": "shed" } }, "required": ["form"] },
           "else": { "properties": { "span_in": { "prefixItems": [{}, { "exclusiveMinimum": 0 }] } } } },
-        { "if": { "required": ["openings"] }, "then": { "required": ["host"] } }
+        { "if": { "required": ["openings"] }, "then": { "required": ["host"] } },
+        { "if": { "required": ["dormer_params"] }, "then": { "required": ["host"] } }
       ]
     },
 

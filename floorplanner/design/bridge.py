@@ -1023,6 +1023,12 @@ def _roofs_of(items, lid, nid, src=None):
             rec["box_half_in"] = [float(bh[0]), float(bh[1])]
         if getattr(it, "openings", None):             # plan B: a dormer's face openings
             rec["openings"] = [dict(o) for o in it.openings]
+        if getattr(it, "dormer_params", None):        # 0445: a PARAMETRIC dormer's state
+            rec["dormer_params"] = dict(it.dormer_params)
+            anc = getattr(it, "_dormer_anchor", None)
+            if anc is not None:
+                rec["dormer_anchor"] = [float(anc.x()), float(anc.y())]
+            rec["dormer_rotation"] = float(getattr(it, "_dormer_rotation", 0.0))
         # 0296: which of a dormer's walls are minted -- written only when NARROWED
         # from the default (all three), so an ordinary dormer's record is clean
         # and a load defaults to all on
@@ -1730,7 +1736,10 @@ def _build_roofs(scene, doc, lname, rep):
                         hip_run_in=rfd.get("hip_run_in"),
                         end_overhang_in=rfd.get("end_overhang_in"),
                         wall_span_in=rfd.get("wall_span_in"),
-                        box_half_in=rfd.get("box_half_in"))
+                        box_half_in=rfd.get("box_half_in"),
+                        dormer_params=rfd.get("dormer_params"),
+                        dormer_anchor=rfd.get("dormer_anchor"),
+                        dormer_rotation=float(rfd.get("dormer_rotation", 0.0)))
         item.floor = floor   # never the global
         item.doc_id = rfd.get("id")                            # 0264
         item._uid = _labels.adopt("RF", rfd.get("uid") or rfd.get("id"))   # 0265/0316

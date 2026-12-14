@@ -1379,7 +1379,8 @@ class RoofItem(QGraphicsItem):
                 overhang_in=0.0, gable=None, span_in=DEFAULT_HALF_SPAN_IN,
                 marker_end=1, eaves_bind="manual", host=None, form="gable",
                 openings=None, hip_run_in=None, end_overhang_in=None,
-                wall_span_in=None, box_half_in=None):
+                wall_span_in=None, box_half_in=None, dormer_params=None,
+                dormer_anchor=None, dormer_rotation=0.0):
         super().__init__()
         self._trace_memo = None            # 0276: (key, segments) -- clip_trace()
         self._drawn_memo = None            # 0276: (key, segments) -- _drawn_trace()
@@ -1424,6 +1425,34 @@ class RoofItem(QGraphicsItem):
         self.end_overhang_in = end_overhang_in   # per-end rake / face overhang
         self.wall_span_in = wall_span_in         # control C: the dormer walls
         self.box_half_in = box_half_in           # control B: the frame half-width
+        # 0445 (dormer unification): a PARAMETRIC dormer stores the furnishing
+        # dormer's `dormer_geometry` STATE and re-derives its whole geometry from
+        # it + the live host each rebuild -- the persistent twin of the furnishing
+        # DormerItem.as_camera_roof. `None` on an ordinary roof-tool roof/dormer.
+        # The ANCHOR (the furnishing's `pos`: the ridge-on-roof point, the face
+        # frame origin shifted `depth` up the ridge) and the ridge ROTATION are
+        # the source of truth -- stored explicitly, NOT reverse-engineered from
+        # p1/p2 (for a SHED neither ridge end is the frame origin, so that would
+        # drift). p1/p2 and the heights/spans become derived outputs.
+        if dormer_params:
+            self.dormer_params = dict(dormer_params)
+            self._dormer_rotation = float(dormer_rotation)
+            if dormer_anchor is not None:
+                self._dormer_anchor = (
+                    QPointF(float(dormer_anchor[0]), float(dormer_anchor[1]))
+                    if isinstance(dormer_anchor, (list, tuple))
+                    else QPointF(dormer_anchor))
+            else:
+                # fallback (a record written before the anchor was stored): the
+                # ridge high end, exact for a gable
+                self._dormer_anchor = QPointF(self._p2)
+                adx, ady = self._p2.x() - self._p1.x(), self._p2.y() - self._p1.y()
+                if math.hypot(adx, ady) > 1e-9 and not dormer_rotation:
+                    self._dormer_rotation = math.degrees(math.atan2(adx, -ady)) % 360.0
+        else:
+            self.dormer_params = None
+            self._dormer_anchor = None
+            self._dormer_rotation = 0.0
         self.marker_end = 1 if marker_end else 0   # R2b: which ridge end
         self.eaves_bind = eaves_bind if eaves_bind in ("manual", "room_top") \
             else "manual"                            # R4a: schema slot only
@@ -1608,6 +1637,70 @@ class RoofItem(QGraphicsItem):
                 if isinstance(it, RoofItem) and not sip.isdeleted(it)
                 and it.host is self]
 
+    @classmethod
+    def parametric_dormer(cls, anchor, rotation, params, host, floor):
+        """A PERSISTENT parametric dormer (0445, dormer unification): build a
+        RoofItem from a `dormer_geometry` STATE, hosted on `host`, with `anchor`
+        the ridge HIGH end on the host roof and `rotation` the ridge bearing.
+        The persistent twin of `DormerItem.as_camera_roof` -- the same
+        `to_roof_record` math, but the item is kept, edited and saved. Windows
+        come from the roof system's own `openings` + the dormer window editor."""
+        from floorplanner.parametric import dormer_geometry as _dg
+        st = _dg.normalize_state(params)
+        depth = max(st["depth_in"], 1.0)
+        ux, uy = _dg.ridge_direction(rotation)
+        face = (anchor.x() - ux * depth, anchor.y() - uy * depth)
+        shift = float(floor_elevation(host.floor)) - float(floor_elevation(floor))
+        rec = _dg.to_roof_record(st, face, rotation, depth, datum_shift=shift)
+        (x0, y0), (x1, y1) = rec["ridge"]
+        item = cls(QPointF(x0, y0), QPointF(x1, y1),
+                   eaves_h_in=rec["eaves_h_in"], ridge_h_in=rec["ridge_h_in"],
+                   overhang_in=rec["overhang_in"], gable=rec["gable"],
+                   span_in=rec["span_in"], marker_end=rec["marker_end"],
+                   host=host, form=rec["form"],
+                   end_overhang_in=rec["end_overhang_in"],
+                   wall_span_in=rec["wall_span_in"],
+                   box_half_in=rec.get("box_half_in"),
+                   dormer_params=st,
+                   dormer_anchor=anchor, dormer_rotation=rotation)
+        item.floor = floor
+        return item
+
+    def is_parametric_dormer(self) -> bool:
+        """A dormer whose geometry is driven by a stored `dormer_geometry`
+        state (0445) rather than by its sketched ridge + grips."""
+        return bool(getattr(self, "dormer_params", None)) and self.is_dormer()
+
+    def _apply_dormer_params(self):
+        """Re-derive a PARAMETRIC dormer's geometry (0445) from its stored
+        state + the live host, mirroring `as_camera_roof`. No-op when the host
+        is gone (the dormer is left where it was, like `_derive_back_end`)."""
+        host = self.host
+        if host is None or sip.isdeleted(host) or not self.dormer_params:
+            return
+        from floorplanner.parametric import dormer_geometry as _dg
+        st = _dg.normalize_state(self.dormer_params)
+        depth = max(st["depth_in"], 1.0)
+        ux, uy = _dg.ridge_direction(self._dormer_rotation)
+        anchor = self._dormer_anchor
+        face = (anchor.x() - ux * depth, anchor.y() - uy * depth)
+        shift = float(floor_elevation(host.floor)) - float(floor_elevation(self.floor))
+        rec = _dg.to_roof_record(st, face, self._dormer_rotation, depth,
+                                 datum_shift=shift)
+        (x0, y0), (x1, y1) = rec["ridge"]
+        self._p1 = QPointF(x0, y0)
+        self._p2 = QPointF(x1, y1)
+        self.form = rec["form"] if rec["form"] in ("gable", "shed") else "gable"
+        self.eaves_h_in = float(rec["eaves_h_in"])
+        self.ridge_h_in = float(rec["ridge_h_in"])
+        self.span_in = rec["span_in"]
+        self.overhang_in = rec["overhang_in"]
+        self.end_overhang_in = rec["end_overhang_in"]
+        self.wall_span_in = rec["wall_span_in"]
+        self.gable = list(rec.get("gable", [True, True]))
+        self.marker_end = rec.get("marker_end", 0)
+        self.box_half_in = rec.get("box_half_in")
+
     def _derive_back_end(self):
         """`p2` = where the ridge, run from the face `p1` in its own
         direction, meets the host's plane at `ridge_h_in` (0191-ruling.md
@@ -1762,6 +1855,12 @@ class RoofItem(QGraphicsItem):
     def rebuild(self):
         self.prepareGeometryChange()
         if self.is_dormer():
+            # 0445: a parametric dormer first lays down its face, heights, spans
+            # and overhangs from its state; then -- like a sketched dormer -- its
+            # GABLE back end is derived where the ridge dies into the host plane
+            # (`_derive_back_end`; a no-op for a shed, whose ends are both faces).
+            if self.dormer_params:
+                self._apply_dormer_params()
             self._derive_back_end()
         e1a, e1b, e2a, e2b = self._eave_ends()
         pad = 4.0
