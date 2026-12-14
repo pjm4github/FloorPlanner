@@ -107,18 +107,37 @@ def test_the_committed_demo_shows_both_item_E_advisories():
     # dormer with half-width 96, the guides ON the eaves line (96) but the side
     # walls drawn 75.25 from the ridge (0390 sec4's f172 bug shape: E1 = 20.75 in
     # each side, measured from the DRAWN wall, not the guide) and a ridge 6 in
-    # above the host at its anchor (E2). Guards that opening the dialog on the
-    # committed plan shows all three advisories -- the §6.2 reproduction, and the
-    # committed-plan regression for the 0390 sec4 fix.
+    # above the host at its anchor (E2). Guards that the dialog shows all three
+    # advisories -- the §6.2 reproduction, and the committed-plan regression for
+    # the 0390 sec4 fix.
+    #
+    # 0447 (dormer unification slice 4): a furnishing dormer over a host now
+    # loads AS a parametric roof dormer, and the room-wall advisories below are
+    # a FURNISHING concern Patrick ruled is dropped from the roof-dormer dialog
+    # (2026-12-14). So this exercises the advisory ENGINE on the committed shape
+    # built as a furnishing directly -- the room + host are loaded from the demo
+    # (minus its dormer, which would convert), the dormer rebuilt over them.
+    import copy
     import json
     from pathlib import Path
 
     from floorplanner.mainwindow import MainWindow
     p = (Path(__file__).resolve().parents[1]
          / "docs" / "evidence" / "0372-dialog-e-b2" / "e1-e2-demo.json")
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    fd = next(f for f in doc["furnishings"] if f["kind"] == "dormer")
+    doc = copy.deepcopy(doc)
+    doc["furnishings"] = [f for f in doc["furnishings"] if f["kind"] != "dormer"]
     win = MainWindow()
-    win.open_document(json.loads(p.read_text(encoding="utf-8")), interactive=False)
-    d = next(it for it in win.scene.items() if isinstance(it, DormerItem))
+    win.open_document(doc, interactive=False)        # room + host, no dormer yet
+    host = next(it for it in win.scene.items() if isinstance(it, RoofItem))
+    d = make_furnishing("dormer", QPointF(*fd["pos"]),
+                        float(fd.get("rotation", 0.0)), fd.get("state") or {})
+    d.floor = host.floor                             # the floor the loader placed the host on
+    win.scene.addItem(d)
+    # NB: no _recompute() -- like the committed plan, evaluate the STORED shape
+    # (its ridge 6 in above the host); _recompute would couple the ridge down to
+    # the host and erase the E2 condition the advisory reports.
     _dv, fs = DORMER.evaluate(d.params, d.param_context())
     by = {f.rule_id: f for f in fs}
     assert {"dormer.second_cheek.left", "dormer.second_cheek.right",

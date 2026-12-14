@@ -1654,6 +1654,8 @@ def _build_furnishings(scene, doc, lname, rep):
     """0283: the furnishings of `doc`. Returns document id -> live item."""
     fmap = {}
     for fd in doc.get("furnishings", []):
+        if fd.get("kind") == "dormer":
+            continue        # 0445 slice 4: converted to a parametric roof dormer
         if furnishing_spec(fd["kind"]) is None:
             rep["unknown_furnishings"].append(fd["kind"] or "?")
             continue
@@ -1670,6 +1672,92 @@ def _build_furnishings(scene, doc, lname, rep):
         rep["furnishings"] += 1
 
     return fmap
+
+
+def _convert_furnishing_dormers(scene, doc, lname, rep, fmap):
+    """0445 slice 4: a legacy furnishing `DormerItem` becomes a PARAMETRIC
+    `RoofItem` dormer on load -- the one dormer system (decision 2026-12-14).
+    The host is resolved by the anchor the way `DormerItem.as_camera_roof` did.
+    A dormer that HAS a host runs once through a throwaway DormerItem in the
+    scene (`_recompute`) so its geometry is COUPLED to the host exactly as the
+    furnishing drew it -- that also migrates a LEGACY record (pos = face, no
+    `anchored`) through the furnishing's own `_migrate_to_anchor`. A dormer over
+    NO resolvable host is KEPT as the furnishing, untouched, so nothing is lost
+    and its saved state round-trips. Runs AFTER the roofs exist -- the host must
+    already be in the scene, and is kept in `fmap` so a group still resolves it."""
+    from PyQt6 import sip
+    from floorplanner.roofs import _host_roof_on
+    from floorplanner.roofclip import Pt
+    from floorplanner.parametric import dormer_geometry as _dg
+    # the DOC's own level elevations -> the floor one below, independent of the
+    # global floor state (a headless/bare-scene load does not set it), the same
+    # way `_build_roofs` resolves a cross-level dormer's host.
+    _elev = {lv.get("name", DEFAULT_FLOOR): float(lv.get("elevation_in", 0.0))
+             for lv in (doc.get("levels") or [])}
+
+    def _doc_floor_below(fl):
+        here = _elev.get(fl)
+        if here is None:
+            return None
+        lower = [(el, nm) for nm, el in _elev.items() if el < here - 1e-6]
+        return max(lower)[1] if lower else None
+
+    def _host_at(anchor, fl):
+        p = Pt(anchor.x(), anchor.y())
+        hit = _host_roof_on(scene, p, fl)       # the dormer's own level first
+        if hit is not None:
+            return hit
+        below = _doc_floor_below(fl)            # then the level directly below
+        return _host_roof_on(scene, p, below) if below is not None else None
+
+    migrated = 0
+    for fd in doc.get("furnishings", []) or []:
+        if fd.get("kind") != "dormer":
+            continue
+        floor = lname.get(fd["level"], DEFAULT_FLOOR)
+        # the SAVED pos is the anchor (anchored) or the face (legacy); either way
+        # it sits over the host, so resolve the host from it before touching state.
+        if _host_at(QPointF(*fd["pos"]), floor) is None:
+            # no host -- keep the dormer AS the furnishing, exactly as
+            # `_build_furnishings` would (no `_recompute`, so its state is intact)
+            item = make_furnishing("dormer", QPointF(*fd["pos"]),
+                                   float(fd.get("rotation", 0.0)), fd.get("state") or {})
+            item.floor = floor
+            item.doc_id = fd.get("id")
+            item.user_name = (fd.get("name") or "").strip()
+            item.print_pdf = bool(fd.get("print_pdf", True))
+            item._uid = _labels.adopt("F", fd.get("uid") or fd.get("id"))
+            scene.addItem(item)
+            fmap[fd["id"]] = item
+            rep["furnishings"] += 1
+            continue
+        probe = make_furnishing("dormer", QPointF(*fd["pos"]),
+                                float(fd.get("rotation", 0.0)), fd.get("state") or {})
+        probe.floor = floor
+        scene.addItem(probe)
+        probe._recompute()            # couple to the host; migrate a legacy (face) record
+        anchor, rotation = probe.pos(), probe.rotation()
+        state = _dg.normalize_state(probe.params)
+        host = _host_at(anchor, floor)
+        if host is None or sip.isdeleted(host):
+            # migration slid the anchor off every roof (essentially never, since a
+            # host resolved at the saved pos) -- keep the furnishing, not lost
+            probe.doc_id = fd.get("id")
+            probe.user_name = (fd.get("name") or "").strip()
+            probe.print_pdf = bool(fd.get("print_pdf", True))
+            probe._uid = _labels.adopt("F", fd.get("uid") or fd.get("id"))
+            fmap[fd["id"]] = probe
+            rep["furnishings"] += 1
+            continue
+        scene.removeItem(probe)
+        d = RoofItem.parametric_dormer(anchor, rotation, state, host, floor)
+        d.doc_id = fd.get("id")       # keep the id so references still resolve
+        scene.addItem(d)
+        d.rebuild()
+        rep["roofs"] += 1
+        migrated += 1
+    if migrated:
+        rep["dormers_migrated"] = rep.get("dormers_migrated", 0) + migrated
 
 
 def _build_annotations(scene, doc, lname):
@@ -1897,6 +1985,7 @@ def apply_design_to_scene(target, design, report=None, strict=False,
     _build_annotations(scene, doc, lname)
     _build_cameras(scene, doc, lname, rep)
     _build_roofs(scene, doc, lname, rep)
+    _convert_furnishing_dormers(scene, doc, lname, rep, fmap)   # 0445 slice 4: after roofs
 
     # GROUPS (P4.5, defect 3). Rebuilt last, once every member exists, and
     # only from ids the document actually resolved -- a group whose members

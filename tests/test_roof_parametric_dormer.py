@@ -207,6 +207,80 @@ def test_a_sketched_dormer_still_opens_the_end_on_dialog(scene, monkeypatch):
     assert calls == ["endon"]
 
 
+# --------------------------------------------------------------------------
+# slice 4 -- a legacy furnishing DormerItem converts to a parametric roof
+# dormer on load (the one dormer system)
+# --------------------------------------------------------------------------
+def _doc_with_furnishing_dormer(dormer_pos=(200.0, 150.0)):
+    """A minimal v6 document: one level, one host roof, one FURNISHING dormer
+    (kind 'dormer') over the host -- the legacy shape slice 4 migrates."""
+    return {
+        "version": 6,
+        "levels": [{"id": "L1", "name": "L1", "elevation_in": 0.0}],
+        "walls": [], "rooms": [],
+        "roofs": [{"id": "rf1", "level": "L1", "ridge": [[0, 100], [400, 100]],
+                   "eaves_h_in": 96.0, "ridge_h_in": 150.0,
+                   "overhang_in": [12.0, 12.0], "span_in": [100.0, 100.0],
+                   "gable": [True, True], "marker_end": 1}],
+        "furnishings": [{"id": "f1", "level": "L1", "kind": "dormer",
+                         "pos": list(dormer_pos), "rotation": 0.0,
+                         "state": {"form": "gable", "anchored": True,
+                                   "span_left_in": 40.0, "span_right_in": 40.0,
+                                   "depth_in": 60.0, "pitch_12": 9.0,
+                                   "eaves_h_in": 110.0}}],
+    }
+
+
+def test_a_furnishing_dormer_becomes_a_parametric_roof_dormer_on_load(scene):
+    from floorplanner.items import DormerItem
+    rep = {}
+    apply_design_to_scene(scene, _doc_with_furnishing_dormer(), report=rep)
+    assert rep.get("dormers_migrated") == 1
+    dormers = [it for it in scene.items()
+               if isinstance(it, RoofItem) and it.is_parametric_dormer()]
+    assert len(dormers) == 1
+    assert not any(isinstance(it, DormerItem) for it in scene.items()), \
+        "the furnishing DormerItem is gone -- it IS the roof dormer now"
+    d = dormers[0]
+    assert d.dormer_params["depth_in"] == 60.0, "the control surface is preserved"
+    assert d.host is not None and not d.host.is_dormer()
+    assert d.dormer_stands(), "the ridge dies into its host -- the furnishing's coupled geometry"
+    # the conversion captures the furnishing's ACTUAL (host-coupled) geometry, so
+    # it renders identically to the furnishing's own transient roof
+    probe = DormerItem(ANCHOR, 0.0, params={"form": "gable", "anchored": True,
+                                            "span_left_in": 40.0, "span_right_in": 40.0,
+                                            "depth_in": 60.0, "pitch_12": 9.0,
+                                            "eaves_h_in": 110.0})
+    probe.floor = d.floor
+    scene.addItem(probe)
+    probe._recompute()                 # couple eaves to the host, the way load does
+    cam = probe.as_camera_roof()
+    assert d.eaves_h_in == pytest.approx(cam.eaves_h_in, abs=0.5)
+    assert d.ridge_h_in == pytest.approx(cam.ridge_h_in, abs=0.5)
+
+
+def test_the_converted_dormer_saves_as_a_roof_not_a_furnishing(scene):
+    apply_design_to_scene(scene, _doc_with_furnishing_dormer(), report={})
+    out = design_from_scene(scene).to_dict()
+    assert [r for r in out["roofs"] if r.get("dormer_params")], \
+        "written as a parametric roof dormer record"
+    assert not [f for f in out.get("furnishings", []) if f.get("kind") == "dormer"], \
+        "no furnishing dormer record remains"
+
+
+def test_a_furnishing_dormer_over_no_roof_is_kept_as_the_furnishing(scene):
+    from floorplanner.items import DormerItem
+    # anchor far from the host footprint -> no host resolves -> keep the furnishing
+    rep = {}
+    apply_design_to_scene(scene, _doc_with_furnishing_dormer(dormer_pos=(2000.0, 2000.0)),
+                          report=rep)
+    assert not rep.get("dormers_migrated")
+    assert any(isinstance(it, DormerItem) for it in scene.items()), \
+        "a dormer over no resolvable roof is not lost -- it stays a furnishing"
+    assert not any(isinstance(it, RoofItem) and it.is_parametric_dormer()
+                   for it in scene.items())
+
+
 def test_an_ordinary_roof_writes_no_dormer_params():
     scene = QGraphicsScene()
     _host(scene)
