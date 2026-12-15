@@ -10,14 +10,20 @@ pytestmark = pytest.mark.furnishings
 
 
 def test_framing_catalog_and_group(fp):
-    # dormer: 0352 phase 2; pyramid_roof: 0367 stage 2
+    # dormer: 0352 phase 2; pyramid_roof: 0367 stage 2. Every spec survives in
+    # the catalog -- the dormer's too (0448 slice 5 keeps it for load-compat and
+    # its 3D model), though the dormer is RETIRED from the palette below.
     for fid in ("stairs", "elevator", "post", "dormer", "pyramid_roof"):
         spec = fp.furnishing_spec(fid)
         assert spec is not None and spec["category"] == "Framing"
     groups = {g["name"]: [s["id"] for s in g["specs"]]
               for g in fp.furnishing_groups()}
-    assert groups.get("Framing") == ["stairs", "elevator", "post", "dormer",
+    # 0448 (dormer unification slice 5): the dormer is no longer PLACEABLE from
+    # the palette -- a new dormer is created as a roof dormer (Roof > Sketch
+    # dormer) -- so it is filtered out of every palette group.
+    assert groups.get("Framing") == ["stairs", "elevator", "post",
                                      "pyramid_roof"]
+    assert "dormer" not in groups.get("All", []), "retired from the palette"
 
 
 def test_factory_returns_right_types(fp):

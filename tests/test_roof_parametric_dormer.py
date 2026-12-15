@@ -288,3 +288,27 @@ def test_an_ordinary_roof_writes_no_dormer_params():
     assert all("dormer_params" not in r for r in doc["roofs"])
     assert all(not it.is_parametric_dormer()
                for it in scene.items() if isinstance(it, RoofItem))
+
+
+# --------------------------------------------------------------------------
+# slice 5 -- the furnishing creation path is retired (keep deserialize-compat)
+# --------------------------------------------------------------------------
+def test_the_dormer_is_retired_from_the_palette():
+    from floorplanner.catalog import PALETTE_RETIRED, furnishing_groups
+    assert "dormer" in PALETTE_RETIRED
+    for group in furnishing_groups():
+        assert "dormer" not in [s["id"] for s in group["specs"]], \
+            f"the dormer is still placeable in palette group {group['name']!r}"
+
+
+def test_the_dormer_spec_and_factory_survive_for_load_compat():
+    from floorplanner.catalog import furnishing_spec
+    from floorplanner.items import make_furnishing
+    # the catalog spec stays -- a kept furnishing dormer (slice 4 no-host case)
+    # needs its name / footprint / 3D model, and pricing still sees it
+    spec = furnishing_spec("dormer")
+    assert spec is not None and spec["category"] == "Framing"
+    # and the factory still deserializes a furnishing DormerItem
+    d = make_furnishing("dormer", QPointF(10, 10), 0.0,
+                        {"form": "gable", "anchored": True})
+    assert isinstance(d, DormerItem)

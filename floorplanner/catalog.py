@@ -15,11 +15,19 @@ except ImportError:               # QtSvg missing: furnishings draw as boxes
 
 __all__ = [
     "furnishing_catalog", "furnishing_spec", "furnishing_groups",
-    "furnishing_renderer", "is_casework",
+    "furnishing_renderer", "is_casework", "PALETTE_RETIRED",
     "ANTHROPIC_API_URL", "ANTHROPIC_VERSION", "AI_PROVIDERS",
     "default_pricing_prompt", "parse_price_json", "anthropic_fetch_prices",
     "apply_furnishing_prices", "load_saved_api_key", "save_api_key",
 ]
+
+# 0448 (dormer unification slice 5): kinds RETIRED from the furnishing PALETTE --
+# no longer placeable, so a NEW dormer is created only as a roof dormer (Roof >
+# Sketch dormer). Their catalog spec, price, SVG icon and 3D model stay in place:
+# a furnishing `DormerItem` can still be deserialized (a dormer over no resolvable
+# host is kept as the furnishing on load -- slice 4), and it needs its spec +
+# viewer model to render. Only the creation path goes.
+PALETTE_RETIRED = frozenset({"dormer"})
 
 _FURN_CATALOG = None
 _FURN_GROUPS = None
@@ -155,6 +163,10 @@ def furnishing_groups() -> list:
             for s in cat:
                 by_cat.setdefault(s["category"], []).append(s)
             sections += [{"name": k, "specs": v} for k, v in by_cat.items()]
+        if PALETTE_RETIRED:            # 0448 slice 5: a retired kind is not placeable
+            for sec in sections:
+                sec["specs"] = [s for s in sec["specs"]
+                                if s["id"] not in PALETTE_RETIRED]
         _FURN_GROUPS = sections
     return _FURN_GROUPS
 

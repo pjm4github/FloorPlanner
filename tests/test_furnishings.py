@@ -36,7 +36,11 @@ def test_groups_have_all_section(fp):
     names = [g["name"] for g in groups]
     assert "All" in names
     all_specs = next(g["specs"] for g in groups if g["name"] == "All")
-    assert len(all_specs) == len(fp.furnishing_catalog())
+    # 0448 (dormer unification slice 5): the palette's "All" is the whole
+    # catalog MINUS kinds retired from the palette (the dormer, created as a
+    # roof dormer now) -- the spec stays in the catalog for load-compat.
+    catalog_ids = {s["id"] for s in fp.furnishing_catalog()}
+    assert {s["id"] for s in all_specs} == catalog_ids - fp.PALETTE_RETIRED
 
 
 # --------------------------------------------------------------------------
