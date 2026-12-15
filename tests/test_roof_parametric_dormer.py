@@ -312,3 +312,23 @@ def test_the_dormer_spec_and_factory_survive_for_load_compat():
     d = make_furnishing("dormer", QPointF(10, 10), 0.0,
                         {"form": "gable", "anchored": True})
     assert isinstance(d, DormerItem)
+
+
+# --------------------------------------------------------------------------
+# slice 6 -- the migrated dormer carries windows (the empty-triangle fix)
+# --------------------------------------------------------------------------
+def test_a_parametric_dormers_window_survives_rebuild_and_is_located():
+    # the migration's payoff: a parametric roof dormer can hold a FACE window
+    # (the furnishing dormer never could -> empty triangles), the window survives
+    # the state-driven rebuild, and gable_elevation locates it for the elevation.
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    d.openings = [{"kind": "window", "code": "3030",
+                   "anchor": {"from": "v1", "offset_in": 0.0}}]
+    d.rebuild()                       # _apply_dormer_params re-derives the geometry
+    assert d.openings, "the face window survives the parametric rebuild"
+    ge = d.gable_elevation()
+    assert ge and ge["windows"], "gable_elevation locates the window"
+    assert ge["windows"][0]["w_in"] == 30.0

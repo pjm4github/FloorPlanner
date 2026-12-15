@@ -667,3 +667,60 @@ def test_a_furnishing_dormer_adds_to_the_house_elevation(fp, scene):
         assert n_with > n_without, (n_with, n_without)
     finally:
         set_floor_state(active=saved_active, elevations=saved_elevs)
+
+
+def test_a_parametric_roof_dormer_draws_its_window_in_the_house_elevation(fp, scene):
+    """0449 (dormer unification slice 6, the payoff): a dormer that carries a
+    face window now DRAWS that window in the whole-house-side elevation, inside
+    its own gable triangle at the dormer's level. The furnishing dormer never had
+    windows -- it rendered as an EMPTY triangle (Patrick's blocker, 2026-12-14);
+    the migrated parametric roof dormer does. Guards the end-to-end pipeline
+    (openings -> gable_elevation -> _dormer_face_windows -> dormer_windows) and
+    that the window rides UP in the dormer, not down at a ground-floor height."""
+    from floorplanner.config import active_floor, floor_elevations, set_floor_state
+    from floorplanner.items import make_furnishing
+    from floorplanner.parametric import dormer_geometry as dg
+    from floorplanner.roofs import RoofItem, host_roof_at
+    saved_active, saved_elevs = active_floor(), floor_elevations()
+    try:
+        _two_storey_house(fp, scene)
+        set_floor_state(active="L2")
+        # a dormer on the WEST slope, built the way load's conversion does (slice
+        # 4): a furnishing seeds the state + anchor, then a PARAMETRIC RoofItem
+        # dormer is built from it -- the very item a loaded plan now carries.
+        probe = make_furnishing("dormer", QPointF(90, 90), 90.0,
+                                {"span_left_in": 30.0, "span_right_in": 30.0,
+                                 "pitch_12": 7.0, "depth_in": 36.0}, new=True)
+        probe.floor = "L2"
+        scene.addItem(probe)
+        probe._recompute()
+        anchor, rot = probe.pos(), probe.rotation()
+        state = dg.normalize_state(probe.params)
+        host = host_roof_at(scene, anchor, "L2")
+        assert host is not None, "the dormer couples to the L2 roof"
+        scene.removeItem(probe)
+        d = RoofItem.parametric_dormer(anchor, rot, state, host, "L2")
+        scene.addItem(d)
+        d.rebuild()
+        assert d.is_parametric_dormer() and d.dormer_stands()
+        set_floor_state(active="L1")
+        cam = CameraItem(QPointF(-90, 90), rotation=0.0, floor="L1",
+                         show_house_side=True)                 # west, aimed east
+
+        # the L2 roof eaves sit at datum(108) + eaves(108) = 216; a window that
+        # belongs to the DORMER rides above that -- a ground-floor-height window
+        # would be a mislocated one, the empty-triangle symptom in reverse.
+        def dormer_zone_windows(e):
+            return [dw for dw in e["dormer_windows"]
+                    if dw[4] == "window" and dw[2] > 216.0]
+
+        scene.addItem(cam)
+        assert not dormer_zone_windows(cam.elevation()), "no opening -> empty triangle"
+        # give the dormer a face window (the editor's record; default sill)
+        d.openings = [{"kind": "window", "code": "3030",
+                       "anchor": {"from": "v1", "offset_in": 0.0}}]
+        d.rebuild()
+        assert dormer_zone_windows(cam.elevation()), \
+            "the dormer's face window reached the house elevation, up in the dormer"
+    finally:
+        set_floor_state(active=saved_active, elevations=saved_elevs)
