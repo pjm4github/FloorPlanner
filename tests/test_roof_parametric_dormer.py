@@ -317,6 +317,62 @@ def test_the_dormer_spec_and_factory_survive_for_load_compat():
 # --------------------------------------------------------------------------
 # slice 6 -- the migrated dormer carries windows (the empty-triangle fix)
 # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# the control knobs EDIT a parametric dormer (0450) -- a drag writes the state,
+# not just a geometry the next rebuild re-derives away
+# --------------------------------------------------------------------------
+def _grip(d, kind):
+    return next(g for g in d.grips if g.kind == kind)
+
+
+def test_a_knob_drag_edits_the_parametric_state_and_survives_rebuild():
+    scene = QGraphicsScene()
+    host = _host(scene)
+    p = _params()
+    p.update(eave_overhang_left_in=6.0, eave_overhang_right_in=6.0)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, p, host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    assert d.overhang_in[0] == pytest.approx(6.0)
+    # the left side-eave knob (control E): pull the overhang IN to the wall
+    _grip(d, "soffit_l").apply_drag(QPointF(ANCHOR.x(), ANCHOR.y() + 2))
+    moved = d.overhang_in[0]
+    assert moved < 6.0, "the drag moved the eave overhang"
+    assert d.dormer_params["eave_overhang_left_in"] == pytest.approx(moved), \
+        "and wrote it into the parametric STATE (not just the live geometry)"
+    d.rebuild()
+    assert d.overhang_in[0] == pytest.approx(moved), "the edit survives a rebuild"
+
+
+def test_the_knob_edit_does_not_drift_across_rebuilds():
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    _grip(d, "setback").apply_drag(QPointF(ANCHOR.x(), 130))   # slide the face
+    g0 = _geo(d)
+    for _ in range(5):
+        d.rebuild()
+    assert _geo(d) == g0, "repeated rebuilds reproduce the dragged geometry exactly"
+
+
+def test_a_sketched_dormer_knob_still_drags_and_is_not_parametrised(scene):
+    # a non-parametric (sketched) dormer has no dormer_params -- the resync
+    # wrapper is a pass-through, so its knobs drag the geometry as before and the
+    # dormer is NOT silently turned parametric.
+    host = _host(scene)
+    d = RoofItem(QPointF(200, 150), QPointF(200, 90), eaves_h_in=110.0,
+                 ridge_h_in=140.0, span_in=[40.0, 40.0], wall_span_in=[40.0, 40.0],
+                 overhang_in=[12.0, 12.0], gable=[True, True], marker_end=0, host=host)
+    d.floor = DEFAULT_FLOOR
+    scene.addItem(d)
+    assert not d.is_parametric_dormer()
+    assert d.overhang_in[0] == pytest.approx(12.0)
+    # pull the left eave IN toward the ridge -> the overhang drops
+    _grip(d, "soffit_l").apply_drag(QPointF(200, 150))
+    assert d.overhang_in[0] < 12.0, "the sketched knob still drags its geometry"
+    assert d.dormer_params is None, "the wrapper did not parametrise a sketched dormer"
+
+
 def test_a_parametric_dormers_window_survives_rebuild_and_is_located():
     # the migration's payoff: a parametric roof dormer can hold a FACE window
     # (the furnishing dormer never could -> empty triangles), the window survives

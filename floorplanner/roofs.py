@@ -1863,7 +1863,11 @@ class RoofItem(QGraphicsItem):
             # and overhangs from its state; then -- like a sketched dormer -- its
             # GABLE back end is derived where the ridge dies into the host plane
             # (`_derive_back_end`; a no-op for a shed, whose ends are both faces).
-            if self.dormer_params:
+            # 0450: a knob drag SUSPENDS the state-driven re-derivation so the
+            # dragged geometry stands; `edit_geometry_then_resync` reads it back
+            # into the state afterwards. `_derive_back_end` always runs -- the
+            # back end is geometry (where the ridge dies into the host), not state.
+            if self.dormer_params and not getattr(self, "_suspend_dormer_params", False):
                 self._apply_dormer_params()
             self._derive_back_end()
         e1a, e1b, e2a, e2b = self._eave_ends()
@@ -3324,6 +3328,25 @@ class RoofItem(QGraphicsItem):
         self.rebuild()
         return True
 
+    def edit_geometry_then_resync(self, mutate):
+        """0450: run a knob drag on a PARAMETRIC dormer. Its `drag_*` helpers
+        move the LIVE geometry, but a parametric dormer re-derives that geometry
+        from `dormer_params` every rebuild -- so a raw drag is wiped. This (a)
+        SUSPENDS the re-derivation while `mutate` moves the geometry, then (b)
+        reads the result back into the state (`make_parametric_from_geometry`,
+        the same inverse trip load does), so the knob genuinely edits the dormer
+        and the state stays the source of truth. A no-op wrapper for a
+        non-parametric dormer (its geometry already IS the source of truth)."""
+        if not self.is_parametric_dormer():
+            mutate()
+            return
+        self._suspend_dormer_params = True
+        try:
+            mutate()
+        finally:
+            self._suspend_dormer_params = False
+        self.make_parametric_from_geometry()
+
     def _dormer_param_context(self):
         """The context the furnishing's dormer dialog reads (0445 slice 2): the
         host plane at this dormer's ANCHOR, in the dormer's own level datum, so
@@ -3582,6 +3605,12 @@ class RoofGripItem(QGraphicsItem):
             painter.drawRect(QRectF(-s, -s, 2.0 * s, 2.0 * s))
 
     def apply_drag(self, scene_pt: QPointF):
+        # 0450: on a PARAMETRIC dormer the drag edits the geometry, then the
+        # state is read back from it -- otherwise the next rebuild re-derives
+        # the geometry from the (unchanged) state and the drag is lost.
+        self.roof.edit_geometry_then_resync(lambda: self._dispatch_drag(scene_pt))
+
+    def _dispatch_drag(self, scene_pt: QPointF):
         if self.kind == "eave_l":
             self.roof.drag_eave(0, scene_pt)
         elif self.kind == "eave_r":
