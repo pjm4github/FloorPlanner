@@ -37,7 +37,8 @@ __all__ = [
     "config_dir", "settings_file", "designs_dir", "app_settings",
     "FONT_DIR", "FONT_FAMILY", "load_fonts",
     "ICON_DIR", "FURN_DIR", "FURN_MIME", "tool_icon",
-    "DEFAULT_FLOOR", "FLOOR_GHOST", "ROOF_CLIP_INK", "SURFACE_C", "SITE_FILL",
+    "DEFAULT_FLOOR", "FLOOR_GHOST", "ROOF_CLIP_INK",
+    "DORMER_WALL_AUTO", "DORMER_WALL_MANUAL", "SURFACE_C", "SITE_FILL",
     "active_floor", "set_floor_state",
     "floor_elevation", "floor_elevations",
     "floor_display_mode", "apply_floor_visibility",
@@ -581,6 +582,13 @@ FLOOR_GHOST = QColor(176, 176, 176)     # flat gray for non-active floors
 # the roof (roofs.py) are one fact drawn from two sides -- one colour, so
 # the trace visibly meets the wall dashes it ends
 ROOF_CLIP_INK = QColor(230, 90, 20)
+# 0454: a SELECTED dormer colours its face/cheek walls so the user can tell
+# the ones the dormer MINTS itself (auto) from the ones a house wall they DREW
+# stands under (manual -- those can carry openings). Only while selected; the
+# walls revert to the plain exterior-wall grey on deselect. Chosen clear of the
+# dormer's other overlay colours (blue grips, orange/green control guides).
+DORMER_WALL_AUTO = QColor(15, 157, 157)      # teal -- the dormer drew this
+DORMER_WALL_MANUAL = QColor(139, 92, 246)    # violet -- a drawn house wall backs it
 # 0397 R2: a site room's paving surface, for the 2D plan fill. KEEP IN SYNC
 # with `fp3d.SURFACE_C` (RGB floats); pinned equal by test_site_paving_0397.
 SURFACE_C = {

@@ -419,6 +419,56 @@ def test_a_dormer_proud_of_the_host_roof_keeps_its_cheek_walls():
     assert len(lines) == 3, "the face wall plus a cheek on each side"
 
 
+# --------------------------------------------------------------------------
+# a SELECTED dormer colours its walls auto (teal) vs manual (violet) (0454) --
+# `_dormer_wall_is_manual` is the classifier the paint reads
+# --------------------------------------------------------------------------
+def test_a_dormer_wall_is_manual_only_under_a_drawn_house_wall():
+    from floorplanner.walls import WallItem
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)        # proud -> face + two cheeks
+    lines = d._dormer_wall_lines()
+    assert len(lines) == 3
+    # no house walls: every side is auto (the dormer mints them itself)
+    assert all(not d._dormer_wall_is_manual(a, b) for a, b in lines)
+    # draw an exterior house wall exactly under the FACE
+    face = lines[0]
+    hw = WallItem(QPointF(face[0]), QPointF(face[1]), "exterior")
+    hw.floor = DEFAULT_FLOOR
+    scene.addItem(hw)
+    assert d._dormer_wall_is_manual(*face), "the face now reads manual"
+    assert not d._dormer_wall_is_manual(*lines[1]), "a cheek stays auto"
+
+
+def test_an_auto_synced_dormer_type_wall_does_not_count_as_manual():
+    # sync_dormer_walls mints WallItems of type 'dormer' -- those are the
+    # dormer's OWN auto walls, so a side they back must still read auto.
+    from floorplanner.walls import WallItem
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)
+    cheek = d._dormer_wall_lines()[1]
+    dw = WallItem(QPointF(cheek[0]), QPointF(cheek[1]), "dormer")
+    dw.floor = DEFAULT_FLOOR
+    scene.addItem(dw)
+    assert not d._dormer_wall_is_manual(*cheek), "an auto dormer wall is not manual"
+
+
+def test_a_house_wall_on_another_floor_does_not_make_a_dormer_wall_manual():
+    # the classifier is floor-aware: a wall a storey away, under the dormer's
+    # plan footprint, must not count (the mockup bug that read every wall manual).
+    from floorplanner.walls import WallItem
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)
+    face = d._dormer_wall_lines()[0]
+    other = WallItem(QPointF(face[0]), QPointF(face[1]), "exterior")
+    other.floor = "L9"                                # a different floor
+    scene.addItem(other)
+    assert not d._dormer_wall_is_manual(*face), "a wall on another floor is ignored"
+
+
 def test_a_parametric_dormers_window_survives_rebuild_and_is_located():
     # the migration's payoff: a parametric roof dormer can hold a FACE window
     # (the furnishing dormer never could -> empty triangles), the window survives

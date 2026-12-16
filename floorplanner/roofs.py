@@ -2307,6 +2307,33 @@ class RoofItem(QGraphicsItem):
         self._wall_memo = (key, out)
         return out
 
+    def _dormer_wall_is_manual(self, a, b):
+        """0454: is this dormer wall line (plan `(a, b)`) backed by a house wall
+        the user DREW on this dormer's floor -- so the dormer YIELDS to it and it
+        can carry openings -- rather than one the dormer mints itself? Drives the
+        auto (teal) vs manual (violet) colouring of a SELECTED dormer's walls.
+        Mirrors `fp3d._on_a_wall`: both ends within a house wall's half-thickness
+        (plus a small tolerance) of its centreline, on the SAME floor (a wall a
+        storey below, under the dormer's plan footprint, does not count). A wall
+        of type `dormer` is one the dormer AUTO-synced itself (`sync_dormer_walls`,
+        roofs.py), so it is NOT a hand-drawn wall and does not make the side
+        manual -- otherwise every dormer with synced walls would read manual."""
+        sc = self.scene()
+        if sc is None:
+            return False
+        from floorplanner.roofclip import Pt, _dist_to_segment
+        pa, pb = Pt(a.x(), a.y()), Pt(b.x(), b.y())
+        for w in sc.items():
+            if (not isinstance(w, WallItem) or w.floor != self.floor
+                    or getattr(w, "wall_type", None) == "dormer"):
+                continue
+            tol = float(getattr(w, "thickness_in", EXTERIOR_T)) / 2.0 + 3.0
+            p, q = Pt(w.p1.x(), w.p1.y()), Pt(w.p2.x(), w.p2.y())
+            if (_dist_to_segment(pa, p, q) <= tol
+                    and _dist_to_segment(pb, p, q) <= tol):
+                return True
+        return False
+
     def dormer_face_window_spans(self):
         """Phase C (0291): each of the dormer's own face windows as a
         `(start, end)` segment along its face wall in plan -- a READ-ONLY
@@ -3190,22 +3217,50 @@ class RoofItem(QGraphicsItem):
             # EXTERIOR_T wide, centred on the wall line, filled and outlined
             # exactly as walls.py draws an exterior wall.
             half = EXTERIOR_T / 2.0
-            band = QPainterPath()
-            for a, b in self._dormer_wall_lines():
-                dx, dy = b.x() - a.x(), b.y() - a.y()
-                ln = math.hypot(dx, dy)
-                if ln < 1e-6:
-                    continue
-                ox, oy = -dy / ln * half, dx / ln * half
-                band.addPolygon(QPolygonF([
-                    QPointF(a.x() + ox, a.y() + oy), QPointF(b.x() + ox, b.y() + oy),
-                    QPointF(b.x() - ox, b.y() - oy), QPointF(a.x() - ox, a.y() - oy)]))
-            band.setFillRule(Qt.FillRule.WindingFill)
+
+            def _band(segs):
+                path = QPainterPath()
+                for a, b in segs:
+                    dx, dy = b.x() - a.x(), b.y() - a.y()
+                    ln = math.hypot(dx, dy)
+                    if ln < 1e-6:
+                        continue
+                    ox, oy = -dy / ln * half, dx / ln * half
+                    path.addPolygon(QPolygonF([
+                        QPointF(a.x() + ox, a.y() + oy), QPointF(b.x() + ox, b.y() + oy),
+                        QPointF(b.x() - ox, b.y() - oy), QPointF(a.x() - ox, a.y() - oy)]))
+                path.setFillRule(Qt.FillRule.WindingFill)
+                return path
+
+            wall_lines = self._dormer_wall_lines()
             if ghost:                                        # a reference outline
                 painter.setPen(QPen(FLOOR_GHOST, 1.0, Qt.PenStyle.SolidLine))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(band)
+                painter.drawPath(_band(wall_lines))
+            elif self.isSelected():
+                # 0454: colour the SELECTED dormer's walls so the user can tell
+                # the ones the dormer MINTS itself (auto, teal) from the ones a
+                # house wall they DREW stands under (manual, violet -- those can
+                # carry openings). The plain grey returns on deselect (the branch
+                # below). Two bands, one fill each, so a mixed dormer reads at a
+                # glance.
+                auto, manual = [], []
+                for a, b in wall_lines:
+                    (manual if self._dormer_wall_is_manual(a, b)
+                     else auto).append((a, b))
+                for segs, col in ((auto, DORMER_WALL_AUTO),
+                                  (manual, DORMER_WALL_MANUAL)):
+                    if not segs:
+                        continue
+                    path = _band(segs)
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QBrush(col))
+                    painter.drawPath(path)
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.setPen(QPen(col.darker(135), 0))
+                    painter.drawPath(path)
             else:
+                band = _band(wall_lines)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QBrush(QColor(60, 62, 68)))     # exterior-wall fill
                 painter.drawPath(band)
