@@ -373,6 +373,52 @@ def test_a_sketched_dormer_knob_still_drags_and_is_not_parametrised(scene):
     assert d.dormer_params is None, "the wrapper did not parametrise a sketched dormer"
 
 
+# --------------------------------------------------------------------------
+# a dormer SUNK below the host roof draws no cheek walls (0452) -- the plan
+# line must match the 3D, which already omits the covered sides
+# --------------------------------------------------------------------------
+def _tall_host(scene):
+    # a host whose eaves (130) stand well above a low dormer's eaves, so the
+    # host roof surface is above the dormer eave everywhere over the dormer.
+    rf = RoofItem(QPointF(0, 100), QPointF(400, 100), eaves_h_in=130.0,
+                  ridge_h_in=200.0, overhang_in=12.0, span_in=100.0)
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    return rf
+
+
+def _dormer_with_eaves(scene, host, eaves):
+    p = _params()
+    p.update(eaves_h_in=eaves, depth_in=50.0)
+    d = RoofItem.parametric_dormer(QPointF(200, 150), 0.0, p, host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    return d
+
+
+def test_a_dormer_sunk_below_the_host_roof_draws_no_cheek_walls():
+    # the empty-triangle south dormer on Patrick's wiscaway plan: its eaves line
+    # (here 100in) sits BELOW the host roof surface over it (130in+), so the host
+    # roof covers the sides and no cheek walls stand. The plan must show ONLY the
+    # face wall. It used to draw full-depth cheeks -- `meet_along` returns None
+    # (the host never falls to the eave), and the fallback drew them full length,
+    # out of step with the 3D (`_dormer_cheeks`), which already omits them.
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 100.0)
+    lines = d._dormer_wall_lines()
+    assert len(lines) == 1, "only the face wall -- the sunk sides carry no cheek"
+
+
+def test_a_dormer_proud_of_the_host_roof_keeps_its_cheek_walls():
+    # the control case: a dormer whose eaves (180) stand ABOVE the host at the
+    # face still gets a cheek on each side (the host rises to meet them).
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)
+    lines = d._dormer_wall_lines()
+    assert len(lines) == 3, "the face wall plus a cheek on each side"
+
+
 def test_a_parametric_dormers_window_survives_rebuild_and_is_located():
     # the migration's payoff: a parametric roof dormer can hold a FACE window
     # (the furnishing dormer never could -> empty triangles), the window survives

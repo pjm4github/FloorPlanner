@@ -2258,7 +2258,7 @@ class RoofItem(QGraphicsItem):
         memo = getattr(self, "_wall_memo", None)
         if memo is not None and memo[0] == key:
             return memo[1]
-        from floorplanner.roofclip import Pt, meet_along
+        from floorplanner.roofclip import Pt, meet_along, surface_height
         ux, uy, nx, ny = self._axis()
         p1, p2 = self.p1, self.p2
         # control C: the black side walls stand at `wall_span_in`; each runs up
@@ -2289,6 +2289,19 @@ class RoofItem(QGraphicsItem):
                 t = meet_along(host, Pt(start.x(), start.y()), Pt(ux, uy),
                                self.eaves_h_in)
                 if t is None or t <= 0.0:
+                    # the host never rises THROUGH the dormer's eaves line along
+                    # this wall (0452). Two opposite cases both give None: the
+                    # host stays BELOW the eaves (a dormer standing proud -- the
+                    # cheek runs the full depth), or it stays ABOVE (the dormer's
+                    # eave is SUNK below the host roof, which covers the side, so
+                    # there is NO cheek wall -- the empty-triangle south dormer on
+                    # Patrick's wiscaway plan: eave 100.46 under a host roof of
+                    # 114.67+). Tell them apart by the host at the face corner.
+                    # 3D's `_dormer_cheeks` already skips the sunk case (its
+                    # `ha >= top_z` guard); this brings the plan line into step.
+                    if surface_height(host, Pt(start.x(), start.y())) \
+                            > self.eaves_h_in + _CLIP_EPS_IN:
+                        continue                 # sunk under the host: no cheek
                     t = self.length()
                 out.append((start, QPointF(start.x() + ux * t, start.y() + uy * t)))
         self._wall_memo = (key, out)
