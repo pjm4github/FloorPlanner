@@ -2434,7 +2434,7 @@ class RoofItem(QGraphicsItem):
         return (QPointF(a.x() + ux * u0, a.y() + uy * u0),
                 QPointF(a.x() + ux * u1, a.y() + uy * u1))
 
-    def gable_elevation(self, end=None):
+    def gable_elevation(self, end=None, openings=None):
         """#3 (0294 §4): the data for the End-On dialog's ELEVATION tab -- this
         roof's gable end seen straight-on, to scale, with its window(s) LOCATED.
         A dict, or None when there is no gable end to draw.
@@ -2476,7 +2476,11 @@ class RoofItem(QGraphicsItem):
             span_l, span_r = (float(v) for v in getattr(self, "span_in", [width / 2, width / 2]))
             apex = (span_l - (span_l + span_r) / 2.0) if (span_l + span_r) > 0 else 0.0
             windows = []
-            for o in (getattr(self, "openings", None) or []):
+            # 0461: the End-On dialog passes its live working copy of the face
+            # openings so the Parameters thumbnail shows a window while it is
+            # being added/edited (not only the saved state).
+            src = openings if openings is not None else (getattr(self, "openings", None) or [])
+            for o in src:
                 seg = self.face_window_span(o)
                 if seg is None:
                     continue

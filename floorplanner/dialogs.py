@@ -1075,6 +1075,17 @@ class _EndOnCanvas(QWidget):
         # measurement callout is currently lit (focused) -- both set by the dialog.
         self.base_label = "datum"
         self.highlight = None
+        # 0461: a dormer's face windows drawn directly on this thumbnail (the
+        # Elevation tab collapses into here for a dormer). Each is a dict from
+        # `gable_elevation` -- centre_in / w_in / h_in / sill_in / head_in; the
+        # dormer floor is the dashed reference the sill is measured from.
+        self.windows = []
+        self.dormer_floor = None
+
+    def set_windows(self, windows, dormer_floor=None):
+        self.windows = list(windows or [])
+        self.dormer_floor = dormer_floor
+        self.update()
 
     @property
     def span_in(self) -> float:
@@ -1189,6 +1200,54 @@ class _EndOnCanvas(QWidget):
         p.drawText(eave_l + QPointF(-56, 2), f"P {self.pitch_deg(0):.1f}°")
         if not shed and abs(self.span_l - self.span_r) > 1e-6:
             p.drawText(eave_r + QPointF(8, 2), f"P' {self.pitch_deg(1):.1f}°")
+
+        # -- the dormer floor + its FACE WINDOWS (0461: the Elevation tab folded
+        # into the Parameters thumbnail for a dormer). The sill is measured from
+        # the dormer floor; the window is located by sill height and centre.
+        if self.dormer_floor is not None and self.dormer_floor > 1e-6:
+            dfy = base_y - self.dormer_floor * scale
+            p.setPen(QPen(QColor(150, 150, 150), 1.0, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(mL * 0.4, dfy), QPointF(w - mR * 0.4, dfy))
+            p.setPen(QPen(QColor(120, 120, 120)))
+            p.drawText(QPointF(mL * 0.4, dfy - 3), "dormer floor")
+        for wd in self.windows:
+            ww, hh = float(wd["w_in"]), float(wd["h_in"])
+            if ww <= 0.0 or hh <= 0.0:
+                continue
+            c = float(wd["centre_in"])
+            sill, head = float(wd["sill_in"]), float(wd["head_in"])
+            x0, x1 = cx + (c - ww / 2.0) * scale, cx + (c + ww / 2.0) * scale
+            y0, y1 = base_y - head * scale, base_y - sill * scale
+            r = QRectF(QPointF(x0, y0), QPointF(x1, y1))
+            p.fillRect(r, QColor(191, 219, 254))
+            p.setPen(QPen(QColor(60, 60, 60), 1.2))
+            p.drawRect(r)
+            p.setPen(QPen(QColor(60, 60, 60), 0.5))      # a muntin cross
+            p.drawLine(QPointF((x0 + x1) / 2.0, y0), QPointF((x0 + x1) / 2.0, y1))
+            p.drawLine(QPointF(x0, (y0 + y1) / 2.0), QPointF(x1, (y0 + y1) / 2.0))
+            # size label ABOVE the box, so it never fights the sill callout
+            p.setPen(QPen(QColor(20, 20, 20)))
+            p.drawText(QRectF(x0 - 24, y0 - 15, (x1 - x0) + 48, 13),
+                       Qt.AlignmentFlag.AlignCenter, f"{fmt_in(ww)}×{fmt_in(hh)}")
+            # sill height: a vertical callout just LEFT of the window, datum->sill
+            p.setPen(QPen(self._DIM, 1.0))
+            dx = x0 - 7.0
+            p.drawLine(QPointF(dx, base_y), QPointF(dx, y1))
+            p.drawLine(QPointF(dx - 3, base_y), QPointF(dx + 3, base_y))
+            p.drawLine(QPointF(dx - 3, y1), QPointF(dx + 3, y1))
+            p.save()
+            p.translate(dx - 4, (base_y + y1) / 2.0)
+            p.rotate(-90)
+            p.drawText(QRectF(-40, -13, 80, 13), Qt.AlignmentFlag.AlignCenter,
+                       f"sill {fmt_in(sill)}")
+            p.restore()
+            # centre offset: a horizontal tick from the centreline to the centre
+            oy = y1 + 12.0
+            p.drawLine(QPointF(cx, oy), QPointF(cx + c * scale, oy))
+            p.drawLine(QPointF(cx + c * scale, oy - 3), QPointF(cx + c * scale, oy + 3))
+            p.drawText(QRectF(min(cx, cx + c * scale) - 4, oy + 1,
+                              abs(c * scale) + 28, 13),
+                       Qt.AlignmentFlag.AlignLeft, fmt_in(abs(c)))
 
         # -- the interactive measurement callouts, one per editable field -----
         hl = self.highlight
@@ -2296,24 +2355,27 @@ class RoofEndOnDialog(QDialog):
         lay.addWidget(note)
 
         # #3 (0294 §4): the ELEVATION tab -- this roof's gable end, to scale,
-        # with its window(s) located. A dormer draws its own face + openings; a
-        # plain gable roof draws the gable end and the gable-end wall's windows.
-        self.elev_canvas = _ElevationCanvas(self)
-        _elev_page = QWidget()
-        _elev_lay = QVBoxLayout(_elev_page)
-        # #3 (2026-11-10): EITHER gable end may be drawn, and the blue dot marks
-        # which. The selector lists the roof's LIVE gable ends (a dormer has one
-        # face -> no selector; one gable end -> a single, disabled entry; none ->
-        # the canvas says so). Picking an end moves the blue end-marker to that
-        # ridge end as a live indicator -- restored to the roof's real marker end
-        # when the dialog closes (`_restore_marker_dot`), so merely LOOKING at the
-        # far end never rewrites which end the roof calls its marker.
+        # with its window(s) located. 0461: for a DORMER the tab is COLLAPSED --
+        # its single face and its openings draw directly on the Parameters
+        # thumbnail (`_EndOnCanvas.set_windows` via `_sync_face_windows`), so a
+        # dormer dialog has no second tab. A PLAIN gable roof keeps the tab: it
+        # draws the gable-end WALL's windows with an end selector + blue-dot
+        # marker the compact thumbnail has no room for.
         self.cb_elev_end = None
+        self.elev_canvas = None
         self._marker_dot_home = True
         _gf = list(getattr(roof, "gable", [True, True]))
         self._elev_end = (self._marker_end if _gf[self._marker_end]
                           else (0 if _gf[0] else 1))
         if not self._dormer:
+            self.elev_canvas = _ElevationCanvas(self)
+            _elev_page = QWidget()
+            _elev_lay = QVBoxLayout(_elev_page)
+            # EITHER gable end may be drawn, and the blue dot marks which. The
+            # selector lists the roof's LIVE gable ends (one gable end -> a
+            # single, disabled entry). Picking an end moves the blue end-marker
+            # to that ridge end as a live indicator -- restored to the roof's
+            # real marker end when the dialog closes (`_restore_marker_dot`).
             _end_row = QHBoxLayout()
             _end_row.addWidget(QLabel("Gable end"))
             self.cb_elev_end = QComboBox()
@@ -2332,19 +2394,19 @@ class RoofEndOnDialog(QDialog):
             self.cb_elev_end.currentIndexChanged.connect(lambda _i: self._on_elev_end())
             if self._elev_end != self._marker_end:
                 self._place_marker_dot(self._elev_end)   # marker end is a hip
-        _elev_lay.addWidget(self.elev_canvas)
-        _elev_note = QLabel("The gable end, straight on and to scale. Every door "
-                            "and window in the wall(s) under the gable is drawn and "
-                            "located by its size, its height above the floor (a "
-                            "window's sill, a door's head), and its offset from the "
-                            "gable centreline. The blue dot in the plan marks the "
-                            "end shown here.")
-        _elev_note.setWordWrap(True)
-        _elev_note.setStyleSheet("color: #666;")
-        _elev_lay.addWidget(_elev_note)
-        self.tabs.addTab(_elev_page, "Elevation")
-        self.tabs.currentChanged.connect(lambda _i: self._refresh_elevation())
-        self.finished.connect(self._restore_marker_dot)
+            _elev_lay.addWidget(self.elev_canvas)
+            _elev_note = QLabel("The gable end, straight on and to scale. Every "
+                                "door and window in the wall(s) under the gable is "
+                                "drawn and located by its size, its height above "
+                                "the floor (a window's sill, a door's head), and "
+                                "its offset from the gable centreline. The blue "
+                                "dot in the plan marks the end shown here.")
+            _elev_note.setWordWrap(True)
+            _elev_note.setStyleSheet("color: #666;")
+            _elev_lay.addWidget(_elev_note)
+            self.tabs.addTab(_elev_page, "Elevation")
+            self.tabs.currentChanged.connect(lambda _i: self._refresh_elevation())
+            self.finished.connect(self._restore_marker_dot)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
@@ -2386,6 +2448,20 @@ class RoofEndOnDialog(QDialog):
         canvas = getattr(self, "elev_canvas", None)
         if canvas is not None:
             canvas.set_data(self.roof.gable_elevation(end=getattr(self, "_elev_end", None)))
+
+    def _sync_face_windows(self):
+        """0461: feed the Parameters thumbnail a dormer's face windows from the
+        dialog's LIVE working copy, so a window shows (with its sill + centre
+        callouts) as it is added/edited -- not only the saved state. The tab is
+        collapsed for a dormer, so this is where its openings are drawn."""
+        if not self._dormer:
+            return
+        data = self.roof.gable_elevation(openings=self._face_openings)
+        if data:
+            self.canvas.set_windows(data.get("windows", []) + data.get("doors", []),
+                                    data.get("dormer_floor_in"))
+        else:
+            self.canvas.set_windows([], None)
 
     def _on_elev_end(self):
         """#3 (2026-11-10): the Elevation tab's end selector changed -- redraw
@@ -2621,6 +2697,7 @@ class RoofEndOnDialog(QDialog):
         for o in self._face_openings:
             self.lst_windows.addItem(self._window_label(o))
         self._fit_window_list()
+        self._sync_face_windows()           # 0461: redraw the thumbnail's windows
         # P5 §2: a double-click on a plan `DormerWindowItem` opens the dialog with
         # that window selected in the list (its elevation view's door from plan).
         sel = getattr(self, "_select_opening", None)
@@ -2711,6 +2788,7 @@ class RoofEndOnDialog(QDialog):
         self.canvas.set_values(self.canvas.span_l, self.canvas.span_r,
                                self.sp_oh_l.value(), self.sp_oh_r.value(),
                                self.sp_ridge.value(), self.sp_eaves.value())
+        self._sync_face_windows()           # 0461: windows track a span/height edit
         self._refresh_level_note()
 
     # -- R6.c: the level's base, and the heights in the building ----------

@@ -133,6 +133,34 @@ def test_a_plain_roof_has_no_window_editor_and_apply_adds_no_openings(scene):
     assert rf.openings == []
 
 
+def test_a_dormer_collapses_the_elevation_tab_onto_the_thumbnail(scene):
+    # 0461: a dormer's face window draws on the Parameters thumbnail, so the
+    # redundant Elevation tab is gone and the thumbnail carries the window + the
+    # dormer-floor reference its sill is measured from.
+    d = _dormer(scene, openings=[dict(WIN)])
+    dlg = RoofEndOnDialog(d)
+    assert dlg.tabs.count() == 1, "the Elevation tab is collapsed for a dormer"
+    assert dlg.elev_canvas is None
+    assert len(dlg.canvas.windows) == 1, "the face window is on the thumbnail"
+    assert dlg.canvas.dormer_floor is not None
+    # the thumbnail tracks the working copy, not just the saved state
+    dlg._face_openings.append({**WIN, "id": "w2"})
+    dlg._refill_windows()
+    assert len(dlg.canvas.windows) == 2
+
+
+def test_a_plain_roof_keeps_its_elevation_tab(scene):
+    # only the dormer case collapses -- a plain gable roof still gets the
+    # Elevation tab (it draws the gable-end WALL's windows + an end selector).
+    rf = RoofItem(QPointF(0, 0), QPointF(200, 0), eaves_h_in=96.0,
+                  ridge_h_in=150.0, overhang_in=0.0, span_in=[100.0, 100.0])
+    rf.floor = "default"
+    scene.addItem(rf)
+    dlg = RoofEndOnDialog(rf)
+    assert dlg.tabs.count() == 2
+    assert dlg.elev_canvas is not None
+
+
 # -- the plan shadow ------------------------------------------------------
 
 def test_the_shadow_has_one_span_per_window_positioned_on_the_face(scene):
