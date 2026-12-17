@@ -101,8 +101,9 @@ def test_an_interior_stub_is_not_mistaken_for_the_gable_wall(scene):
 
 
 def test_a_dormer_face_window_is_located(scene):
-    """A dormer draws its own face and its `openings`, the sill measured above
-    the dormer's own floor (not the ground)."""
+    """A dormer draws its own face and its `openings`. 0458: heights are
+    datum-relative (the host level's base), so the Elevation tab reads the same
+    R/H as the Parameters tab; the dormer floor is a dashed reference line."""
     host = RoofItem(QPointF(0, 100), QPointF(400, 100), eaves_h_in=96.0,
                     ridge_h_in=150.0, overhang_in=12.0, span_in=100.0)
     host.floor = DEFAULT_FLOOR
@@ -118,6 +119,25 @@ def test_a_dormer_face_window_is_located(scene):
     assert wd["w_in"] == pytest.approx(30.0)
     assert wd["h_in"] == pytest.approx(30.0)
     assert wd["centre_in"] == pytest.approx(0.0, abs=0.5)   # centred anchor
+
+
+def test_a_dormer_elevation_reads_from_the_datum(scene):
+    # 0458 (Patrick 2026-12-16): the Elevation tab reads the same R/H as the
+    # Parameters tab -- heights from the host-level DATUM, not the dormer floor,
+    # which comes back as a reference offset above the datum.
+    host = RoofItem(QPointF(0, 100), QPointF(400, 100), eaves_h_in=96.0,
+                    ridge_h_in=150.0, overhang_in=12.0, span_in=100.0)
+    host.floor = DEFAULT_FLOOR
+    scene.addItem(host)
+    d = _dormer(scene, host, openings=[
+        {"id": "w1", "kind": "window", "code": "3030",
+         "anchor": {"from": "center", "offset_in": 0.0}, "sill_in": None}])
+    e = d.gable_elevation()
+    assert e["eaves_in"] == pytest.approx(d.eaves_h_in), "eaves is datum-relative"
+    assert e["ridge_in"] == pytest.approx(d.ridge_h_in), "ridge too -- matches R/H"
+    assert e["dormer_floor_in"] > 0.0, "the sill baseline, above the datum"
+    assert e["windows"][0]["sill_in"] >= e["dormer_floor_in"] - 0.01, \
+        "a face window's sill is datum-relative, at or above the dormer floor"
 
 
 @pytest.mark.gui

@@ -2486,15 +2486,19 @@ class RoofItem(QGraphicsItem):
                     continue
                 p, q = seg
                 along = ((p.x() + q.x()) / 2.0 - a.x()) * ux + ((p.y() + q.y()) / 2.0 - a.y()) * uy
+                # 0458: heights are DATUM-relative (the host level's base), so the
+                # Elevation tab reads the same R/H as the Parameters tab (Patrick
+                # 2026-12-16). The stored sill is already above the datum.
                 sill = o.get("sill_in", None)
-                sill = (float(sill) if sill is not None else floor + DEFAULT_SILL_IN) - floor
+                sill = float(sill) if sill is not None else floor + DEFAULT_SILL_IN
                 windows.append({"centre_in": along - width / 2.0, "w_in": float(w),
                                 "h_in": float(h), "sill_in": sill,
                                 "head_in": sill + float(h), "kind": "window"})
             return {"kind": "dormer", "width_in": width, "end": 0,
-                    "eaves_in": float(self.eaves_h_in) - floor,
-                    "ridge_in": float(self.ridge_h_in) - floor,
-                    "floor_abs_in": float(floor_elevation(host.floor)) + floor,
+                    "eaves_in": float(self.eaves_h_in),
+                    "ridge_in": float(self.ridge_h_in),
+                    "floor_abs_in": float(floor_elevation(host.floor)),
+                    "dormer_floor_in": floor,     # the sill baseline, above the datum
                     "apex_in": apex, "shed": getattr(self, "form", "gable") == "shed",
                     "windows": windows, "doors": []}
 

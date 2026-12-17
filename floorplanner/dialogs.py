@@ -1266,15 +1266,26 @@ class _ElevationCanvas(QWidget):
         def Y(yin):
             return base_y - yin * scale
 
-        # the floor baseline + its absolute datum label
+        # the DATUM baseline + its absolute label. 0458: a dormer's heights are
+        # datum-relative here (matching the Parameters tab), so the baseline is
+        # the dormer datum, named as such.
         p.setPen(QPen(self._WALL, 1.4))
         p.drawLine(QPointF(ml * 0.5, base_y), QPointF(w - mr * 0.5, base_y))
         p.setPen(QPen(QColor(90, 90, 90)))
         f = p.font()
         f.setPointSize(8)
         p.setFont(f)
+        _datum_word = "dormer datum" if e.get("kind") == "dormer" else "datum"
         p.drawText(QPointF(ml * 0.5, base_y + 18),
-                   f"floor {fmt_in(float(e.get('floor_abs_in', 0.0)))}")
+                   f"{_datum_word} {fmt_in(float(e.get('floor_abs_in', 0.0)))}")
+        # the DORMER FLOOR: a dashed reference where the window sill is measured
+        # from (the top of the storey below), above the datum (0458)
+        df = e.get("dormer_floor_in")
+        if df is not None and df > 0.0:
+            p.setPen(QPen(QColor(150, 150, 150), 1.0, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(ml * 0.5, Y(df)), QPointF(w - mr * 0.5, Y(df)))
+            p.setPen(QPen(QColor(120, 120, 120)))
+            p.drawText(QPointF(ml * 0.5, Y(df) - 3), "dormer floor")
         # the gable centreline (dashed, through the ridge apex)
         p.setPen(QPen(self._CENTRE, 1.0, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(X(apex), base_y), QPointF(X(apex), Y(ridge)))
