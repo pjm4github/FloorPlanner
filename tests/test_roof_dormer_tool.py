@@ -152,6 +152,64 @@ def test_the_box_is_roof_aligned_not_the_drag_diagonal(fp, win, monkeypatch):
     assert d.p2.y() < d.p1.y()
 
 
+def test_a_selected_dormer_is_grabbable_across_its_footprint(fp, win, monkeypatch):
+    # 0463: selecting a dormer makes its whole footprint box a hit target, so
+    # the outline can be grabbed to MOVE it -- not only the thin eave lines.
+    win.prepare_headless()
+    _house(fp, win)
+    win.set_tool(fp.TOOL_ROOF_DORMER)
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    _drag(win, (180.0, 180.0), (228.0, 138.0))
+    d = next(r for r in _roofs(win) if r.is_dormer())
+    inside = QPointF(d.p1.x() + 6.0, (d.p1.y() + d.p2.y()) / 2.0)   # in the footprint
+    win.set_tool(fp.TOOL_SELECT)
+    d.setSelected(False)
+    assert not d.shape().contains(d.mapFromScene(inside)), "body not hittable deselected"
+    d.setSelected(True)
+    assert d.shape().contains(d.mapFromScene(inside)), "body hittable when selected"
+
+
+def test_dragging_a_selected_dormer_moves_it_and_re_pins_the_apex(fp, win, monkeypatch):
+    # 0463 (Patrick 2026-12-17): grab the outline, the whole footprint box moves
+    # rigidly with the drag, and the apex re-pins to the host at the new spot.
+    from floorplanner.roofclip import Pt, surface_height
+    win.prepare_headless()
+    host = _house(fp, win)
+    win.set_tool(fp.TOOL_ROOF_DORMER)
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    _drag(win, (180.0, 180.0), (228.0, 138.0))
+    d = next(r for r in _roofs(win) if r.is_dormer())
+    f0, a0 = QPointF(d.p1), QPointF(d.p2)
+    w0 = list(d.span_in)
+    depth0 = math.hypot(a0.x() - f0.x(), a0.y() - f0.y())
+    grab = QPointF(f0.x(), (f0.y() + a0.y()) / 2.0)
+    d.begin_translate(grab)
+    d.edit_geometry_then_resync(lambda: d.drag_translate(QPointF(grab.x() + 60.0,
+                                                                 grab.y() - 6.0)))
+    assert d.p1.x() - f0.x() == pytest.approx(60.0, abs=1.0), "slid along the ridge"
+    assert d.span_in == pytest.approx(w0), "width unchanged (rigid box)"
+    assert math.hypot(d.p2.x() - d.p1.x(),
+                      d.p2.y() - d.p1.y()) == pytest.approx(depth0, abs=2.0), "depth rigid"
+    assert surface_height(host, Pt(d.p2.x(), d.p2.y())) == pytest.approx(
+        d.ridge_h_in, abs=1.0), "apex re-pinned to the host surface"
+    assert d.is_parametric_dormer(), "the move survives as parametric state"
+
+
+def test_a_dormer_move_refuses_to_cross_the_ridge(fp, win, monkeypatch):
+    # 0463: the footprint stays on one roof plane -- a move that would carry the
+    # apex across the host ridge (host ridge at y=100) is refused, not applied.
+    win.prepare_headless()
+    _house(fp, win)
+    win.set_tool(fp.TOOL_ROOF_DORMER)
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    _drag(win, (180.0, 180.0), (228.0, 138.0))
+    d = next(r for r in _roofs(win) if r.is_dormer())
+    before = (d.p1.x(), d.p1.y())
+    d.begin_translate(QPointF(d.p1.x(), d.p1.y()))
+    d.drag_translate(QPointF(d.p1.x(), 90.0))          # past the host ridge
+    assert (d.p1.x(), d.p1.y()) == pytest.approx(before), "the move was refused"
+
+
 def test_the_dialog_refuses_a_ridge_the_host_never_meets(fp, win):
     """The End-On dialog's dormer refusal (0191 sec1): typed above the
     host's ridge, `apply` returns False and the tool drops the dormer."""

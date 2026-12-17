@@ -2882,7 +2882,12 @@ class RoofItem(QGraphicsItem):
             t.setPen(QPen(Qt.PenStyle.NoPen))       # the band is never drawn --
             t.setBrush(QBrush())                     # the painted colour is in paint()
             t.setAcceptedMouseButtons(Qt.MouseButton.NoButton)   # clicks pass through
-            t.setZValue(-0.5)                        # under the grips
+            # 0463: IN FRONT of the roof (so a cheek hover beats the roof's own
+            # footprint hit shape, which now covers the cheek for the move-grab)
+            # but BELOW the grips (WALL_Z+1.5), so a grip tip still wins; the
+            # band draws nothing, so being in front changes no pixels. A press
+            # falls through (NoButton) to the roof -> the whole-dormer move.
+            t.setZValue(WALL_Z + 1.3)
             tips.append(t)
         self._wall_tips = tips
         show = self.isSelected()
@@ -3089,7 +3094,17 @@ class RoofItem(QGraphicsItem):
                 path.moveTo(p)
                 path.lineTo(q)
             return stroker.createStroke(path)
-        return stroker.createStroke(self._path)
+        hit = stroker.createStroke(self._path)
+        # 0463 (Patrick 2026-12-17): a SELECTED dormer is grabbable across its
+        # whole footprint box, so its outline can be dragged to MOVE the dormer
+        # (the edit grips sit on top and still win their own spots). Only while
+        # selected -- and selected == unclipped, so this never alters a clip.
+        if self.is_dormer() and self.isSelected():
+            box = QPainterPath()
+            box.addPolygon(self.selection_outline())
+            box.closeSubpath()
+            hit = hit.united(box)
+        return hit
 
     def _plan_lines(self):
         """Every plan line paint() draws, as `(kind, p, q)`: the dashed
@@ -3445,6 +3460,54 @@ class RoofItem(QGraphicsItem):
         self.rebuild()
         self.update()
 
+    def begin_translate(self, scene_pt: QPointF):
+        """0463: start a whole-dormer MOVE -- remember the cursor and the
+        current footprint so each move translates it rigidly in plan."""
+        self._translate_from = QPointF(scene_pt)
+        self._translate_p1 = QPointF(self.p1)
+        self._translate_p2 = QPointF(self.p2)
+
+    def drag_translate(self, scene_pt: QPointF):
+        """0463 (Patrick 2026-12-17): move the whole dormer across its host.
+        The plan footprint translates rigidly with the cursor (its width,
+        depth and orientation hold); the APEX is re-pinned to the host surface
+        at the new spot (`ridge_h_in = surface_height`), so the dormer always
+        meets the roof. The move is REFUSED where the footprint would leave the
+        one roof plane -- its apex cross the ridge, or its face run off past
+        the eave."""
+        host = self.host
+        if host is None or sip.isdeleted(host) or not self.is_dormer():
+            return
+        dx = scene_pt.x() - self._translate_from.x()
+        dy = scene_pt.y() - self._translate_from.y()
+        depth = QPointF(self._translate_p2.x() - self._translate_p1.x(),
+                        self._translate_p2.y() - self._translate_p1.y())
+        face = QPointF(self._translate_p1.x() + dx, self._translate_p1.y() + dy)
+        apex = QPointF(face.x() + depth.x(), face.y() + depth.y())
+        # one plane only. Perp distance from the host ridge: face and apex stay
+        # the same side of it, the apex no nearer than a dormer's minimum span
+        # (not crossing the ridge), the face no further out than that side's
+        # eave (not running off the roof).
+        _, _, nx, ny = host._axis()
+        pf = (face.x() - host.p1.x()) * nx + (face.y() - host.p1.y()) * ny
+        pa = (apex.x() - host.p1.x()) * nx + (apex.y() - host.p1.y()) * ny
+        if (pf >= 0.0) != (pa >= 0.0) or abs(pa) < DORMER_MIN_SPAN_IN:
+            self._refuse_drag("keep the dormer on one roof plane -- its apex is "
+                              "at the ridge")
+            return
+        side = 0 if pf >= 0.0 else 1
+        eave = host._span_in[side] + host._overhang_in[side]
+        if abs(pf) > eave:
+            self._refuse_drag("keep the dormer's face on the roof -- it is at "
+                              "the eave")
+            return
+        h = surface_height(host, Pt(apex.x(), apex.y()))
+        if not math.isfinite(h) or h <= self.eaves_h_in + 1.0:
+            self._refuse_drag("the roof is too low for the dormer here")
+            return
+        self.ridge_h_in = float(h)
+        self.set_ridge(face, apex)
+
     def make_parametric_from_geometry(self):
         """Give a SKETCHED dormer the parametric control surface (0445 slice 3)
         by reading its OWN current geometry back into a dormer_geometry state --
@@ -3562,7 +3625,47 @@ class RoofItem(QGraphicsItem):
             self.toggle_outline()
         e.accept()
 
+    def mousePressEvent(self, e):
+        # 0463 (Patrick 2026-12-17): grab a hosted dormer's outline to MOVE the
+        # whole dormer; each move re-pins the apex to the host. Only in SELECT,
+        # only a dormer -- a plain roof (and every other tool) keeps Qt default.
+        v = self._view()
+        tool = getattr(getattr(v, "win", None), "tool", None)
+        if (e.button() == Qt.MouseButton.LeftButton and self.is_dormer()
+                and self.host is not None and not sip.isdeleted(self.host)
+                and tool in (None, TOOL_SELECT) and _roof_hittable(self)):
+            if not self.isSelected():
+                sc = self.scene()
+                if sc is not None:
+                    sc.clearSelection()
+                self.setSelected(True)
+            self._translating = True
+            self.begin_translate(e.scenePos())
+            hold_roof_clips(self.scene(), True)       # compose once, at release
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if getattr(self, "_translating", False):
+            self.edit_geometry_then_resync(lambda: self.drag_translate(e.scenePos()))
+            e.accept()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if getattr(self, "_translating", False) and e.button() == Qt.MouseButton.LeftButton:
+            self._translating = False
+            self.edit_geometry_then_resync(lambda: self.drag_translate(e.scenePos()))
+            hold_roof_clips(self.scene(), False)
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
     def mouseDoubleClickEvent(self, e):
+        if getattr(self, "_translating", False):      # a press began a move/hold
+            self._translating = False
+            hold_roof_clips(self.scene(), False)
         # A double-click on a roof's ridge/outline opens its End-On dialog --
         # the same dialog its right-click menu and its apex grip reach (0140
         # sec1, "selecting any ridge still reaches the same dialog ... one

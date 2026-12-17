@@ -519,10 +519,12 @@ def test_the_wall_tips_hide_when_the_dormer_is_deselected():
         "the tips hide with the colours on deselect"
 
 
-def test_a_cheek_wall_tip_is_hoverable_where_the_roof_shape_is_not():
-    # the reason the tips are their own child items: a cheek wall lies OUTSIDE
-    # RoofItem.shape() (only the face, on the eave line, is in it), so a parent
-    # hover would miss it. The tip band fills exactly that gap.
+def test_a_cheek_wall_tip_carries_its_own_hover_text():
+    # the tips are their own child items so each wall can carry its OWN tooltip
+    # (a cheek "can't carry an opening", a face can) -- one RoofItem.toolTip
+    # could not differ wall to wall. 0463: a selected dormer's whole footprint
+    # is now also in its hit shape (the move-grab), so the band sits IN FRONT of
+    # the roof (WALL_Z+1.3, below the grips) and still wins the cheek hover.
     scene = QGraphicsScene()
     host = _tall_host(scene)
     d = _dormer_with_eaves(scene, host, 180.0)
@@ -530,11 +532,10 @@ def test_a_cheek_wall_tip_is_hoverable_where_the_roof_shape_is_not():
     cheek = d._dormer_wall_lines()[1]
     mid = QPointF((cheek[0].x() + cheek[1].x()) / 2.0,
                   (cheek[0].y() + cheek[1].y()) / 2.0)
-    assert not d.shape().contains(d.mapFromScene(mid)), \
-        "the cheek is not in the roof's own hit shape"
-    over = [it for it in scene.items(mid) if it in d._wall_tips]
-    assert over and over[0].toolTip() == d._DORMER_WALL_TIP["auto_cheek"], \
-        "a visible auto tip covers the cheek, so the hover lands"
+    band = next(t for t in d._wall_tips if t.shape().contains(t.mapFromScene(mid)))
+    assert band.toolTip() == d._DORMER_WALL_TIP["auto_cheek"], \
+        "the cheek's band carries the auto-cheek text"
+    assert band.zValue() > d.zValue(), "the band is in front of the roof, so the hover lands"
 
 
 def test_the_end_on_dialog_names_a_dormers_datum():
