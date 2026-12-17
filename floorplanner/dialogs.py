@@ -1258,27 +1258,21 @@ class _ElevationCanvas(QWidget):
         eaves = max(0.0, min(float(e["eaves_in"]), ridge))
         apex = float(e.get("apex_in", 0.0))
         ml, mr, mt, mb = 54.0, 20.0, 22.0, 34.0
-        sx_fit = (w - ml - mr) / W
-        sy_fit = (h - mt - mb) / ridge
-        # 0459: a dormer face is narrow and tall, so a single uniform fit leaves
-        # it a thin sliver in a wide canvas. Keep the vertical to scale (the
-        # height reads right) and WIDEN the horizontal up to 2x the vertical so
-        # it fills the width legibly (Patrick 2026-12-17). A wide-short gable
-        # stays uniform (fit to the width).
-        if sx_fit >= sy_fit:
-            sy = sy_fit
-            sx = min(sx_fit, sy * 2.0)
-        else:
-            sx = sy = sx_fit
-        sx, sy = max(sx, 0.01), max(sy, 0.01)
+        # 0460: a TRUE-scale elevation -- one scale for both axes, so the drawing
+        # matches the 3D proportions (a 30x40 window reads narrower than tall, a
+        # 45-deg gable is a right isosceles). A narrow-tall face is genuinely
+        # narrow; that is correct, not a bug (Patrick 2026-12-17, reversing the
+        # 0459 horizontal widen).
+        scale = min((w - ml - mr) / W, (h - mt - mb) / ridge)
+        scale = max(scale, 0.01)
         cx = ml + (w - ml - mr) / 2.0
         base_y = h - mb
 
         def X(xin):
-            return cx + xin * sx
+            return cx + xin * scale
 
         def Y(yin):
-            return base_y - yin * sy
+            return base_y - yin * scale
 
         # the DATUM baseline + its absolute label. 0458: a dormer's heights are
         # datum-relative here (matching the Parameters tab), so the baseline is
