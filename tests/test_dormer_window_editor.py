@@ -49,6 +49,21 @@ def test_the_dialog_seeds_the_window_list_from_the_record(scene):
     assert dlg.lst_windows.count() == 1
 
 
+def test_the_window_list_expands_a_row_per_window(scene):
+    # 0459: the list sizes to its rows -- it grows when a window is added and
+    # shrinks when one is removed, up to a cap after which it scrolls.
+    d = _dormer(scene, openings=[dict(WIN)])
+    dlg = RoofEndOnDialog(d)
+    h1 = dlg.lst_windows.height()
+    dlg._face_openings.append({**WIN, "id": "w2"})
+    dlg._refill_windows()
+    h2 = dlg.lst_windows.height()
+    assert h2 > h1, "the list grew a row for the second window"
+    dlg._face_openings[:] = dlg._face_openings[:1]
+    dlg._refill_windows()
+    assert dlg.lst_windows.height() == pytest.approx(h1), "and shrank back"
+
+
 def test_apply_writes_the_working_copy_back_to_the_roof(scene):
     d = _dormer(scene, openings=[])
     dlg = RoofEndOnDialog(d)

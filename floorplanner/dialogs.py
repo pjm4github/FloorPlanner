@@ -1140,7 +1140,10 @@ class _EndOnCanvas(QWidget):
         sx = (w - mL - mR) / (reach_l + reach_r)
         sy = (h - mT - mB) / max(top_in, 1.0)
         scale = min(sx, sy)
-        cx = mL + reach_l * scale           # the ridge's own x
+        # centre the drawing in the available width (it is usually height-limited,
+        # so without this it hugs the left margin)
+        draw_w = (reach_l + reach_r) * scale
+        cx = mL + max(0.0, (w - mL - mR - draw_w) / 2.0) + reach_l * scale
         base_y = h - mB
 
         def pt(x_in, y_in):
@@ -1255,16 +1258,27 @@ class _ElevationCanvas(QWidget):
         eaves = max(0.0, min(float(e["eaves_in"]), ridge))
         apex = float(e.get("apex_in", 0.0))
         ml, mr, mt, mb = 54.0, 20.0, 22.0, 34.0
-        scale = min((w - ml - mr) / W, (h - mt - mb) / ridge)
-        scale = max(scale, 0.01)
+        sx_fit = (w - ml - mr) / W
+        sy_fit = (h - mt - mb) / ridge
+        # 0459: a dormer face is narrow and tall, so a single uniform fit leaves
+        # it a thin sliver in a wide canvas. Keep the vertical to scale (the
+        # height reads right) and WIDEN the horizontal up to 2x the vertical so
+        # it fills the width legibly (Patrick 2026-12-17). A wide-short gable
+        # stays uniform (fit to the width).
+        if sx_fit >= sy_fit:
+            sy = sy_fit
+            sx = min(sx_fit, sy * 2.0)
+        else:
+            sx = sy = sx_fit
+        sx, sy = max(sx, 0.01), max(sy, 0.01)
         cx = ml + (w - ml - mr) / 2.0
         base_y = h - mb
 
         def X(xin):
-            return cx + xin * scale
+            return cx + xin * sx
 
         def Y(yin):
-            return base_y - yin * scale
+            return base_y - yin * sy
 
         # the DATUM baseline + its absolute label. 0458: a dormer's heights are
         # datum-relative here (matching the Parameters tab), so the baseline is
@@ -2027,8 +2041,10 @@ class RoofEndOnDialog(QDialog):
         lay = QVBoxLayout(_params)
         self.tabs.addTab(_params, "Parameters")
         self.canvas = _EndOnCanvas(self)
-        self.canvas.setMaximumHeight(200)       # a reference sketch, not the bulk
+        self.canvas.setMinimumHeight(300)       # room for the dim callouts to read
+        self.canvas.setMaximumHeight(340)
         lay.addWidget(self.canvas)
+        lay.addSpacing(12)                       # keep the bottom dims off the form
 
         # Two columns (Patrick, 2026-11-05: "the dialog window opens across my
         # entire screen"): heights/form/spans/overhang on the LEFT, ends/hips and
@@ -2570,7 +2586,10 @@ class RoofEndOnDialog(QDialog):
         box = QGroupBox("Dormer face windows")
         v = QVBoxLayout(box)
         self.lst_windows = QListWidget()
-        self.lst_windows.setMaximumHeight(96)   # a few rows, not a tall panel
+        # 0459: the list grows a row per window (and shrinks on remove), up to a
+        # cap after which it scrolls -- an expandable list, not a fixed panel.
+        self.lst_windows.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.lst_windows.setToolTip(
             "The dormer's OWN windows, cut into its face. They show on the "
             "plan as a read-only shadow and in 3D; the storey's wall windows "
@@ -2607,6 +2626,7 @@ class RoofEndOnDialog(QDialog):
         self.lst_windows.clear()
         for o in self._face_openings:
             self.lst_windows.addItem(self._window_label(o))
+        self._fit_window_list()
         # P5 §2: a double-click on a plan `DormerWindowItem` opens the dialog with
         # that window selected in the list (its elevation view's door from plan).
         sel = getattr(self, "_select_opening", None)
@@ -2615,6 +2635,17 @@ class RoofEndOnDialog(QDialog):
                 if o.get("id") == sel:
                     self.lst_windows.setCurrentRow(i)
                     break
+
+    def _fit_window_list(self):
+        """0459: size the window list to its rows -- one visible row per window,
+        appended/removed as windows are, up to 6 rows then it scrolls. Shows at
+        least one empty row so the box reads as a list even when empty."""
+        lst = self.lst_windows
+        rh = lst.sizeHintForRow(0) if lst.count() else 0
+        if rh <= 0:
+            rh = lst.fontMetrics().height() + 6
+        rows = min(max(lst.count(), 1), 6)
+        lst.setFixedHeight(rows * rh + 2 * lst.frameWidth() + 4)
 
     def _window_bounds(self):
         """P5: `(dormer floor above the datum, the ridge)` -- the band the sill is
