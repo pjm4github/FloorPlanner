@@ -1081,10 +1081,15 @@ class _EndOnCanvas(QWidget):
         # dormer floor is the dashed reference the sill is measured from.
         self.windows = []
         self.dormer_floor = None
+        # 0463: the height the HOST roof rises to on the face (datum-relative).
+        # Above the dormer floor it means the host roof climbs the face and can
+        # foul a low window -- drawn as an orange "host roof" interference line.
+        self.host_face = None
 
-    def set_windows(self, windows, dormer_floor=None):
+    def set_windows(self, windows, dormer_floor=None, host_face=None):
         self.windows = list(windows or [])
         self.dormer_floor = dormer_floor
+        self.host_face = host_face
         self.update()
 
     @property
@@ -1210,6 +1215,17 @@ class _EndOnCanvas(QWidget):
             p.drawLine(QPointF(mL * 0.4, dfy), QPointF(w - mR * 0.4, dfy))
             p.setPen(QPen(QColor(120, 120, 120)))
             p.drawText(QPointF(mL * 0.4, dfy - 3), "dormer floor")
+        # 0463: the HOST roof rising on the face -- an orange interference line
+        # across the face at the host surface height, drawn only when it stands
+        # above the dormer floor (where it can foul a low window). Dashed and
+        # orange, like the plan knee lines Patrick likened it to.
+        floor0 = self.dormer_floor or 0.0
+        if self.host_face is not None and self.host_face > floor0 + 1.0:
+            hy = base_y - self.host_face * scale
+            p.setPen(QPen(QColor(230, 90, 20), 1.6, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(eave_l.x(), hy), QPointF(eave_r.x(), hy))
+            p.setPen(QPen(QColor(230, 90, 20)))
+            p.drawText(QPointF(eave_r.x() + 4, hy + 3), "host roof")
         for wd in self.windows:
             ww, hh = float(wd["w_in"]), float(wd["h_in"])
             if ww <= 0.0 or hh <= 0.0:
@@ -2459,9 +2475,10 @@ class RoofEndOnDialog(QDialog):
         data = self.roof.gable_elevation(openings=self._face_openings)
         if data:
             self.canvas.set_windows(data.get("windows", []) + data.get("doors", []),
-                                    data.get("dormer_floor_in"))
+                                    data.get("dormer_floor_in"),
+                                    data.get("host_face_in"))
         else:
-            self.canvas.set_windows([], None)
+            self.canvas.set_windows([], None, None)
 
     def _on_elev_end(self):
         """#3 (2026-11-10): the Elevation tab's end selector changed -- redraw

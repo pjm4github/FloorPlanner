@@ -6,6 +6,7 @@ eaves-reference geometry.
 Sits above walls (it finds an eaves wall to size its plan footprint), same
 layer as rooms.py -- both load after walls, before items."""
 import math
+import time
 from typing import NamedTuple
 
 from PyQt6 import sip
@@ -2498,11 +2499,22 @@ class RoofItem(QGraphicsItem):
                 windows.append({"centre_in": along - width / 2.0, "w_in": float(w),
                                 "h_in": float(h), "sill_in": sill,
                                 "head_in": sill + float(h), "kind": "window"})
+            # 0463 (Patrick 2026-12-17): where the HOST roof rises on the face.
+            # A dormer set back up the slope has the host surface standing above
+            # the dormer floor at the face, so the host roof climbs the face and
+            # can foul a low window. Height is read in the dormer's OWN frame:
+            # the apex is nailed to the host (ridge_in == host there), so the
+            # host at the face is ridge_in minus how much the host drops from
+            # apex to face -- datum-correct even cross-level.
+            hs_apex = surface_height(host, Pt(self.p2.x(), self.p2.y()))
+            hs_face = surface_height(host, Pt(self.p1.x(), self.p1.y()))
+            host_face_in = float(self.ridge_h_in) - (hs_apex - hs_face)
             return {"kind": "dormer", "width_in": width, "end": 0,
                     "eaves_in": float(self.eaves_h_in),
                     "ridge_in": float(self.ridge_h_in),
                     "floor_abs_in": float(floor_elevation(host.floor)),
                     "dormer_floor_in": floor,     # the sill baseline, above the datum
+                    "host_face_in": host_face_in,  # host roof's height on the face
                     "apex_in": apex, "shed": getattr(self, "form", "gable") == "shed",
                     "windows": windows, "doors": []}
 
@@ -3641,7 +3653,9 @@ class RoofItem(QGraphicsItem):
                 self.setSelected(True)
             self._translating = True
             self.begin_translate(e.scenePos())
-            hold_roof_clips(self.scene(), True)       # compose once, at release
+            hold_roof_clips(self.scene(), True)       # the clips are re-composed
+            self._move_reclip_at = 0.0                # live, throttled (see below)
+            self._move_reclip_interval = 0.0
             e.accept()
             return
         super().mousePressEvent(e)
@@ -3649,9 +3663,31 @@ class RoofItem(QGraphicsItem):
     def mouseMoveEvent(self, e):
         if getattr(self, "_translating", False):
             self.edit_geometry_then_resync(lambda: self.drag_translate(e.scenePos()))
+            self._reclip_during_move()
             e.accept()
             return
         super().mouseMoveEvent(e)
+
+    def _reclip_during_move(self):
+        """0463 (Patrick 2026-12-17): the host's clip (its brown roof-line notch
+        around the dormer) is re-composed LIVE as the dormer is dragged, so the
+        intersection follows the move instead of staying behind until release.
+        The whole-building compose is costly (R6.b's reason for the hold), so it
+        is SELF-THROTTLED: after each re-compose the interval is set to a few
+        times its own measured cost -- a light plan re-clips many times a second
+        (smooth), a heavy one every second or so, and the dragged dormer itself
+        (selected, unclipped) tracks the cursor every frame regardless."""
+        sc = self.scene()
+        if sc is None:
+            return
+        now = time.perf_counter()
+        if now - self._move_reclip_at < self._move_reclip_interval:
+            return
+        t0 = time.perf_counter()
+        hold_roof_clips(sc, False)                    # drop the hold -> composes now
+        hold_roof_clips(sc, True)                     # ...and re-arm for next frames
+        self._move_reclip_at = time.perf_counter()
+        self._move_reclip_interval = max(0.10, 3.0 * (self._move_reclip_at - t0))
 
     def mouseReleaseEvent(self, e):
         if getattr(self, "_translating", False) and e.button() == Qt.MouseButton.LeftButton:

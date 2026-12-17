@@ -195,6 +195,31 @@ def test_dragging_a_selected_dormer_moves_it_and_re_pins_the_apex(fp, win, monke
     assert d.is_parametric_dormer(), "the move survives as parametric state"
 
 
+def test_the_host_clip_recomputes_live_while_a_dormer_is_dragged(fp, win, monkeypatch):
+    # 0463: the host's brown roof-line notch follows the dormer LIVE during the
+    # drag (throttled), rather than staying behind until release.
+    from floorplanner.roofs import hold_roof_clips, roof_clips_held
+    win.prepare_headless()
+    host = _house(fp, win)
+    win.set_tool(fp.TOOL_ROOF_DORMER)
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    _drag(win, (180.0, 180.0), (228.0, 138.0))
+    d = next(r for r in _roofs(win) if r.is_dormer())
+    before = [(s[0].x(), s[0].y(), s[1].x(), s[1].y()) for s in host._seams]
+    win.set_tool(fp.TOOL_SELECT)
+    d.setSelected(True)
+    hold_roof_clips(win.scene, True)
+    d._move_reclip_at, d._move_reclip_interval = 0.0, 0.0
+    d.begin_translate(QPointF(d.p1.x(), (d.p1.y() + d.p2.y()) / 2.0))
+    d.edit_geometry_then_resync(lambda: d.drag_translate(
+        QPointF(d.p1.x() + 90.0, (d.p1.y() + d.p2.y()) / 2.0)))
+    d._reclip_during_move()
+    assert roof_clips_held(win.scene), "clips stay held for the next frames"
+    after = [(s[0].x(), s[0].y(), s[1].x(), s[1].y()) for s in host._seams]
+    hold_roof_clips(win.scene, False)
+    assert after != before, "the host notch recomposed mid-drag, following the dormer"
+
+
 def test_a_dormer_move_refuses_to_cross_the_ridge(fp, win, monkeypatch):
     # 0463: the footprint stays on one roof plane -- a move that would carry the
     # apex across the host ridge (host ridge at y=100) is refused, not applied.
@@ -208,6 +233,23 @@ def test_a_dormer_move_refuses_to_cross_the_ridge(fp, win, monkeypatch):
     d.begin_translate(QPointF(d.p1.x(), d.p1.y()))
     d.drag_translate(QPointF(d.p1.x(), 90.0))          # past the host ridge
     assert (d.p1.x(), d.p1.y()) == pytest.approx(before), "the move was refused"
+
+
+def test_the_host_roof_interference_height_flags_a_set_back_dormer(fp, win):
+    # 0463 (Patrick 2026-12-17): host_face_in (the host roof's height on the
+    # face) rises above the dormer floor for a dormer set back up the slope, and
+    # sits at the floor for one at the eave -- the End-On thumbnail draws the
+    # orange interference line only in the first case.
+    win.prepare_headless()
+    _house(fp, win)
+    win.run_macro("DORMER 204 150 48 130 150")      # face set back up the slope
+    win.run_macro("DORMER 120 177.14 40 117 123")   # face hugging the eave
+    dormers = sorted((r for r in _roofs(win) if r.is_dormer()), key=lambda r: r.p1.x())
+    eave, back = dormers[0], dormers[1]
+    de, db = eave.gable_elevation(), back.gable_elevation()
+    assert db["host_face_in"] > db["dormer_floor_in"] + 1.0, "set back: host climbs the face"
+    assert db["host_face_in"] < db["ridge_in"], "but below the apex (nailed to the host)"
+    assert de["host_face_in"] <= de["dormer_floor_in"] + 1.0, "eave dormer: no interference"
 
 
 def test_the_dialog_refuses_a_ridge_the_host_never_meets(fp, win):
