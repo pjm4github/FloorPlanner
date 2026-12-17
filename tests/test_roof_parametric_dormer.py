@@ -469,6 +469,74 @@ def test_a_house_wall_on_another_floor_does_not_make_a_dormer_wall_manual():
     assert not d._dormer_wall_is_manual(*face), "a wall on another floor is ignored"
 
 
+# --------------------------------------------------------------------------
+# a SELECTED dormer grows a hover tooltip over each coloured wall (0456) --
+# teal says "auto / why generated", violet says "your wall"
+# --------------------------------------------------------------------------
+def test_a_selected_dormer_grows_a_hover_tip_per_wall_with_the_right_text():
+    from floorplanner.walls import WallItem
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)        # proud -> face + two cheeks
+    lines = d._dormer_wall_lines()
+    assert len(lines) == 3
+    # a drawn house wall under the FACE makes that side manual (violet)
+    hw = WallItem(QPointF(lines[0][0]), QPointF(lines[0][1]), "exterior")
+    hw.floor = DEFAULT_FLOOR
+    scene.addItem(hw)
+    d.setSelected(True)                               # itemChange -> sync the tips
+    assert len(d._wall_tips) == 3, "one hover band per wall line"
+    assert all(t.isVisible() for t in d._wall_tips), "tips show while selected"
+    tip_text = [t.toolTip() for t in d._wall_tips]
+    assert tip_text[0] == d._DORMER_WALL_TIP["manual"], "the face tip reads manual"
+    assert tip_text[1] == d._DORMER_WALL_TIP["auto_cheek"], "a cheek tip reads auto"
+    assert tip_text[2] == d._DORMER_WALL_TIP["auto_cheek"]
+
+
+def test_an_auto_face_tip_differs_from_an_auto_cheek_tip():
+    # the face alone can take a dormer window (via the elevation tool) even with
+    # no wall under it, so its auto tip must NOT say "can't carry a door or
+    # window" the way a cheek's does. The face is line 0.
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)         # proud, no drawn wall -> all auto
+    d.setSelected(True)
+    assert d._wall_tips[0].toolTip() == d._DORMER_WALL_TIP["auto_face"]
+    assert d._wall_tips[1].toolTip() == d._DORMER_WALL_TIP["auto_cheek"]
+    assert "can't carry" not in d._DORMER_WALL_TIP["auto_face"], \
+        "the face still takes a dormer window"
+    assert "can't carry" in d._DORMER_WALL_TIP["auto_cheek"]
+
+
+def test_the_wall_tips_hide_when_the_dormer_is_deselected():
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)
+    d.setSelected(True)
+    assert all(t.isVisible() for t in d._wall_tips)
+    d.setSelected(False)
+    assert d._wall_tips and not any(t.isVisible() for t in d._wall_tips), \
+        "the tips hide with the colours on deselect"
+
+
+def test_a_cheek_wall_tip_is_hoverable_where_the_roof_shape_is_not():
+    # the reason the tips are their own child items: a cheek wall lies OUTSIDE
+    # RoofItem.shape() (only the face, on the eave line, is in it), so a parent
+    # hover would miss it. The tip band fills exactly that gap.
+    scene = QGraphicsScene()
+    host = _tall_host(scene)
+    d = _dormer_with_eaves(scene, host, 180.0)
+    d.setSelected(True)
+    cheek = d._dormer_wall_lines()[1]
+    mid = QPointF((cheek[0].x() + cheek[1].x()) / 2.0,
+                  (cheek[0].y() + cheek[1].y()) / 2.0)
+    assert not d.shape().contains(d.mapFromScene(mid)), \
+        "the cheek is not in the roof's own hit shape"
+    over = [it for it in scene.items(mid) if it in d._wall_tips]
+    assert over and over[0].toolTip() == d._DORMER_WALL_TIP["auto_cheek"], \
+        "a visible auto tip covers the cheek, so the hover lands"
+
+
 def test_a_parametric_dormers_window_survives_rebuild_and_is_located():
     # the migration's payoff: a parametric roof dormer can hold a FACE window
     # (the furnishing dormer never could -> empty triangles), the window survives

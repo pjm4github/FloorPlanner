@@ -11,7 +11,7 @@ from typing import NamedTuple
 from PyQt6 import sip
 from PyQt6.QtCore import *  # noqa: F401
 from PyQt6.QtGui import *  # noqa: F401
-from PyQt6.QtWidgets import QDialog, QGraphicsItem, QMenu
+from PyQt6.QtWidgets import QDialog, QGraphicsItem, QGraphicsPathItem, QMenu
 
 from floorplanner.config import *  # noqa: F401
 from floorplanner.geometry import *  # noqa: F401
@@ -1478,6 +1478,10 @@ class RoofItem(QGraphicsItem):
         # P5 §2: a dormer's face windows as hit-testable plan items, kept in
         # step with `openings` by `sync_windows()` (called from `rebuild`).
         self.windows = []
+        # 0456: a transparent, click-through hover band over each coloured wall
+        # of a SELECTED dormer -- the tooltip that says auto (teal) vs manual
+        # (violet) and why. Kept in step by `sync_dormer_wall_tips()`.
+        self._wall_tips = []
         # P4 (0296): a dormer's own walls (face + two cheeks) minted on the
         # storey ABOVE the host, kept in step by `sync_dormer_walls()`.
         self._bound_walls = []
@@ -1913,6 +1917,8 @@ class RoofItem(QGraphicsItem):
             g.sync_position()
         if hasattr(self, "windows"):          # P5 §2: keep the face windows in step
             self.sync_windows()
+        if hasattr(self, "_wall_tips"):       # 0456: the dormer-wall hover tips
+            self.sync_dormer_wall_tips()
         if hasattr(self, "_bound_walls") and self.scene() is not None:
             self.sync_dormer_walls()          # P4: keep the dormer's L2 walls in step
         # R4d: any change to this roof's true rectangle re-clips the floor
@@ -1961,6 +1967,10 @@ class RoofItem(QGraphicsItem):
                 else:
                     vis = g.kind in RoofGripItem.KINDS
                 g.setVisible(bool(value) and vis)
+            # 0456: the dormer-wall hover tips show only while selected (as the
+            # colours do) -- toggle them with the selection
+            if hasattr(self, "_wall_tips"):
+                self.sync_dormer_wall_tips()
             # R4d: selected = unclipped; deselect re-clips (the region is
             # still current -- nothing moved -- so a repaint is the re-clip)
             self.update()
@@ -2821,6 +2831,71 @@ class RoofItem(QGraphicsItem):
             it = have.get(oid) or DormerWindowItem(self, oid)
             it.sync_geometry()
             self.windows.append(it)
+
+    # 0454/0456: what the two wall colours mean, as hover text. Teal = the
+    # dormer MINTS the wall itself (no drawn wall backs it); violet = a wall the
+    # user DREW stands under it. The opening story splits the teal case: a teal
+    # CHEEK can carry nothing, but the teal FACE still takes a dormer window
+    # through the elevation tool (`openings`), with or without a wall under it.
+    _DORMER_WALL_TIP = {
+        "manual": (
+            "Your wall under the dormer (violet)\n"
+            "A wall you drew stands under this side, so it carries the windows "
+            "and doors you place on it in plan."),
+        "auto_face": (
+            "Auto-generated dormer face (teal)\n"
+            "No wall you drew stands under it. It still takes a dormer window "
+            "through the elevation tool; draw a wall along this line if you want "
+            "to place doors or windows on it in plan."),
+        "auto_cheek": (
+            "Auto-generated dormer cheek (teal)\n"
+            "The dormer closes this side itself -- no wall you drew stands under "
+            "it, so it can't carry a door or window. Draw a wall along this line "
+            "to make it openable."),
+    }
+
+    def sync_dormer_wall_tips(self):
+        """0456: reconcile the hover tooltips over a SELECTED dormer's coloured
+        walls -- one transparent, click-through child band per wall line, with
+        the auto/manual text (`_DORMER_WALL_TIP`). Shown only while selected, so
+        the tips match the colours (which also show only then). The bands sit
+        BELOW the grips, so hovering a grip still shows the grip's own tip. A
+        no-op for a plain roof. Called from `rebuild()` (geometry) and
+        `itemChange` (selection toggles visibility)."""
+        lines = self._dormer_wall_lines() if self.is_dormer() else []
+        tips = [t for t in getattr(self, "_wall_tips", []) if not sip.isdeleted(t)]
+        sc = self.scene()
+        while len(tips) > len(lines):               # too many -- drop the extras
+            t = tips.pop()
+            if sc is not None:
+                sc.removeItem(t)
+        while len(tips) < len(lines):               # too few -- mint more
+            t = QGraphicsPathItem(self)
+            t.setPen(QPen(Qt.PenStyle.NoPen))       # the band is never drawn --
+            t.setBrush(QBrush())                     # the painted colour is in paint()
+            t.setAcceptedMouseButtons(Qt.MouseButton.NoButton)   # clicks pass through
+            t.setZValue(-0.5)                        # under the grips
+            tips.append(t)
+        self._wall_tips = tips
+        show = self.isSelected()
+        half = EXTERIOR_T / 2.0 + 1.5               # the painted band, a touch wider
+        for i, (t, (a, b)) in enumerate(zip(tips, lines, strict=False)):
+            dx, dy = b.x() - a.x(), b.y() - a.y()
+            ln = math.hypot(dx, dy)
+            path = QPainterPath()
+            if ln >= 1e-6:
+                ox, oy = -dy / ln * half, dx / ln * half
+                path.addPolygon(QPolygonF([
+                    QPointF(a.x() + ox, a.y() + oy), QPointF(b.x() + ox, b.y() + oy),
+                    QPointF(b.x() - ox, b.y() - oy), QPointF(a.x() - ox, a.y() - oy)]))
+            t.setPath(path)
+            # line 0 is the face (it alone takes a dormer window); 1+ are cheeks
+            if self._dormer_wall_is_manual(a, b):
+                key = "manual"
+            else:
+                key = "auto_face" if i == 0 else "auto_cheek"
+            t.setToolTip(self._DORMER_WALL_TIP[key])
+            t.setVisible(show)
 
     def _valley_perp(self, host, sign, pitch):
         """The perpendicular distance from the ridge, at the FACE, where this
