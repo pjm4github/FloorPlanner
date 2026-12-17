@@ -537,6 +537,19 @@ def test_a_cheek_wall_tip_is_hoverable_where_the_roof_shape_is_not():
         "a visible auto tip covers the cheek, so the hover lands"
 
 
+def test_the_end_on_dialog_names_a_dormers_datum():
+    # 0457: on a DORMER the end-on drawing's baseline is the dormer datum (the
+    # host level's base), not a plain "datum" -- the label the dialog hands the
+    # canvas drives the word drawn on the solid base line.
+    from floorplanner.dialogs import RoofEndOnDialog
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    dlg = RoofEndOnDialog(d)
+    assert dlg.canvas.base_label == "dormer datum"
+
+
 def test_a_parametric_dormers_window_survives_rebuild_and_is_located():
     # the migration's payoff: a parametric roof dormer can hold a FACE window
     # (the furnishing dormer never could -> empty triangles), the window survives

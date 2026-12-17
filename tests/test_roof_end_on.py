@@ -440,3 +440,41 @@ def test_right_click_on_a_ridge_inside_a_named_room_reaches_the_roof(
         "the room declined (Qt's raw z-order tried it first, correctly), "
         "and the roof answered -- if only 'RoomItem' appears, the room's "
         "own fill swallowed a click meant for the ridge over it")
+
+
+# --------------------------------------------------------------------------
+# 0457: the end-on drawing NAMES its datum + wall top, and each editable
+# dimension gets a measurement callout that lights while its field is focused
+# --------------------------------------------------------------------------
+def test_the_end_on_drawing_names_its_datum(fp, win):
+    from floorplanner.dialogs import RoofEndOnDialog
+    roof = RoofItem(QPointF(0, 100), QPointF(200, 100), 96.0, 132.0)
+    win.scene.addItem(roof)
+    dlg = RoofEndOnDialog(roof)
+    assert dlg.canvas.base_label == "datum", "a plain roof's baseline is 'datum'"
+    assert len(dlg._dim_focus) == 6, "R, H, span L/R, overhang L/R each get a callout"
+
+
+def test_a_dimension_field_lights_its_callout_on_focus(fp, win):
+    from floorplanner.dialogs import RoofEndOnDialog
+    from PyQt6.QtGui import QFocusEvent
+    roof = RoofItem(QPointF(0, 100), QPointF(200, 100), 96.0, 132.0)
+    win.scene.addItem(roof)
+    dlg = RoofEndOnDialog(roof)
+    assert dlg.canvas.highlight is None
+    QApplication.sendEvent(dlg.sp_eaves.lineEdit(), QFocusEvent(QEvent.Type.FocusIn))
+    assert dlg.canvas.highlight == "eaves_h", "focusing Eaves lights the H callout"
+    QApplication.sendEvent(dlg.sp_eaves.lineEdit(), QFocusEvent(QEvent.Type.FocusOut))
+    assert dlg.canvas.highlight is None, "it darkens again on focus-out"
+
+
+@pytest.mark.parametrize("span_r", [144.0, 0.0])        # a gable and a shed
+def test_the_end_on_canvas_paints_with_callouts(span_r):
+    from floorplanner.dialogs import _EndOnCanvas
+    c = _EndOnCanvas()
+    c.resize(460, 300)
+    c.set_values(120.0, span_r, 24.0, 24.0 if span_r else 0.0,
+                 200.0, 120.0, wall_top_in=96.0)
+    for hl in (None, "ridge_h", "eaves_h", "span_l", "span_r", "oh_l", "oh_r"):
+        c.highlight = hl
+        c.grab()                           # paints; a broken paint path raises here

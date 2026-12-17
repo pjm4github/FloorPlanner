@@ -1070,6 +1070,11 @@ class _EndOnCanvas(QWidget):
         self.ridge_h = 132.0
         self.eaves_h = 96.0
         self.wall_top_in = float(DEFAULT_ROOM_PROPS["ceiling_height_in"])
+        # 0457: the baseline the heights are measured from, NAMED on the drawing
+        # ("dormer datum" for a dormer, else "datum"), and the field whose
+        # measurement callout is currently lit (focused) -- both set by the dialog.
+        self.base_label = "datum"
+        self.highlight = None
 
     @property
     def span_in(self) -> float:
@@ -1097,18 +1102,46 @@ class _EndOnCanvas(QWidget):
         return math.degrees(math.atan2(max(0.0, self.ridge_h - self.eaves_h),
                                        span))
 
+    _DIM = QColor(37, 99, 235)          # a measurement callout (same blue as the
+    _DIM_HOT = QColor(220, 38, 38)      # elevation tab); red while its field edits
+
+    def _dim(self, p, a, b, label, *, vertical, hot):
+        """0457: one measurement callout -- a line a->b with end ticks and a
+        centred label, blue normally and red (thicker) while its field is the one
+        being edited. `vertical` rotates the label; `hot` lights it."""
+        p.setPen(QPen(self._DIM_HOT if hot else self._DIM, 2.0 if hot else 1.0))
+        p.drawLine(a, b)
+        if vertical:
+            for q in (a, b):
+                p.drawLine(QPointF(q.x() - 4, q.y()), QPointF(q.x() + 4, q.y()))
+            p.save()
+            p.translate((a.x() + b.x()) / 2.0 - 4, (a.y() + b.y()) / 2.0)
+            p.rotate(-90)
+            p.drawText(QRectF(-36, -13, 72, 13), Qt.AlignmentFlag.AlignCenter, label)
+            p.restore()
+        else:
+            for q in (a, b):
+                p.drawLine(QPointF(q.x(), q.y() - 4), QPointF(q.x(), q.y() + 4))
+            mx = (a.x() + b.x()) / 2.0
+            p.drawText(QRectF(mx - 40, b.y() + 2, 80, 13),
+                       Qt.AlignmentFlag.AlignCenter, label)
+
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        f = p.font()
+        f.setPointSize(8)
+        p.setFont(f)
         w, h = self.width(), self.height()
-        margin = 32.0
+        mL = mR = mT = 32.0
+        mB = 56.0                           # room for the datum label + span/oh dims
         reach_l, reach_r = self.span_l + self.oh_l, self.span_r + self.oh_r
         top_in = max(self.ridge_h, self.wall_top_in) + 24.0
-        sx = (w - 2 * margin) / (reach_l + reach_r)
-        sy = (h - 2 * margin) / max(top_in, 1.0)
+        sx = (w - mL - mR) / (reach_l + reach_r)
+        sy = (h - mT - mB) / max(top_in, 1.0)
         scale = min(sx, sy)
-        cx = margin + reach_l * scale       # the ridge's own x
-        base_y = h - margin
+        cx = mL + reach_l * scale           # the ridge's own x
+        base_y = h - mB
 
         def pt(x_in, y_in):
             return QPointF(cx + x_in * scale, base_y - y_in * scale)
@@ -1123,16 +1156,20 @@ class _EndOnCanvas(QWidget):
         tip_l = pt(-reach_l, self.eaves_h - slope_l * self.oh_l)
         tip_r = pt(reach_r, self.eaves_h - slope_r * self.oh_r)
 
-        # the level's base line (the ground only on a level at elevation 0)
+        # the DATUM: the solid base line R and H are measured from (0140 sec3),
+        # NAMED on the drawing ("dormer datum" for a dormer).
         p.setPen(QPen(QColor(90, 90, 90), 1.5))
-        p.drawLine(QPointF(margin * 0.4, base_y), QPointF(w - margin * 0.4, base_y))
-        # wall-top reference, dashed (0140-ruling.md sec3: shown as reference,
-        # not the datum -- R/H are measured from the base line above)
-        p.setPen(QPen(QColor(150, 150, 150), 1.0, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(mL * 0.4, base_y), QPointF(w - mR * 0.4, base_y))
+        p.setPen(QPen(QColor(90, 90, 90)))
+        p.drawText(QPointF(mL * 0.4, base_y + 15), self.base_label)
+        # the WALL TOP: a dashed reference line, NOT the datum -- named so it is
+        # not mistaken for it (Patrick 2026-12-16).
         wt_y = base_y - self.wall_top_in * scale
-        p.drawLine(QPointF(margin * 0.4, wt_y), QPointF(w - margin * 0.4, wt_y))
-        # the roof itself: ridge heavy-adjacent slopes, eaves at wall stack,
-        # continued past each wall line to the overhang tip
+        p.setPen(QPen(QColor(150, 150, 150), 1.0, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(mL * 0.4, wt_y), QPointF(w - mR * 0.4, wt_y))
+        p.setPen(QPen(QColor(120, 120, 120)))
+        p.drawText(QPointF(eave_l.x() + 6, wt_y - 3), "wall top")
+        # the roof: ridge-adjacent slopes continued past each wall to the tip
         p.setPen(QPen(QColor(133, 77, 14), 2.4))
         p.drawLine(tip_l, ridge_pt)
         if not shed:
@@ -1144,17 +1181,32 @@ class _EndOnCanvas(QWidget):
         else:
             p.drawLine(QPointF(eave_r.x(), base_y), eave_r)
 
+        # pitch label(s) near the eave -- an angle, so no linear callout
         p.setPen(QPen(QColor(20, 20, 20)))
-        if shed:
-            p.drawText(ridge_pt + QPointF(-64, -6), f"R {fmt_in(self.ridge_h)}")
-            p.drawText(eave_l + QPointF(-70, 4), f"H {fmt_in(self.eaves_h)}")
-            p.drawText(eave_l + QPointF(-70, 20), f"P {self.pitch_deg(0):.1f}°")
-            return
-        p.drawText(ridge_pt + QPointF(6, -6), f"R {fmt_in(self.ridge_h)}")
-        p.drawText(eave_r + QPointF(6, 4), f"H {fmt_in(self.eaves_h)}")
-        p.drawText(eave_l + QPointF(-70, 20), f"P {self.pitch_deg(0):.1f}°")
-        if abs(self.span_l - self.span_r) > 1e-6:
-            p.drawText(eave_r + QPointF(6, 20), f"P' {self.pitch_deg(1):.1f}°")
+        p.drawText(eave_l + QPointF(-56, 2), f"P {self.pitch_deg(0):.1f}°")
+        if not shed and abs(self.span_l - self.span_r) > 1e-6:
+            p.drawText(eave_r + QPointF(8, 2), f"P' {self.pitch_deg(1):.1f}°")
+
+        # -- the interactive measurement callouts, one per editable field -----
+        hl = self.highlight
+        xR = (cx + 40.0) if shed else min(w - 8.0, tip_r.x() + 14.0)
+        self._dim(p, QPointF(xR, base_y), QPointF(xR, ridge_pt.y()),
+                  f"R {fmt_in(self.ridge_h)}", vertical=True, hot=hl == "ridge_h")
+        xH = max(8.0, tip_l.x() - 14.0)
+        self._dim(p, QPointF(xH, base_y), QPointF(xH, eave_l.y()),
+                  f"H {fmt_in(self.eaves_h)}", vertical=True, hot=hl == "eaves_h")
+        dim_y = base_y + 34.0               # the bottom string: oh_l|span_l|span_r|oh_r
+        if self.oh_l > 1e-6:
+            self._dim(p, QPointF(tip_l.x(), dim_y), QPointF(eave_l.x(), dim_y),
+                      fmt_in(self.oh_l), vertical=False, hot=hl == "oh_l")
+        self._dim(p, QPointF(eave_l.x(), dim_y), QPointF(cx, dim_y),
+                  f"span {fmt_in(self.span_l)}", vertical=False, hot=hl == "span_l")
+        if not shed:
+            self._dim(p, QPointF(cx, dim_y), QPointF(eave_r.x(), dim_y),
+                      f"span {fmt_in(self.span_r)}", vertical=False, hot=hl == "span_r")
+            if self.oh_r > 1e-6:
+                self._dim(p, QPointF(eave_r.x(), dim_y), QPointF(tip_r.x(), dim_y),
+                          fmt_in(self.oh_r), vertical=False, hot=hl == "oh_r")
 
 
 class _ElevationCanvas(QWidget):
@@ -1851,9 +1903,11 @@ class _DormerWindowDialog(QDialog):
                                 "window must fit under the dormer's roof line.")
         form.addRow("Sill above dormer floor", self.sp_sill)
         if self._ceiling_in is not None:
-            note = QLabel(f"The dormer floor is {fmt_in(self._floor_in)} above the "
-                          f"datum and the ridge is at {fmt_in(self._ceiling_in)}; the "
-                          f"window fits between -- sill 0 sits on the dormer floor.")
+            note = QLabel(
+                f"The dormer floor (the top of the storey below) is "
+                f"{fmt_in(self._floor_in)} above the dormer datum; the roof ridge "
+                f"is {fmt_in(self._ceiling_in)} above the datum. A window fits "
+                f"between -- sill 0 sits on the dormer floor.")
             note.setWordWrap(True)
             note.setStyleSheet("color: #666;")
             form.addRow("", note)
@@ -2158,6 +2212,15 @@ class RoofEndOnDialog(QDialog):
                    self.sp_span_r, self.sp_oh_l, self.sp_oh_r,
                    *self.sp_run.values()):
             sb.setFixedWidth(110)
+        # 0457: name the datum on the drawing, and light each dimension's own
+        # callout while its field is focused, so the edit's effect is explicit.
+        self.canvas.base_label = "dormer datum" if self._dormer else "datum"
+        self._dim_focus = {self.sp_ridge: "ridge_h", self.sp_eaves: "eaves_h",
+                           self.sp_span_l: "span_l", self.sp_span_r: "span_r",
+                           self.sp_oh_l: "oh_l", self.sp_oh_r: "oh_r"}
+        for _sb in self._dim_focus:
+            _sb.installEventFilter(self)
+            _sb.lineEdit().installEventFilter(self)
         for cb in (self.cb_form, self.cb_end_marker, self.cb_end_other):
             cb.setFixedWidth(190)
         if self._level_combo is not None:
@@ -2194,9 +2257,13 @@ class RoofEndOnDialog(QDialog):
         self.lab_level.setStyleSheet("color: #1d4ed8;")
         lay.addWidget(self.lab_level)
 
-        note = QLabel("Both heights measured from the level's own base "
-                      "(the base line); the wall top is shown for "
-                      "reference. Editing any two derives the third -- "
+        _base_word = ("the dormer datum (the host level's base, the solid line "
+                      "on the drawing)" if self._dormer else
+                      "the level's own base (the datum, the solid line on the "
+                      "drawing)")
+        note = QLabel("Both heights measured from " + _base_word + "; the "
+                      "wall top is a dashed reference line, NOT the datum. "
+                      "Editing any two derives the third -- "
                       "the derived field is marked — derived. A span is "
                       "the ridge-to-wall-centreline distance; the overhang "
                       "extends that far past the wall (24 in = two 12 in "
@@ -2336,6 +2403,18 @@ class RoofEndOnDialog(QDialog):
             marker.sync_position()
         except RuntimeError:
             pass
+
+    def eventFilter(self, obj, ev):
+        # 0457: a dimension field gaining/losing focus lights/darkens its own
+        # <-- callout --> on the end-on drawing, so the user sees what they edit.
+        t = ev.type()
+        if t in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            sb = obj if obj in self._dim_focus else obj.parent()
+            key = self._dim_focus.get(sb)
+            if key is not None:
+                self.canvas.highlight = key if t == QEvent.Type.FocusIn else None
+                self.canvas.update()
+        return super().eventFilter(obj, ev)
 
     # -- the three-way recompute (0139-ruling.md sec2 / 0140-ruling.md sec2) --
     def _spin(self, field):
