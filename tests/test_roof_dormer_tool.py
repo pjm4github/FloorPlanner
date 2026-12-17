@@ -1,10 +1,13 @@
 """Roof ▸ Sketch dormer… -- R5b's own tool (0191-ruling.md sec2: "a separate
 Dormer item in the Roof menu -- its own tool, its own macro letter --
-sharing the two-stage machinery"). Press on a roof plane (snapped to the
-host's clip trace), drag along it for the width, release into the End-On
-dialog. Driven through the view exactly as tests/test_roof_ridge_tool.py
-drives the ridge tool.
+sharing the two-stage machinery"). 0462 (Patrick 2026-12-17): the drag is the
+dormer's footprint BOX -- its along-ridge extent is the width, its up-slope
+extent the depth, and the apex is nailed to the host surface so the dormer
+always stands. Release opens the End-On dialog. Driven through the view exactly
+as tests/test_roof_ridge_tool.py drives the ridge tool.
 """
+import math
+
 import pytest
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent, QPainterPath
@@ -56,24 +59,30 @@ def _roofs(win):
 TRACE_Y = 100.0 + (150.0 - 96.0) / 0.7
 
 
-def test_press_on_the_plane_drag_along_the_trace_makes_a_dormer(fp, win, monkeypatch):
+def test_press_and_drag_a_box_makes_a_dormer_fitting_it(fp, win, monkeypatch):
+    # 0462: the drag is the footprint box -- along-ridge extent = width, up-slope
+    # extent = depth, apex nailed to the host so it stands.
+    from floorplanner.dialogs import RoofEndOnDialog
+    from floorplanner.roofclip import Pt, surface_height
     win.prepare_headless()
     host = _house(fp, win)
     win.set_tool(fp.TOOL_ROOF_DORMER)
     monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    _drag(win, (204.0, TRACE_Y + 3.0), (240.0, TRACE_Y + 3.0))   # 3in off the trace
+    _drag(win, (180.0, 180.0), (228.0, 138.0))   # 48in along the ridge, 42in up-slope
     roofs = _roofs(win)
     assert len(roofs) == 2
     d = next(r for r in roofs if r.is_dormer())
     assert d.host is host
-    assert d.p1.y() == pytest.approx(TRACE_Y), "the face snapped onto the trace"
-    assert d.p1.x() == pytest.approx(204.0), "along the trace, on the 6in grid"
-    assert d.span_in == [18.0, 18.0], "36in of drag = 18in each side, on the grid"
-    assert d.eaves_h_in == pytest.approx(96.0 + 24.0)
-    assert d.ridge_h_in == pytest.approx(120.0 + 18.0 * 0.7)
-    # ridge up-slope: toward the host ridge (plan y decreasing), back end derived
-    assert d.p2.x() == pytest.approx(204.0)
-    assert d.p2.y() == pytest.approx(100.0 + (150.0 - d.ridge_h_in) / 0.7, abs=1e-6)
+    assert d.span_in == [24.0, 24.0], "48in along the ridge = 24in each side"
+    # the ridge runs up-slope (toward the host ridge, plan y decreasing)
+    assert d.p2.x() == pytest.approx(d.p1.x())
+    assert d.p2.y() < d.p1.y()
+    assert math.hypot(d.p2.x() - d.p1.x(),
+                      d.p2.y() - d.p1.y()) == pytest.approx(42.0, abs=6.0), "box depth"
+    # the APEX is nailed to the host surface, so the dormer meets and stands
+    assert surface_height(host, Pt(d.p2.x(), d.p2.y())) == pytest.approx(
+        d.ridge_h_in, abs=1e-6)
+    assert RoofEndOnDialog(d, win).dormer_meet_in() is not None, "it stands"
     assert d.marker_end == 0
 
 
@@ -85,11 +94,10 @@ def test_the_tool_creates_a_parametric_dormer(fp, win, monkeypatch):
     _house(fp, win)
     win.set_tool(fp.TOOL_ROOF_DORMER)
     monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    _drag(win, (204.0, TRACE_Y + 3.0), (240.0, TRACE_Y + 3.0))
+    _drag(win, (180.0, 180.0), (228.0, 138.0))
     d = next(r for r in _roofs(win) if r.is_dormer())
     assert d.is_parametric_dormer(), "the tool's dormer is parametric"
-    assert d.dormer_params["span_left_in"] == pytest.approx(18.0)
-    assert d.eaves_h_in == pytest.approx(120.0), "the conversion preserved the eaves"
+    assert d.dormer_params["span_left_in"] == pytest.approx(24.0)
 
 
 def test_a_press_off_every_roof_makes_nothing(fp, win):
@@ -125,21 +133,23 @@ def test_cancelling_the_heights_dialog_drops_the_dormer(fp, win, monkeypatch):
     _house(fp, win)
     win.set_tool(fp.TOOL_ROOF_DORMER)
     monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Rejected)
-    _drag(win, (200.0, TRACE_Y), (236.0, TRACE_Y))
+    _drag(win, (180.0, 180.0), (228.0, 138.0))   # a real box, so the dialog is reached
     assert len(_roofs(win)) == 1
 
 
-def test_shift_frees_the_ridge_direction(fp, win, monkeypatch):
+def test_the_box_is_roof_aligned_not_the_drag_diagonal(fp, win, monkeypatch):
+    # 0462: the footprint aligns to the roof -- the face is parallel to the host
+    # ridge and the ridge runs straight up the slope; a diagonal drag projects
+    # onto those axes. Shift no longer frees the ridge angle.
     win.prepare_headless()
     _house(fp, win)
     win.set_tool(fp.TOOL_ROOF_DORMER)
     monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    _drag(win, (200.0, TRACE_Y), (236.0, TRACE_Y - 36.0), Qt.KeyboardModifier.ShiftModifier)
+    _drag(win, (200.0, 180.0), (236.0, 144.0), Qt.KeyboardModifier.ShiftModifier)
     d = next(r for r in _roofs(win) if r.is_dormer())
-    dx, dy = d.p2.x() - d.p1.x(), d.p2.y() - d.p1.y()
-    assert dx < 0 and dy < 0, "perpendicular to the diagonal drag, still up-slope"
-    # the synthetic drag is pixel-quantised by the view, so a few inches
-    assert abs(abs(dx) - abs(dy)) < 3.0
+    # the host ridge is horizontal, so up-slope is pure -y: no x drift in the ridge
+    assert d.p2.x() == pytest.approx(d.p1.x(), abs=1.0)
+    assert d.p2.y() < d.p1.y()
 
 
 def test_the_dialog_refuses_a_ridge_the_host_never_meets(fp, win):

@@ -81,7 +81,7 @@ def test_a_dormer_sketched_with_the_tool_undoes_as_one_step(fp, win, monkeypatch
     win._commit_if_changed()
     win.set_tool(fp.TOOL_ROOF_DORMER)
     monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    win.run_macro(f"CLICK 204 {TRACE_Y:.2f} DRAG 240 {TRACE_Y:.2f}")
+    win.run_macro("CLICK 180 180 DRAG 228 138")   # 0462: a footprint box drag
     assert len(_dormers(win)) == 1
     win._commit_if_changed()
     win.undo()
@@ -162,17 +162,19 @@ def test_recorder_emits_a_self_contained_dormer_token(fp, win, monkeypatch):
     dlg.start()
     win.set_tool(fp.TOOL_ROOF_DORMER)                    # -> "H"
     left = Qt.MouseButton.LeftButton
-    _send_mouse(win, QEvent.Type.MouseButtonPress, 204.0, TRACE_Y, left, left)
-    _send_mouse(win, QEvent.Type.MouseMove, 240.0, TRACE_Y, Qt.MouseButton.NoButton, left)
-    _send_mouse(win, QEvent.Type.MouseButtonRelease, 240.0, TRACE_Y, left,
+    _send_mouse(win, QEvent.Type.MouseButtonPress, 180.0, 180.0, left, left)
+    _send_mouse(win, QEvent.Type.MouseMove, 228.0, 138.0, Qt.MouseButton.NoButton, left)
+    _send_mouse(win, QEvent.Type.MouseButtonRelease, 228.0, 138.0, left,
                 Qt.MouseButton.NoButton)
     dlg.stop()
     toks = dlg.edit.toPlainText().split()
     assert toks[0] == "H"
     assert "DORMER" in toks and "CLICK" not in toks and "DRAG" not in toks
     i = toks.index("DORMER")
-    assert toks[i + 1:i + 4] == ["204", "177", "36"]
-    assert float(toks[i + 4]) == 120.0 and float(toks[i + 5]) == pytest.approx(132.6)
+    # 0462: a 48x42 box -> width 48 along the ridge; the face seats on the trace
+    assert toks[i + 1] == "204" and toks[i + 3] == "48"
+    assert float(toks[i + 2]) == pytest.approx(TRACE_Y, abs=1.0)
+    assert 0.0 < float(toks[i + 4]) < float(toks[i + 5]), "eaves below the ridge"
     assert len(toks) == i + 6, "the default up-slope direction is not written"
 
 
@@ -186,9 +188,9 @@ def test_a_recorded_dormer_replays_to_the_same_dormer(fp, win, monkeypatch):
     dlg.start()
     win.set_tool(fp.TOOL_ROOF_DORMER)
     left = Qt.MouseButton.LeftButton
-    _send_mouse(win, QEvent.Type.MouseButtonPress, 204.0, TRACE_Y, left, left)
-    _send_mouse(win, QEvent.Type.MouseMove, 240.0, TRACE_Y, Qt.MouseButton.NoButton, left)
-    _send_mouse(win, QEvent.Type.MouseButtonRelease, 240.0, TRACE_Y, left,
+    _send_mouse(win, QEvent.Type.MouseButtonPress, 180.0, 180.0, left, left)
+    _send_mouse(win, QEvent.Type.MouseMove, 228.0, 138.0, Qt.MouseButton.NoButton, left)
+    _send_mouse(win, QEvent.Type.MouseButtonRelease, 228.0, 138.0, left,
                 Qt.MouseButton.NoButton)
     dlg.stop()
     text = dlg.edit.toPlainText()

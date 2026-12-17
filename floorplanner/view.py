@@ -789,17 +789,17 @@ class PlanView(QGraphicsView):
                         self._build_dormer_auto(host, wall_snap(sp))
                         e.accept()
                         return
-                    tol = max(12.0, 20.0 / max(self.transform().m11(), 1e-6))
-                    p = snap_to_trace(self.scene(), host, sp, tol) or wall_snap(sp)
-                    d = upslope_direction(host, p)
-                    if d is None:
+                    p = wall_snap(sp)                 # the box's anchor corner, on the grid
+                    u = upslope_direction(host, p)
+                    if u is None:
                         self.win.status("Dormer: press on a roof SLOPE, not "
                                         "on the ridge line.")
                         e.accept()
                         return
+                    ax, ay, _, _ = host._axis()       # ALONG the ridge = the width axis
                     eaves_h, slope = dormer_defaults(self.scene(), host, p, active_floor())
-                    item = RoofItem(p, QPointF(p.x() + d[0] * MIN_RIDGE_LEN_IN,
-                                               p.y() + d[1] * MIN_RIDGE_LEN_IN),
+                    item = RoofItem(p, QPointF(p.x() + u[0] * MIN_RIDGE_LEN_IN,
+                                               p.y() + u[1] * MIN_RIDGE_LEN_IN),
                                     eaves_h_in=eaves_h,
                                     ridge_h_in=eaves_h + DORMER_MIN_SPAN_IN * slope,
                                     overhang_in=0.0, gable=[True, True],
@@ -813,8 +813,15 @@ class PlanView(QGraphicsView):
                     self.scene().addItem(item)
                     self._temp_dormer = item
                     self._dormer_dragged = False
-                    self._dormer_face, self._dormer_dir = p, d
-                    self._dormer_slope = slope
+                    # 0462 (Patrick 2026-12-17): the press is ONE corner of the
+                    # dormer's footprint BOX; the drag sets the opposite corner.
+                    # Width runs along the ridge, depth up the slope, and the apex
+                    # is nailed to the host surface so the dormer always stands
+                    # (see mouseMoveEvent's dormer branch).
+                    self._dormer_start = p
+                    self._dormer_host = host
+                    self._dormer_up = u               # up-slope unit (perp to the ridge)
+                    self._dormer_across = (ax, ay)    # along-ridge unit (the width axis)
                     e.accept()
                     return
             if tool == TOOL_ROOF_RIDGE:
@@ -1017,31 +1024,50 @@ class PlanView(QGraphicsView):
             return
 
         if self._temp_dormer is not None:
-            # R5b: the drag runs ALONG the face and sets the width, both
-            # sides equal about the face point, landing on the grid
-            # (0070-ruling.md sec3's class); Shift frees the ridge
-            # direction (perpendicular to the drag, still up-slope). The
-            # ridge follows the host's pitch; the back end derives itself
-            # in rebuild.
+            # 0462 (Patrick 2026-12-17): the drag is the dormer's footprint BOX.
+            # Its extent ALONG the host ridge is the width; its extent UP the
+            # slope is the depth, from the face (the box's down-slope edge) to the
+            # apex (its up-slope edge), whose point is NAILED to the host surface
+            # so the dormer always stands. Both land on the grid; the apex is
+            # clamped so it never climbs past the host ridge.
+            from floorplanner.roofclip import Pt, surface_height  # late: cycle guard
             item = self._temp_dormer
-            f = self._dormer_face
-            vx, vy = sp.x() - f.x(), sp.y() - f.y()
-            dx, dy = self._dormer_dir
-            if e.modifiers() & Qt.KeyboardModifier.ShiftModifier \
-                    and math.hypot(vx, vy) > 1e-6:
-                ln = math.hypot(vx, vy)
-                cx, cy = -vy / ln, vx / ln
-                if cx * dx + cy * dy < 0:
-                    cx, cy = -cx, -cy
-                dx, dy = cx, cy
-            half = abs(vx * (-dy) + vy * dx) / 2.0
-            half = max(DORMER_MIN_SPAN_IN, wall_snap_len(half))
-            if half > DORMER_MIN_SPAN_IN + 1e-6:
+            host = self._dormer_host
+            P0 = self._dormer_start
+            ux, uy = self._dormer_up
+            ax, ay = self._dormer_across
+            vx, vy = sp.x() - P0.x(), sp.y() - P0.y()
+            du = vx * ux + vy * uy            # up-slope component (signed)
+            da = vx * ax + vy * ay            # along-ridge component (signed)
+            depth = wall_snap_len(abs(du))
+            width = wall_snap_len(abs(da))
+            half = max(width / 2.0, DORMER_MIN_SPAN_IN)
+            # the face is the box's DOWN-slope edge, the apex its UP-slope edge,
+            # centred across; the drag direction decides which side of P0 they lie
+            face_off = min(0.0, du)           # most down-slope u-offset from P0
+            _, _, nx, ny = host._axis()
+            from_ridge = abs((P0.x() - host.p1.x()) * nx + (P0.y() - host.p1.y()) * ny)
+            apex_off = min(face_off + depth, from_ridge - DORMER_MIN_SPAN_IN)
+            depth = max(DORMER_MIN_SPAN_IN, apex_off - face_off)
+            if depth > DORMER_MIN_SPAN_IN + 1e-6 and width > 2 * DORMER_MIN_SPAN_IN + 1e-6:
                 self._dormer_dragged = True
+            across = half if da >= 0 else -half
+            face = QPointF(P0.x() + ux * face_off + ax * across,
+                           P0.y() + uy * face_off + ay * across)
+            # seat the face on the host's clip trace when it is near it (the
+            # dormer's down-slope edge sits on the roof's placement line); the
+            # apex stays nailed to the host surface regardless
+            tol = max(12.0, 20.0 / max(self.transform().m11(), 1e-6))
+            face = snap_to_trace(self.scene(), host, face, tol) or face
+            apex = QPointF(P0.x() + ux * apex_off + ax * across,
+                           P0.y() + uy * apex_off + ay * across)
+            ridge_h = surface_height(host, Pt(apex.x(), apex.y()))
+            eaves_h = min(dormer_defaults(self.scene(), host, face, active_floor())[0],
+                          ridge_h - DORMER_MIN_SPAN_IN)
             item.span_in = half
-            item.ridge_h_in = item.eaves_h_in + half * self._dormer_slope
-            item.set_ridge(f, QPointF(f.x() + dx * MIN_RIDGE_LEN_IN,
-                                      f.y() + dy * MIN_RIDGE_LEN_IN))
+            item.eaves_h_in = eaves_h
+            item.ridge_h_in = ridge_h
+            item.set_ridge(face, apex)        # p1=face, p2=apex; rebuild derives the rest
             e.accept()
             return
 
@@ -1212,8 +1238,8 @@ class PlanView(QGraphicsView):
             if not self._dormer_dragged:
                 self.scene().removeItem(item)
                 hold_roof_clips(self.scene(), False)
-                self.win.status("Dormer too narrow; drag along the trace to "
-                                "set its width.")
+                self.win.status("Dormer too small; drag a box on one roof "
+                                "plane to set its width and depth.")
             else:
                 hold_roof_clips(self.scene(), False)
                 self.win.finish_roof_dormer(item)
