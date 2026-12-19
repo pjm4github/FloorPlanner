@@ -1599,13 +1599,22 @@ class _WallElevationCanvas(QWidget):
             return base_y - (z - datum) * scale
 
         # the pieces (far -> near): each a white polygon that occludes what is
-        # behind it, with its openings drawn over it.
+        # behind it. The SOLID forms are painted first, in full.
         white = QColor(255, 255, 255)
         for pc in pieces:
             poly = QPolygonF([QPointF(X(u), Y(z)) for u, z in pc["outline"]])
             p.setBrush(white)
             p.setPen(QPen(self._OUTLINE, 1.2))
             p.drawPolygon(poly)
+
+        # 0465 (Patrick 2026-12-18): EVERY opening is then drawn over ALL the
+        # piece polygons, far -> near, so a wall or roof polygon drawn later in
+        # the painter order can no longer bury a window/door that sits on a
+        # near-coplanar facade wall -- two overlapping exterior walls (one of
+        # them opening-less), or the gable-end wall under its own roof, used to
+        # swallow the opening. `pieces` is already far -> near, so iterating it
+        # keeps each opening in its wall's depth order.
+        for pc in pieces:
             for o in pc.get("openings", []):
                 c_in = 0.5 * (float(o["x0"]) + float(o["x1"]))
                 self._draw_opening_simple(

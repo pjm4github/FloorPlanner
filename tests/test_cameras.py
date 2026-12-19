@@ -492,6 +492,95 @@ def test_the_house_side_draws_gable_triangle_windows(fp, scene):
         set_floor_state(active=saved_active, elevations=saved_elevs)
 
 
+def test_a_dormer_draws_a_face_wall_not_a_floating_triangle(fp, scene):
+    """0465 (Patrick 2026-12-18): a camera-facing dormer draws its FACE as a
+    pentagon -- a face WALL rising from the host roof surface up to the eaves,
+    the gable above to the ridge -- so it stacks on the roof as the 3D does. The
+    bug drew only the floating gable triangle (its base at the eaves, no wall
+    below). The regression: the dormer piece reaches BELOW its eaves."""
+    from floorplanner.config import active_floor, floor_elevation, floor_elevations
+    from floorplanner.config import set_floor_state
+    from floorplanner.roofs import RoofItem
+    from floorplanner.parametric import dormer_geometry as dg
+    saved_active, saved_elevs = active_floor(), floor_elevations()
+    try:
+        _two_storey_house(fp, scene)
+        # build on the host's own level so its state reads against the host datum
+        set_floor_state(active="L2", elevations={"L1": 0.0, "L2": 108.0})
+        host = next(it for it in scene.items() if isinstance(it, RoofItem))
+        p = dict(dg.STATE_DEFAULTS)
+        p.update(form="gable", span_left_in=40.0, span_right_in=40.0,
+                 depth_in=60.0, pitch_12=9.0, eaves_h_in=150.0, anchored=True)
+        d = RoofItem.parametric_dormer(QPointF(250, 80), 180.0, p, host, "L2")
+        scene.addItem(d)
+        cam = CameraItem(QPointF(150, -120), rotation=90.0, floor="L1",
+                         show_house_side=True)                 # aimed at the gable end
+        scene.addItem(cam)
+        e = cam.elevation()
+        assert e["mode"] == "house_elev"
+        dpieces = [pc for pc in e["pieces"]
+                   if pc["kind"] == "roof" and pc.get("dormer")]
+        assert len(dpieces) == 1, "exactly the one camera-facing dormer face"
+        face = dpieces[0]
+        eaves_abs = floor_elevation("L2") + d.eaves_h_in
+        ridge_abs = floor_elevation("L2") + d.ridge_h_in
+        zs = [z for _u, z in face["outline"]]
+        assert len(face["outline"]) >= 5, "a pentagon, not a 3-point triangle"
+        assert min(zs) < eaves_abs - 5.0, (
+            "the face wall reaches below the eaves", min(zs), eaves_abs)
+        assert max(zs) == pytest.approx(ridge_abs, abs=1.0), "apex at the ridge"
+    finally:
+        set_floor_state(active=saved_active, elevations=saved_elevs)
+
+
+def test_walls_behind_an_exterior_room_are_drawn(fp, scene):
+    """0465 (Patrick 2026-12-18): an EXTERIOR room (a porch, a deck) is OPEN AIR,
+    not a blocker -- a house wall standing behind an open porch is seen in the
+    front elevation, its window drawn under the porch roof, as in the 3D. The
+    bug dropped the wall because the porch counted as a room on the camera side.
+    A true interior room on the camera side still buries the wall."""
+
+    def w(a, b):
+        wi = WallItem(QPointF(*a), QPointF(*b), "exterior")
+        wi.floor = DEFAULT_FLOOR
+        scene.addItem(wi)
+        return wi
+
+    # two stacked boxes sharing the y=0 wall: a DEN room (y 0..100) with a window
+    # in its front (y=0) wall, and a PORCH strip in front of it (y -60..0).
+    shared = w((0, 0), (180, 0))
+    w((0, 100), (180, 100))
+    w((0, -60), (180, -60))
+    w((0, -60), (0, 100))
+    w((180, -60), (180, 100))
+    shared.openings.append(fp.OpeningItem(shared, "window", "3030", 90.0))
+    fp.rebuild_all_walls(scene)
+    den = fp.detect_room(scene, QPointF(90, 50))
+    porch = fp.detect_room(scene, QPointF(90, -30))
+    assert den is not None and porch is not None
+    rden = fp.RoomItem(fp.unique_room_name(scene, "DEN"), QPointF(90, 50),
+                       den[0], den[1], corners=den[2])
+    rden.category = "interior"
+    scene.addItem(rden)
+    fp.bind_room_walls(scene, rden)
+    rpor = fp.RoomItem(fp.unique_room_name(scene, "PORCH"), QPointF(90, -30),
+                       porch[0], porch[1], corners=porch[2])
+    rpor.category = "exterior"
+    scene.addItem(rpor)
+    fp.bind_room_walls(scene, rpor)
+
+    cam = CameraItem(QPointF(90, -120), rotation=90.0, floor=DEFAULT_FLOOR,
+                     show_house_side=True)
+    scene.addItem(cam)
+    assert cam._interior_room_at(QPointF(90, -30), DEFAULT_FLOOR) is None
+    assert cam._interior_room_at(QPointF(90, 50), DEFAULT_FLOOR) is rden
+    e = cam.elevation()
+    assert e is not None and e["mode"] == "house_elev"
+    wins = [o for pc in e["pieces"] if pc["kind"] == "wall"
+            for o in pc.get("openings", []) if o.get("kind") == "window"]
+    assert wins, "the window on the wall behind the porch is drawn"
+
+
 def test_a_roof_overhang_is_its_own_geometry_and_degeneracy_is_guarded(fp, scene):
     """0318 tweak: the elevation eave overhang is the roof's OWN parameters --
     `overhang_in` * the true slope -- not a drawn-in constant. A roof that stores

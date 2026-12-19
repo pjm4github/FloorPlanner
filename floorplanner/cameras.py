@@ -572,6 +572,16 @@ class CameraItem(QGraphicsItem):
                 return it
         return None
 
+    def _interior_room_at(self, p: QPointF, floor=None):
+        """`_room_at`, but an EXTERIOR room (a porch, a deck, a paving/site room)
+        counts as OPEN AIR and returns None -- so the house-side elevation treats
+        it as yard, not as a blocker, and draws the walls that stand behind it
+        (0465). A room with no category (test rooms) is interior."""
+        r = self._room_at(p, floor)
+        if r is not None and getattr(r, "category", None) in ("exterior", "site"):
+            return None
+        return r
+
     @staticmethod
     def _ceiling_of(room) -> float:
         """A room's ceiling height, or the standard ceiling when it names none."""
@@ -677,8 +687,15 @@ class CameraItem(QGraphicsItem):
             eps = 4.0
             op = QPointF(mx + nx * eps, my + ny * eps)
             ip = QPointF(mx - nx * eps, my - ny * eps)
-            if not (self._room_at(op, it.floor) is None
-                    and self._room_at(ip, it.floor) is not None):
+            # 0465 (Patrick 2026-12-18): the camera-side test treats an EXTERIOR
+            # room (a PORCH, a DECK, a paving/site room) as OPEN AIR, not as a
+            # blocker. A house wall that stands behind an open covered porch is
+            # seen in the front elevation -- its windows and doors show under the
+            # porch roof, as in the 3D -- so an exterior room on the camera side
+            # no longer drops it. A true interior room on the camera side still
+            # does (that wall is buried inside the house).
+            if not (self._interior_room_at(op, it.floor) is None
+                    and self._interior_room_at(ip, it.floor) is not None):
                 continue
             rec = self._face_record(it, dx, dy)
             if rec is not None:
@@ -839,7 +856,45 @@ class CameraItem(QGraphicsItem):
                 nface = face_outward_normal([ll1, qq1, rr1], cen)
                 if nface[0] * fwd[0] + nface[1] * fwd[1] + nface[2] * fwd[2] >= -1e-6:
                     continue                               # a rear dormer
+                # 0465 (Patrick 2026-12-18): the dormer's camera-facing FACE is
+                # drawn as ONE pentagon -- the face WALL rising from the HOST roof
+                # surface up to the eaves, with the gable above it to the ridge
+                # apex -- so it stacks on the roof the way the 3D does. The old
+                # path drew only the floating gable triangle (no face wall, its
+                # base widened by the eave overhang), which hung above the roof.
+                lines = (r._dormer_wall_lines()
+                         if hasattr(r, "_dormer_wall_lines") else None)
+                if lines:
+                    fa, fb = lines[0]                      # the face line (span width)
+                    ua, ub = pt_u(fa.x(), fa.y()), pt_u(fb.x(), fb.y())
+                    if abs(ua - ub) >= 1.0:
+                        host = getattr(r, "host", None)
+                        # the face-wall base follows the HOST roof surface across
+                        # the face (the 3D face "climbs up from the roof"); off
+                        # the host it falls back to the storey floor it sits over.
+                        za = (self._roof_surface_z(host, fa.x(), fa.y())
+                              if host is not None else None)
+                        zb = (self._roof_surface_z(host, fb.x(), fb.y())
+                              if host is not None else None)
+                        if za is None or zb is None:
+                            known = za if za is not None else zb
+                            if known is None:
+                                known = min(ez - 1.0,
+                                            datum + float(r.dormer_sill_floor_in()))
+                            za = known if za is None else za
+                            zb = known if zb is None else zb
+                        za, zb = min(za, ez), min(zb, ez)  # never an inverted wall
+                        if getattr(r, "form", "gable") == "shed":
+                            outline = [(ua, za), (ub, zb), (ub, rz), (ua, rz)]
+                        else:
+                            apex_u = pt_u(r.p1.x(), r.p1.y())   # ridge over the face
+                            outline = [(ua, za), (ub, zb), (ub, ez),
+                                       (apex_u, rz), (ua, ez)]
+                        depth = min(pt_depth(fa.x(), fa.y()), pt_depth(fb.x(), fb.y()))
+                        pieces.append({"kind": "roof", "depth": depth,
+                                       "outline": outline, "dormer": True})
                 dormer_windows.extend(self._dormer_face_windows(r, pt_u))
+                continue
             faces = [[ll1, ll2, rr2, rr1], [qq1, qq2, rr2, rr1]]
             if gable[0]:
                 faces.append([ll1, qq1, rr1])
