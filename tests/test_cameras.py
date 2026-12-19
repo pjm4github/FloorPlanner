@@ -533,6 +533,46 @@ def test_a_dormer_draws_a_face_wall_not_a_floating_triangle(fp, scene):
         set_floor_state(active=saved_active, elevations=saved_elevs)
 
 
+def test_a_shed_dormer_draws_a_face_under_its_own_roof(fp, scene):
+    """0467 (Patrick 2026-12-19): a SHED dormer draws a face WALL (host surface
+    up to the eaves, carrying its windows) UNDER a separate shed ROOF band
+    (eaves -> ridge), as the 3D shows it. The bug drew one flat panel to the
+    ridge, so the windows had no roof above them. The regression: two dormer
+    pieces, the face capped at the eaves and the roof spanning eaves -> ridge."""
+    from floorplanner.config import active_floor, floor_elevation, floor_elevations
+    from floorplanner.config import set_floor_state
+    from floorplanner.roofs import RoofItem
+    from floorplanner.parametric import dormer_geometry as dg
+    saved_active, saved_elevs = active_floor(), floor_elevations()
+    try:
+        _two_storey_house(fp, scene)
+        set_floor_state(active="L2", elevations={"L1": 0.0, "L2": 108.0})
+        host = next(it for it in scene.items() if isinstance(it, RoofItem))
+        p = dict(dg.STATE_DEFAULTS)
+        p.update(form="shed", span_left_in=40.0, span_right_in=40.0,
+                 depth_in=60.0, pitch_12=4.0, eaves_h_in=150.0, anchored=True)
+        d = RoofItem.parametric_dormer(QPointF(250, 80), 180.0, p, host, "L2")
+        scene.addItem(d)
+        cam = CameraItem(QPointF(150, -120), rotation=90.0, floor="L1",
+                         show_house_side=True)
+        scene.addItem(cam)
+        e = cam.elevation()
+        dpieces = [pc for pc in e["pieces"]
+                   if pc["kind"] == "roof" and pc.get("dormer")]
+        assert len(dpieces) == 2, "a face wall AND a shed roof over it"
+        eaves_abs = floor_elevation("L2") + d.eaves_h_in
+        ridge_abs = floor_elevation("L2") + d.ridge_h_in
+        spans = sorted((min(z for _u, z in pc["outline"]),
+                        max(z for _u, z in pc["outline"])) for pc in dpieces)
+        face, roof = spans[0], spans[1]
+        assert face[0] < eaves_abs - 5.0, "the face reaches below the eaves"
+        assert face[1] == pytest.approx(eaves_abs, abs=1.0), "face capped at eaves"
+        assert roof[0] == pytest.approx(eaves_abs, abs=1.0), "roof starts at eaves"
+        assert roof[1] == pytest.approx(ridge_abs, abs=1.0), "roof up to the ridge"
+    finally:
+        set_floor_state(active=saved_active, elevations=saved_elevs)
+
+
 def test_walls_behind_an_exterior_room_are_drawn(fp, scene):
     """0465 (Patrick 2026-12-18): an EXTERIOR room (a porch, a deck) is OPEN AIR,
     not a blocker -- a house wall standing behind an open porch is seen in the
