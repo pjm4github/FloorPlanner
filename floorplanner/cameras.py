@@ -655,6 +655,22 @@ class CameraItem(QGraphicsItem):
         def pt_depth(x, y):                                # distance in FRONT (+ ahead)
             return (x - cx) * dx + (y - cy) * dy
 
+        def depth_plane(samples):
+            # Fit depth = A*u + B*z + C over a piece from 3 (u, z, depth)
+            # samples so the compositor can ask each piece's depth at ANY screen
+            # point, not just a single nearest-edge scalar. A vertical wall gives
+            # B=0 (depth independent of height); a camera-facing gable end gives
+            # A=B=0 (one constant depth); a slope varies in both. Degenerate
+            # (collinear u,z) falls back to the mean depth -- a flat plane.
+            (u1, z1, d1), (u2, z2, d2), (u3, z3, d3) = samples
+            det = (u2 - u1) * (z3 - z1) - (u3 - u1) * (z2 - z1)
+            if abs(det) < 1e-6:
+                return (0.0, 0.0, (d1 + d2 + d3) / 3.0)
+            a = ((d2 - d1) * (z3 - z1) - (d3 - d1) * (z2 - z1)) / det
+            b = ((u2 - u1) * (d3 - d1) - (u3 - u1) * (d2 - d1)) / det
+            c = d1 - a * u1 - b * z1
+            return (a, b, c)
+
         def is_face(a, b):                                 # runs across the view
             L = math.hypot(b.x() - a.x(), b.y() - a.y())
             if L < 1e-6:
@@ -672,7 +688,7 @@ class CameraItem(QGraphicsItem):
         front = []
         for it in sc.items():
             if (not isinstance(it, WallItem) or sip.isdeleted(it)
-                    or getattr(it, "wall_type", "") not in ("exterior", "dormer")):
+                    or getattr(it, "wall_type", "") != "exterior"):
                 continue
             a, b = it.p1, it.p2
             L = math.hypot(b.x() - a.x(), b.y() - a.y())
@@ -714,7 +730,6 @@ class CameraItem(QGraphicsItem):
                 rr = it.as_camera_roof()
                 if rr is not None:
                     roofs.append(rr)
-        main_roofs = [r for r in roofs if not r.is_dormer()]  # these clip the walls
         ext_walls = [it for it in sc.items() if isinstance(it, WallItem)
                      and not sip.isdeleted(it)
                      and getattr(it, "wall_type", "") in ("exterior", "dormer")]
@@ -755,7 +770,7 @@ class CameraItem(QGraphicsItem):
             for i in range(samples + 1):
                 t = i / samples
                 x, y = a.x() + t * (b.x() - a.x()), a.y() + t * (b.y() - a.y())
-                cand = [z for r in main_roofs
+                cand = [z for r in roofs
                         if (z := self._roof_surface_z(r, x, y)) is not None
                         and z > base + 1.0]
                 top = min([above] + cand)
@@ -783,8 +798,11 @@ class CameraItem(QGraphicsItem):
                     sill = base
                 ops.append({"x0": uc - ww / 2.0, "x1": uc + ww / 2.0,
                             "sill": sill, "head": sill + hh, "kind": kind})
+            da, db = pt_depth(a.x(), a.y()), pt_depth(b.x(), b.y())
             pieces.append({"kind": "wall",
-                           "depth": min(pt_depth(a.x(), a.y()), pt_depth(b.x(), b.y())),
+                           "depth": min(da, db),
+                           "dplane": depth_plane([(ua, base, da), (ub, base, db),
+                                                  (ua, base + 100.0, da)]),
                            "outline": outline, "openings": ops,
                            "wall_type": getattr(w, "wall_type", "exterior")})
 
@@ -849,51 +867,70 @@ class CameraItem(QGraphicsItem):
             allp = [ll1, ll2, qq1, qq2, rr1, rr2]
             cen = (sum(q[0] for q in allp) / 6.0, sum(q[1] for q in allp) / 6.0,
                    sum(q[2] for q in allp) / 6.0)
-            # his tweak: a REAR dormer (its FACE gable, end 0, turned away from the
-            # camera) is on the back of the house -- drop it whole, windows and all,
-            # so it never bleeds onto the front elevation.
+            # A DORMER draws its camera-facing FACE as one pentagon (gable) or
+            # flat-topped panel (shed) -- the face WALL rising from the HOST roof
+            # surface up to the eaves, the roof above it to the ridge -- so it
+            # stacks on the roof the way the 3D does (0465, Patrick 2026-12-18).
+            # The face is the dormer wall that RUNS ACROSS the view AND faces the
+            # camera (stepping OUTWARD from the dormer centre goes nearer): for a
+            # gable dormer that is its gable end, for a shed dormer on a
+            # side-facing slope it is the shed's front edge, not the edge-on side
+            # that `lines[0]` happens to be (0466 -- the dropped garage shed
+            # dormer, Patrick 2026-12-19). No such face -> a rear/edge-on dormer,
+            # dropped whole so it never bleeds onto the front.
             if r.is_dormer():
-                nface = face_outward_normal([ll1, qq1, rr1], cen)
-                if nface[0] * fwd[0] + nface[1] * fwd[1] + nface[2] * fwd[2] >= -1e-6:
-                    continue                               # a rear dormer
-                # 0465 (Patrick 2026-12-18): the dormer's camera-facing FACE is
-                # drawn as ONE pentagon -- the face WALL rising from the HOST roof
-                # surface up to the eaves, with the gable above it to the ridge
-                # apex -- so it stacks on the roof the way the 3D does. The old
-                # path drew only the floating gable triangle (no face wall, its
-                # base widened by the eave overhang), which hung above the roof.
                 lines = (r._dormer_wall_lines()
-                         if hasattr(r, "_dormer_wall_lines") else None)
-                if lines:
-                    fa, fb = lines[0]                      # the face line (span width)
-                    ua, ub = pt_u(fa.x(), fa.y()), pt_u(fb.x(), fb.y())
-                    if abs(ua - ub) >= 1.0:
-                        host = getattr(r, "host", None)
-                        # the face-wall base follows the HOST roof surface across
-                        # the face (the 3D face "climbs up from the roof"); off
-                        # the host it falls back to the storey floor it sits over.
-                        za = (self._roof_surface_z(host, fa.x(), fa.y())
-                              if host is not None else None)
-                        zb = (self._roof_surface_z(host, fb.x(), fb.y())
-                              if host is not None else None)
-                        if za is None or zb is None:
-                            known = za if za is not None else zb
-                            if known is None:
-                                known = min(ez - 1.0,
-                                            datum + float(r.dormer_sill_floor_in()))
-                            za = known if za is None else za
-                            zb = known if zb is None else zb
-                        za, zb = min(za, ez), min(zb, ez)  # never an inverted wall
-                        if getattr(r, "form", "gable") == "shed":
-                            outline = [(ua, za), (ub, zb), (ub, rz), (ua, rz)]
-                        else:
-                            apex_u = pt_u(r.p1.x(), r.p1.y())   # ridge over the face
-                            outline = [(ua, za), (ub, zb), (ub, ez),
-                                       (apex_u, rz), (ua, ez)]
-                        depth = min(pt_depth(fa.x(), fa.y()), pt_depth(fb.x(), fb.y()))
-                        pieces.append({"kind": "roof", "depth": depth,
-                                       "outline": outline, "dormer": True})
+                         if hasattr(r, "_dormer_wall_lines") else None) or []
+                face, best = None, 1e-6
+                for la, lb in lines:
+                    if not is_face(la, lb):
+                        continue                           # runs along the view
+                    mx, my = 0.5 * (la.x() + lb.x()), 0.5 * (la.y() + lb.y())
+                    ll = math.hypot(lb.x() - la.x(), lb.y() - la.y())
+                    if ll < 1e-6:
+                        continue
+                    nx, ny = -(lb.y() - la.y()) / ll, (lb.x() - la.x()) / ll
+                    if nx * (mx - cen[0]) + ny * (my - cen[1]) < 0:
+                        nx, ny = -nx, -ny                  # orient OUTWARD
+                    toward = pt_depth(mx, my) - pt_depth(mx + nx, my + ny)
+                    if toward > best:                      # outward -> nearer camera
+                        best, face = toward, (la, lb)
+                if face is None:
+                    continue                               # rear / edge-on -> drop
+                fa, fb = face
+                ua, ub = pt_u(fa.x(), fa.y()), pt_u(fb.x(), fb.y())
+                if abs(ua - ub) >= 1.0:
+                    host = getattr(r, "host", None)
+                    # the face-wall base follows the HOST roof surface across the
+                    # face (the 3D face "climbs up from the roof"); off the host it
+                    # falls back to the storey floor it sits over.
+                    za = (self._roof_surface_z(host, fa.x(), fa.y())
+                          if host is not None else None)
+                    zb = (self._roof_surface_z(host, fb.x(), fb.y())
+                          if host is not None else None)
+                    if za is None or zb is None:
+                        known = za if za is not None else zb
+                        if known is None:
+                            known = min(ez - 1.0,
+                                        datum + float(r.dormer_sill_floor_in()))
+                        za = known if za is None else za
+                        zb = known if zb is None else zb
+                    za, zb = min(za, ez), min(zb, ez)      # never an inverted wall
+                    if getattr(r, "form", "gable") == "shed":
+                        outline = [(ua, za), (ub, zb), (ub, rz), (ua, rz)]
+                    else:
+                        apex_u = pt_u(r.p1.x(), r.p1.y())  # ridge over the face
+                        outline = [(ua, za), (ub, zb), (ub, ez),
+                                   (apex_u, rz), (ua, ez)]
+                    dfa, dfb = pt_depth(fa.x(), fa.y()), pt_depth(fb.x(), fb.y())
+                    pieces.append({"kind": "roof", "depth": min(dfa, dfb),
+                                   "dplane": depth_plane([(ua, za, dfa),
+                                                          (ub, zb, dfb),
+                                                          (ua, za + 100.0, dfa)]),
+                                   "outline": outline, "dormer": True})
                 dormer_windows.extend(self._dormer_face_windows(r, pt_u))
+                dormer_windows.extend(
+                    self._dormer_face_wall_glass(ext_walls, fa, fb, pt_u))
                 continue
             faces = [[ll1, ll2, rr2, rr1], [qq1, qq2, rr2, rr1]]
             if gable[0]:
@@ -908,10 +945,16 @@ class CameraItem(QGraphicsItem):
                 us = [p[0] for p in uz]
                 if max(us) - min(us) < 24.0:               # an edge-on gable sliver
                     continue
-                # sort by the NEAREST edge, so a roof that comes forward (a wing,
-                # a garage) stacks IN FRONT of a roof set further back behind it.
-                depth = min(pt_depth(q[0], q[1]) for q in poly)
-                pieces.append({"kind": "roof", "depth": depth, "outline": uz,
+                # Each slope/gable carries a depth PLANE (depth over the whole
+                # (u, z) face), not just its nearest edge: a sloped roof's depth
+                # varies across the face, so the compositor can ask "which roof
+                # is nearer HERE" where two overlap instead of mis-ordering by a
+                # single edge (0466 -- the garage-in-front-of-centre bug).
+                dd = [pt_depth(q[0], q[1]) for q in poly]
+                pieces.append({"kind": "roof", "depth": min(dd), "outline": uz,
+                               "dplane": depth_plane([(uz[0][0], uz[0][1], dd[0]),
+                                                      (uz[1][0], uz[1][1], dd[1]),
+                                                      (uz[2][0], uz[2][1], dd[2])]),
                                "dormer": r.is_dormer()})
 
             # 0444: a MAIN gable roof whose gable END faces the camera shows the
@@ -929,14 +972,74 @@ class CameraItem(QGraphicsItem):
                         continue
                     dormer_windows.extend(self._gable_face_windows(r, pt_u, E))
 
-        # Far -> near by depth, BUT a dormer's own faces paint AFTER the main
-        # roofs: a dormer PROJECTS from the slope it sits on, so its gable end
-        # stands in FRONT of that roof, yet the host slope's nearest edge (its
-        # eave) can be more forward than the dormer set mid-slope -- the plain
-        # nearest-edge order would then bury the dormer behind its own host.
-        # Tiering dormers last pulls them forward to the front, matching the 3-D
-        # (Patrick, 2026-11-13: "the gable ends should be pulled forward").
-        pieces.sort(key=lambda pc: (pc.get("dormer", False), -pc["depth"]))
+        # STACK far -> near, but resolve WHICH piece is in front WHERE two
+        # overlap by comparing their depth PLANES at the overlap, not a single
+        # nearest-edge scalar (0466, Patrick 2026-12-19: "a ray projecting method
+        # can be used to stack the elevation"). A sloped roof's depth varies
+        # across its face, so the garage roof can be nearer than the centre roof
+        # at its own eave yet the centre nearer where the two actually meet; the
+        # scalar order got that backwards. For each overlapping pair we sample a
+        # point inside the intersection and let the nearer surface win there,
+        # then topologically order so every piece paints after the pieces behind
+        # it. The old (dormer-last, far-first) order seeds the walk, so pieces
+        # that don't overlap keep their proven order and cycles degrade to it.
+        def depth_at(pl, u, z):
+            return pl[0] * u + pl[1] * z + pl[2]
+
+        paths = []
+        for pc in pieces:
+            poly = QPolygonF([QPointF(u, z) for u, z in pc["outline"]])
+            pp = QPainterPath()
+            pp.addPolygon(poly)
+            pp.closeSubpath()
+            paths.append(pp)
+        n_pc = len(pieces)
+        behind = [set() for _ in range(n_pc)]        # behind[i]: paint before i
+        for i in range(n_pc):
+            pli, bri = pieces[i].get("dplane"), paths[i].boundingRect()
+            if pli is None:
+                continue
+            for j in range(i + 1, n_pc):
+                plj = pieces[j].get("dplane")
+                if plj is None or not bri.intersects(paths[j].boundingRect()):
+                    continue
+                inter = paths[i].intersected(paths[j])
+                if inter.isEmpty():
+                    continue
+                r = inter.boundingRect()
+                pt = r.center()
+                if not inter.contains(pt):                # non-convex overlap
+                    pt = next((QPointF(r.left() + fx * r.width(),
+                                       r.top() + fy * r.height())
+                               for fx in (0.5, 0.25, 0.75)
+                               for fy in (0.5, 0.25, 0.75)
+                               if inter.contains(QPointF(r.left() + fx * r.width(),
+                                                         r.top() + fy * r.height()))),
+                              pt)
+                di = depth_at(pli, pt.x(), pt.y())
+                dj = depth_at(plj, pt.x(), pt.y())
+                if abs(di - dj) < 1e-6:
+                    continue                              # coplanar -> no order
+                if di < dj:                               # i nearer -> j behind i
+                    behind[i].add(j)
+                else:
+                    behind[j].add(i)
+        order, state = [], [0] * n_pc                     # 0 new, 1 active, 2 done
+
+        def emit(i):
+            if state[i]:
+                return                                    # done, or a cycle edge
+            state[i] = 1
+            for j in behind[i]:
+                emit(j)
+            state[i] = 2
+            order.append(i)
+
+        for i in sorted(range(n_pc),
+                        key=lambda k: (pieces[k].get("dormer", False),
+                                       -pieces[k]["depth"])):
+            emit(i)
+        pieces = [pieces[i] for i in order]
 
         wall_ops = [o for pc in pieces if pc["kind"] == "wall" for o in pc["openings"]]
         all_u = ([u for pc in pieces for u, _z in pc["outline"]]
@@ -999,6 +1102,59 @@ class CameraItem(QGraphicsItem):
             hw = float(wn["w_in"]) / 2.0
             out.append((uc - hw, uc + hw, fab + wn["sill_in"], fab + wn["head_in"],
                         wn.get("kind", "window")))
+        return out
+
+    def _dormer_face_wall_glass(self, ext_walls, fa, fb, pt_u):
+        """0466: the glass on a dormer FACE wall the front gather dropped. A
+        dormer face wall with an interior room behind it is drawn by the gather
+        (its openings with it); one with NO room behind -- a garage shed dormer,
+        with no storey room under the garage roof -- fails the room-separation
+        test and is dropped, taking its windows with it. Here we pick up the
+        openings on any wall lying along this dormer's face line that the gather
+        would drop, so the dormer's windows still show. Returns
+        `(u0, u1, sill_abs, head_abs, kind)` tuples. (Patrick 2026-12-19.)"""
+        from floorplanner.model import DEFAULT_SILL_IN
+        fdx, fdy = fb.x() - fa.x(), fb.y() - fa.y()
+        flen = math.hypot(fdx, fdy)
+        if flen < 1e-6:
+            return []
+        fnx, fny = -fdy / flen, fdx / flen             # unit normal of the face
+        out = []
+        for w in ext_walls:
+            wops = [o for o in getattr(w, "openings", []) if not sip.isdeleted(o)]
+            if not wops:
+                continue
+            # the wall must lie ALONG the face line (same line, both ends on it)
+            if (abs((w.p1.x() - fa.x()) * fnx + (w.p1.y() - fa.y()) * fny) > 6.0
+                    or abs((w.p2.x() - fa.x()) * fnx + (w.p2.y() - fa.y()) * fny) > 6.0):
+                continue
+            a, b = w.p1, w.p2
+            L = math.hypot(b.x() - a.x(), b.y() - a.y())
+            if L < 1e-6:
+                continue
+            ux, uy = (b.x() - a.x()) / L, (b.y() - a.y()) / L
+            nx, ny = -(b.y() - a.y()) / L, (b.x() - a.x()) / L
+            mx, my = 0.5 * (a.x() + b.x()), 0.5 * (a.y() + b.y())
+            # skip the ones the gather already draws (an interior room behind them)
+            if (self._interior_room_at(QPointF(mx + nx * 4.0, my + ny * 4.0), w.floor)
+                    is not None
+                    or self._interior_room_at(QPointF(mx - nx * 4.0, my - ny * 4.0),
+                                              w.floor) is not None):
+                continue
+            base = float(floor_elevation(w.floor))
+            for o in wops:
+                ww = float(getattr(o, "width", 0.0) or 0.0)
+                hh = float(getattr(o, "height", 0.0) or 0.0)
+                if ww <= 0.0 or hh <= 0.0:
+                    continue
+                uc = pt_u(a.x() + ux * float(o.s), a.y() + uy * float(o.s))
+                kind = getattr(o, "kind", "window")
+                if kind == "window":
+                    s = getattr(o, "sill_in", None)
+                    sill = base + (float(s) if s is not None else DEFAULT_SILL_IN)
+                else:
+                    sill = base
+                out.append((uc - ww / 2.0, uc + ww / 2.0, sill, sill + hh, kind))
         return out
 
     @staticmethod

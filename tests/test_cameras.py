@@ -581,6 +581,38 @@ def test_walls_behind_an_exterior_room_are_drawn(fp, scene):
     assert wins, "the window on the wall behind the porch is drawn"
 
 
+def test_a_dormer_face_wall_with_no_room_behind_yields_its_glass(fp, scene):
+    """0466 (Patrick 2026-12-19): a dormer FACE wall with NO interior room behind
+    it -- a garage shed dormer, no storey room under the garage roof -- is
+    dropped by the front gather, taking its windows with it. _dormer_face_wall_
+    glass picks the openings back up off the dormer's face line so the windows
+    still show. A wall off the face line, or one the gather would draw (a room
+    behind it), is not double-collected here."""
+    def w(a, b):
+        wi = WallItem(QPointF(*a), QPointF(*b), "exterior")
+        wi.floor = DEFAULT_FLOOR
+        scene.addItem(wi)
+        return wi
+
+    face = w((0, 0), (180, 0))                     # the shed-dormer face, no room
+    for s in (30.0, 90.0, 150.0):
+        face.openings.append(fp.OpeningItem(face, "window", "2030", s))
+    off = w((0, 400), (180, 400))                  # a wall OFF the face line
+    off.openings.append(fp.OpeningItem(off, "window", "3030", 90.0))
+    fp.rebuild_all_walls(scene)
+    cam = CameraItem(QPointF(90, -120), rotation=90.0, floor=DEFAULT_FLOOR,
+                     show_house_side=True)
+    scene.addItem(cam)
+    ext = [it for it in scene.items() if isinstance(it, WallItem)]
+    glass = cam._dormer_face_wall_glass(ext, QPointF(0, 0), QPointF(180, 0),
+                                        lambda x, _y: x)
+    assert len(glass) == 3, ("the three face windows, none off-line", glass)
+    for u0, u1, sill, head, kind in glass:
+        assert kind == "window" and u1 > u0 and head > sill
+    centres = sorted(round((u0 + u1) / 2.0) for u0, u1, *_ in glass)
+    assert centres == [30, 90, 150], centres
+
+
 def test_a_roof_overhang_is_its_own_geometry_and_degeneracy_is_guarded(fp, scene):
     """0318 tweak: the elevation eave overhang is the roof's OWN parameters --
     `overhang_in` * the true slope -- not a drawn-in constant. A roof that stores
