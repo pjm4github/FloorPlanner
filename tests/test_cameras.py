@@ -573,6 +573,51 @@ def test_a_shed_dormer_draws_a_face_under_its_own_roof(fp, scene):
         set_floor_state(active=saved_active, elevations=saved_elevs)
 
 
+def test_a_normal_roof_slope_projects_orthogonally(fp, scene):
+    """0468 (Patrick 2026-12-19): a normal (non-dormer) roof's camera-facing
+    slope must draw with HORIZONTAL eave and ridge edges -- an orthogonal
+    rectangle, not a sheared parallelogram. 0467's per-vertex roof-lift raised
+    only the corners of a roof that overlapped a taller roof, shearing any main
+    roof that merely clipped another at an edge (the garage); reverted. The
+    regression: the slope's two lowest corners share a z, its two highest too."""
+    from floorplanner.config import set_floor_state, active_floor, floor_elevations
+    from floorplanner.roofs import RoofItem
+    saved_a, saved_e = active_floor(), floor_elevations()
+    try:
+        set_floor_state(active="L1", elevations={"L1": 0.0})
+        for a, b in [((0, 0), (400, 0)), ((400, 0), (400, 240)),
+                     ((400, 240), (0, 240)), ((0, 240), (0, 0))]:
+            wi = WallItem(QPointF(*a), QPointF(*b), "exterior")
+            wi.floor = "L1"
+            scene.addItem(wi)
+        fp.rebuild_all_walls(scene)
+        res = fp.detect_room(scene, QPointF(200, 120))        # a room behind the front
+        room = fp.RoomItem(fp.unique_room_name(scene, "R"), QPointF(200, 120),
+                           res[0], res[1], corners=res[2])
+        room.floor = "L1"
+        scene.addItem(room)
+        fp.bind_room_walls(scene, room)
+        rf = RoofItem(QPointF(0, 120), QPointF(400, 120),   # ridge E-W, || the front
+                      eaves_h_in=100.0, ridge_h_in=160.0, span_in=[120.0, 120.0])
+        rf.floor = "L1"
+        scene.addItem(rf)
+        cam = CameraItem(QPointF(200, -200), rotation=90.0, floor="L1",
+                         show_house_side=True)                 # sees the north slope
+        scene.addItem(cam)
+        e = cam.elevation()
+        roofs = [pc for pc in e["pieces"]
+                 if pc["kind"] == "roof" and not pc.get("dormer")]
+        assert roofs, "the roof slope is drawn"
+        for pc in roofs:
+            zs = sorted(z for _u, z in pc["outline"])
+            assert zs[0] == pytest.approx(zs[1], abs=0.5), (
+                "eave edge horizontal", pc["outline"])
+            assert zs[-1] == pytest.approx(zs[-2], abs=0.5), (
+                "ridge edge horizontal", pc["outline"])
+    finally:
+        set_floor_state(active=saved_a, elevations=saved_e)
+
+
 def test_walls_behind_an_exterior_room_are_drawn(fp, scene):
     """0465 (Patrick 2026-12-18): an EXTERIOR room (a porch, a deck) is OPEN AIR,
     not a blocker -- a house wall standing behind an open porch is seen in the

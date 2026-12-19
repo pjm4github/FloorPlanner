@@ -823,22 +823,6 @@ class CameraItem(QGraphicsItem):
                 n = (-n[0], -n[1], -n[2])                  # orient OUTWARD
             return n
 
-        def roof_lift(x, y, z0, me):
-            # Patrick 2026-12-19: a low porch roof that tucks UNDER a taller
-            # main roof should be DRAWN rising to meet it, so the front reads as
-            # one roof sweeping down over the porch instead of a flat slab
-            # floating below the eave. So lift each slope vertex to the surface
-            # of any taller MAIN roof above it (dormers excluded -- they sit ON
-            # a roof, they don't raise it; the stored geometry is untouched).
-            z = z0
-            for other in roofs:
-                if other is me or other.is_dormer():
-                    continue
-                sz = self._roof_surface_z(other, x, y)
-                if sz is not None and sz > z:
-                    z = sz
-            return z
-
         for r in roofs:
             datum = float(floor_elevation(_roof_datum_floor(r)))
             ez, rz = datum + float(r.eaves_h_in), datum + float(r.ridge_h_in)
@@ -971,8 +955,7 @@ class CameraItem(QGraphicsItem):
                 n = face_outward_normal(poly, cen)
                 if n[0] * fwd[0] + n[1] * fwd[1] + n[2] * fwd[2] >= -1e-6:
                     continue                               # faces away from camera
-                uz = [(pt_u(q[0], q[1]), roof_lift(q[0], q[1], q[2], r))
-                      for q in poly]
+                uz = [(pt_u(q[0], q[1]), q[2]) for q in poly]
                 us = [p[0] for p in uz]
                 if max(us) - min(us) < 24.0:               # an edge-on gable sliver
                     continue
