@@ -3549,8 +3549,8 @@ class RoofItem(QGraphicsItem):
                 v.win.status(dlg.binding.status_line())
 
     def open_dormer_editor(self, select_opening=None):
-        """The one entry the generic doors (ridge double-click, the apex grip,
-        the 'Edit dormer…' menu) reach (0445 slice 2). A PARAMETRIC dormer opens
+        """The one entry the generic doors (double-click on the outline, the
+        'Edit dormer…' menu) reach (0445 slice 2). A PARAMETRIC dormer opens
         the furnishing's parametric control surface -- the dialog `DormerItem`
         used -- now editing this persistent RoofItem's `dormer_params`; every
         other roof keeps the End-On dialog. Windows stay on the End-On dialog's
@@ -3856,11 +3856,14 @@ class RoofGripItem(QGraphicsItem):
     every other drag. Hit region view-scaled, same as the marker."""
 
     KINDS = ("eave_l", "eave_r", "end_0", "end_1", "ridge")
-    # the six Build-Dormer controls -- shown only on a selected DORMER, beside
-    # the five universal grips above (the two side walls, the two side eaves,
-    # the gable-face setback, the face eave)
+    # the Build-Dormer controls -- shown only on a selected DORMER, beside the
+    # five universal grips above (the two side walls, the two side eaves, the
+    # gable-face setback, the face eave, the frame box). The old "apex" knob (a
+    # big circle) was dropped (Patrick 2026-12-20): it only duplicated the ridge
+    # grip (both move the ridge) and the body double-click (both open the dialog),
+    # and on a shed it floated mislocated inside the outline.
     DORMER_KINDS = ("wall_l", "wall_r", "soffit_l", "soffit_r",
-                    "setback", "face_eave", "apex", "box_top",
+                    "setback", "face_eave", "box_top",
                     "box_l", "box_r")
     SIZE = 5.0               # drawn half-size, scene inches
     HIT_PX = 12.0            # clickable half-size, view pixels
@@ -3876,14 +3879,13 @@ class RoofGripItem(QGraphicsItem):
         "soffit_r": "Side eave -- drag to set this side's overhang",
         "setback": "Gable face -- drag along the roof to set the setback",
         "face_eave": "Face eave -- drag down-slope to set the front overhang",
-        "apex": "Apex -- drag to move the ridge left/right; double-click to edit",
         "box_top": "Grow the dormer up or down the roof (keeps the pitch)",
         "box_l": "Frame edge -- drag in to clip this side's roof line",
         "box_r": "Frame edge -- drag in to clip this side's roof line",
     }
     # the dormer controls carry the picture's colours; everything else blue
-    # DORMER_CONROLS.md: A apex white, C walls yellow, E eaves green, D face
-    # purple, F face eave orange, B frame blue
+    # DORMER_CONROLS.md: C walls yellow, E eaves green, D face purple,
+    # F face eave orange, B frame blue
     _COLORS = {
         "wall_l": QColor(201, 149, 0), "wall_r": QColor(201, 149, 0),  # C walls
         "soffit_l": QColor(0, 150, 0), "soffit_r": QColor(0, 150, 0),  # E eaves
@@ -3962,8 +3964,6 @@ class RoofGripItem(QGraphicsItem):
             return QPointF(ax - nx * e1, ay - ny * e1)
         if self.kind == "setback":                     # D: on the face wall, at p1
             return QPointF(p1)
-        if self.kind == "apex":                        # A: the apex (back end)
-            return QPointF(p2)
         if self.kind == "box_top":
             # B top: beyond the apex, at the same ALONG offset as the end-1
             # grip (so `drag_box_top` can reuse `drag_end(1)`'s math), shifted
@@ -4010,10 +4010,6 @@ class RoofGripItem(QGraphicsItem):
         if self.kind == "soffit_r":                        # E: side eave past p2 cheek
             return QPointF(p2.x() + ux * eo[1] + nx * depth * 0.68,
                            p2.y() + uy * eo[1] + ny * depth * 0.68)
-        if self.kind == "apex":                            # A: seam handle (dialog on
-            # double-click); nudged inside the roof so it clears the ridge diamond,
-            # which sits exactly on the high-edge centre too
-            return QPointF(cx + nx * GRIP_END_OFFSET_IN, cy + ny * GRIP_END_OFFSET_IN)
         if self.kind == "box_top":                         # B: grow depth, past the
             # face eave (orange sits at oh[0]; keep this one clear of it)
             d2 = oh[0] + GRIP_END_OFFSET_IN
@@ -4050,10 +4046,7 @@ class RoofGripItem(QGraphicsItem):
         s = self.SIZE
         painter.setBrush(QBrush(QColor(255, 255, 255)))
         painter.setPen(QPen(self._COLORS.get(self.kind, QColor(0, 120, 215)), 1.5))
-        if self.kind == "apex":                    # A: a white filled circle
-            r = s * 1.5
-            painter.drawEllipse(QRectF(-r, -r, 2.0 * r, 2.0 * r))
-        elif self.kind == "ridge":
+        if self.kind == "ridge":
             d = s * 1.4
             painter.drawPolygon(QPolygonF([QPointF(0, -d), QPointF(d, 0),
                                            QPointF(0, d), QPointF(-d, 0)]))
@@ -4093,9 +4086,7 @@ class RoofGripItem(QGraphicsItem):
             self.roof.drag_box_side(0, scene_pt)
         elif self.kind == "box_r":
             self.roof.drag_box_side(1, scene_pt)
-        elif self.kind in ("ridge", "apex"):       # A and G both move the ridge
-            self.roof.drag_ridge(scene_pt)
-        else:
+        else:                                       # the ridge grip moves the ridge
             self.roof.drag_ridge(scene_pt)
 
     def mousePressEvent(self, e):
@@ -4121,17 +4112,6 @@ class RoofGripItem(QGraphicsItem):
             e.accept()
         else:
             super().mouseReleaseEvent(e)
-
-    def mouseDoubleClickEvent(self, e):
-        # DORMER_CONROLS.md control A: double-click the apex opens the dormer's
-        # parameters dialog (where the pitch lives)
-        if self.kind == "apex" and e.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-            hold_roof_clips(self.scene(), False)     # a press started a hold
-            self.roof.open_dormer_editor()
-            e.accept()
-        else:
-            super().mouseDoubleClickEvent(e)
 
 
 class RoofEndMarkerItem(QGraphicsItem):

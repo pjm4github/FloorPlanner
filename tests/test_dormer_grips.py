@@ -186,7 +186,7 @@ def test_the_wall_and_eave_are_capped_at_the_roof_line(scene):
     assert d._eave_reach(0) == pytest.approx(dv, abs=0.6), "the eave stops at the roof line"
 
 
-# -- Phase C: A (apex), G (ridge), B (box top) ------------------------------
+# -- Phase C: G (ridge), B (box top) ----------------------------------------
 def test_dragging_the_ridge_holds_the_pitch_and_shifts_the_walls(scene):
     host = _host(scene)
     d = _dormer(scene, host)                    # span [30,30], walls [30,30]
@@ -199,11 +199,13 @@ def test_dragging_the_ridge_holds_the_pitch_and_shifts_the_walls(scene):
     assert d.wall_span_in == [pytest.approx(14.0), pytest.approx(46.0)]
 
 
-def test_the_apex_grip_moves_the_ridge(scene):
+def test_the_apex_grip_is_gone(scene):
+    # the big "apex" circle was dropped (Patrick 2026-12-20): it only duplicated
+    # the ridge grip and the body double-click, and floated mislocated on a shed
     host = _host(scene)
     d = _dormer(scene, host)
-    _grip(d, "apex").apply_drag(QPointF(216, 160))
-    assert d.p1.x() == pytest.approx(216.0)
+    assert not any(g.kind == "apex" for g in d.grips)
+    assert "apex" not in RoofGripItem.DORMER_KINDS
 
 
 def test_box_top_moves_the_apex_up_and_holds_the_pitch(scene):
