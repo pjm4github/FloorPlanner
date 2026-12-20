@@ -2617,7 +2617,9 @@ class RoofItem(QGraphicsItem):
                 sill = float(sill) if sill is not None else floor + DEFAULT_SILL_IN
                 windows.append({"centre_in": along - width / 2.0, "w_in": float(w),
                                 "h_in": float(h), "sill_in": sill,
-                                "head_in": sill + float(h), "kind": "window"})
+                                "head_in": sill + float(h), "kind": "window",
+                                "code": o.get("code"),
+                                "shape": o.get("shape", "rect")})
             # 0463 (Patrick 2026-12-17): where the HOST roof rises on the face.
             # A dormer set back up the slope has the host surface standing above
             # the dormer floor at the face, so the host roof climbs the face and
@@ -2657,6 +2659,132 @@ class RoofItem(QGraphicsItem):
                 "apex_in": apex_in,
                 "shed": getattr(self, "form", "gable") == "shed",
                 "windows": windows, "doors": doors}
+
+    def side_elevation(self, side, openings=None):
+        """The CHEEK (side) wall of a dormer seen straight-on, to scale, with the
+        dormer's own windows on it LOCATED -- the cheek twin of `gable_elevation`
+        (Patrick 2026-12-20, so a window placed on a cheek shows in the dialog).
+        `side` is 'left'/'right' (cheek_left/cheek_right). A dict, or None when
+        this dormer has no such cheek (a sunk gable) or no host.
+
+        The outline comes from `dormer_geometry.side_profile` in its (y, z) frame:
+        y runs ALONG the ridge from the face (0) to the back (depth), z is the
+        height above the dormer DATUM. Each window is located by its centre's y
+        (distance from the face along the cheek) and its datum-relative sill/head,
+        matching the face `gable_elevation` convention (0458)."""
+        from floorplanner.model import DEFAULT_SILL_IN
+        from floorplanner.parametric import dormer_geometry as _dg
+        if not self.is_dormer() or not self.dormer_params:
+            return None
+        host = self.host
+        if host is None or sip.isdeleted(host):
+            return None
+        wall_key = "cheek_left" if side == "left" else "cheek_right"
+        cheek = self._dormer_wall_line_for(wall_key)
+        if cheek is None:
+            return None                       # no cheek this side (a sunk gable)
+        a, b = cheek
+        face = self._dormer_wall_line_for("face")
+        if face is None:
+            return None
+        fa, fb = face
+        fmid = Pt((fa.x() + fb.x()) / 2.0, (fa.y() + fb.y()) / 2.0)
+        # the cheek's FACE corner is the endpoint nearer the face wall; the other
+        # is the BACK corner (on the host). y runs from the face corner.
+        da = math.hypot(a.x() - fmid.x(), a.y() - fmid.y())
+        db = math.hypot(b.x() - fmid.x(), b.y() - fmid.y())
+        face_c, back_c = (a, b) if da <= db else (b, a)
+        clen = math.hypot(back_c.x() - face_c.x(), back_c.y() - face_c.y()) or 1.0
+        cux, cuy = (back_c.x() - face_c.x()) / clen, (back_c.y() - face_c.y()) / clen
+        st = _dg.normalize_state(self.dormer_params)
+        ctx = self._dormer_param_context()
+        z_face, slope = ctx.get("host_z_face_in"), ctx.get("host_slope")
+        profile = _dg.side_profile(st, side, z_face, slope)
+        floor = float(self.dormer_sill_floor_in())
+        windows = []
+        src = openings if openings is not None else (getattr(self, "openings", None) or [])
+        for o in src:
+            if (o.get("wall") or "face") != wall_key:
+                continue
+            seg = self.wall_window_span(o)
+            if seg is None:
+                continue
+            try:
+                w, h = parse_wwhh(o["code"])
+            except (KeyError, ValueError, TypeError):
+                continue
+            p, q = seg
+            cx, cy = (p.x() + q.x()) / 2.0, (p.y() + q.y()) / 2.0
+            y = (cx - face_c.x()) * cux + (cy - face_c.y()) * cuy
+            sill = o.get("sill_in", None)
+            sill = float(sill) if sill is not None else floor + DEFAULT_SILL_IN
+            windows.append({"y_in": y, "w_in": float(w), "h_in": float(h),
+                            "sill_in": sill, "head_in": sill + float(h),
+                            "kind": "window", "code": o.get("code"),
+                            "shape": o.get("shape", "rect")})
+        return {"kind": "cheek", "side": side, "profile": profile,
+                "eaves_in": float(self.eaves_h_in), "ridge_in": float(self.ridge_h_in),
+                "dormer_floor_in": floor, "depth_in": float(st["depth_in"]),
+                "top_in": profile.get("top"),
+                "shed": getattr(self, "form", "gable") == "shed",
+                "windows": windows, "doors": []}
+
+    def dormer_elevation_derived(self, openings=None):
+        """The `derived` dict `DormerFaceView` draws (0352) -- but carrying the
+        dormer's OWN windows (the list the window dialog edits), not the windows
+        of walls the user drew (the furnishing preview's source). So the window
+        dialog can show the SAME three-panel elevation the properties view shows,
+        with each window on the face or cheek the list assigns it (Patrick
+        2026-12-20). None for a non-parametric roof or a dormer with no host.
+
+        The dormer's own face and cheeks are real walls, so each panel draws
+        SOLID (a full-extent `wall` span) and the view is told the dormer is
+        asymmetric so BOTH cheeks show (a symmetric dormer otherwise folds the
+        right onto the left)."""
+        if not self.is_dormer() or not self.dormer_params:
+            return None
+        host = self.host
+        if host is None or sip.isdeleted(host):
+            return None
+        from floorplanner.parametric import dormer_geometry as _dg
+        st = _dg.normalize_state(self.dormer_params)
+        ctx = self._dormer_param_context()
+        z_face, slope = ctx.get("host_z_face_in"), ctx.get("host_slope")
+        src = openings if openings is not None else (getattr(self, "openings", None) or [])
+
+        def _recs(windows):
+            out = []
+            for wdw in windows:
+                half = wdw["w_in"] / 2.0
+                mid = wdw.get("centre_in", wdw.get("y_in", 0.0))
+                out.append({"x0": mid - half, "x1": mid + half,
+                            "sill_in": wdw["sill_in"], "head_in": wdw["head_in"],
+                            "kind": wdw.get("kind", "window"),
+                            "code": wdw.get("code"),
+                            "shape": wdw.get("shape", "rect")})
+            return out
+
+        face_el = self.gable_elevation(openings=src) or {}
+        width = float(face_el.get("width_in", 0.0)) or 1.0
+        face_recs = _recs(face_el.get("windows", []))
+        derived = {
+            "state": {**st, "symmetric": False},   # show BOTH cheeks
+            "face_profile": _dg.face_profile(st, z_face, slope),
+            "face_wall": (-width / 2.0, width / 2.0),   # the dormer's own face wall
+            "face_openings": _dg.face_openings(st, face_recs, None,
+                                               (-width / 2.0, width / 2.0)),
+            "ceiling_in": None, "sides": {}}
+        for side in _dg.SIDES:
+            el = self.side_elevation(side, openings=src)
+            if el is None:
+                continue
+            depth = float(el["depth_in"]) or 1.0
+            recs = _recs(el["windows"])
+            derived["sides"][side] = {
+                "profile": el["profile"], "wall": (0.0, depth),
+                "openings": _dg.side_openings(st, side, recs, None, (0.0, depth),
+                                              z_face, slope)}
+        return derived
 
     def _gable_floors(self):
         """The storeys standing under this gable end, as `{floor_name: rise}` --

@@ -2512,6 +2512,17 @@ class RoofEndOnDialog(QDialog):
         else:
             self.canvas.set_windows([], None, None)
 
+    def _sync_elevation(self):
+        """Feed the three-panel windows elevation the dialog's LIVE working copy,
+        so each window shows on its wall (face / left cheek / right cheek) as it
+        is added, edited or moved. Parametric dormers only (built in
+        `_build_windows_ui`)."""
+        view = getattr(self, "elev3", None)
+        if view is None:
+            return
+        der = self.roof.dormer_elevation_derived(openings=self._face_openings)
+        view.set_data(None, der)
+
     def _on_elev_end(self):
         """#3 (2026-11-10): the Elevation tab's end selector changed -- redraw
         that end and move the blue dot to it, so the plan shows which end."""
@@ -2702,16 +2713,30 @@ class RoofEndOnDialog(QDialog):
 
     # -- Phase C (0291): the dormer's own face windows --------------------
     def _build_windows_ui(self, lay):
-        box = QGroupBox("Dormer face windows")
+        box = QGroupBox("Dormer windows")
         v = QVBoxLayout(box)
+        # the three-panel elevation (left cheek | face | right cheek), the same
+        # drawing the properties view shows, carrying the dormer's OWN windows so
+        # each shows on the wall the list assigns it (Patrick 2026-12-20). Only a
+        # parametric dormer (host + state) can derive it.
+        self.elev3 = None
+        if getattr(self.roof, "is_parametric_dormer", lambda: False)():
+            from floorplanner.parametric.dormer_view import DormerFaceView
+            self.elev3 = DormerFaceView()
+            self.elev3.setMinimumHeight(220)
+            self.elev3.setToolTip(
+                "Left cheek, face and right cheek straight on, to scale. Each "
+                "window is drawn on the wall the list puts it on; a window that "
+                "does not fit under the roof line is drawn red.")
+            v.addWidget(self.elev3)
         self.lst_windows = QListWidget()
         # 0459: the list grows a row per window (and shrinks on remove), up to a
         # cap after which it scrolls -- an expandable list, not a fixed panel.
         self.lst_windows.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.lst_windows.setToolTip(
-            "The dormer's OWN windows, cut into its face. They show on the "
-            "plan as a read-only shadow and in 3D; the storey's wall windows "
+            "The dormer's OWN windows, on its face or either cheek. They show on "
+            "the plan as a read-only shadow and in 3D; the storey's wall windows "
             "below are separate and edited on the wall.")
         self.lst_windows.itemDoubleClicked.connect(lambda _i: self._edit_window())
         v.addWidget(self.lst_windows)
@@ -2758,6 +2783,7 @@ class RoofEndOnDialog(QDialog):
             self.lst_windows.addItem(self._window_label(o))
         self._fit_window_list()
         self._sync_face_windows()           # 0461: redraw the thumbnail's windows
+        self._sync_elevation()              # the three-panel windows elevation
         # P5 §2: a double-click on a plan `DormerWindowItem` opens the dialog with
         # that window selected in the list (its elevation view's door from plan).
         sel = getattr(self, "_select_opening", None)
@@ -2851,6 +2877,7 @@ class RoofEndOnDialog(QDialog):
                                self.sp_oh_l.value(), self.sp_oh_r.value(),
                                self.sp_ridge.value(), self.sp_eaves.value())
         self._sync_face_windows()           # 0461: windows track a span/height edit
+        self._sync_elevation()
         self._refresh_level_note()
 
     # -- R6.c: the level's base, and the heights in the building ----------

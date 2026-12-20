@@ -156,6 +156,49 @@ def test_shed_knobs_drive_the_right_parameter():
     assert d.dormer_params["eave_overhang_right_in"] == pytest.approx(eor0, abs=0.5)
 
 
+def _win(wall, code="2430", frm="center", off=0.0, sill_over=36.0, floor=0.0):
+    return {"id": f"w_{wall}", "kind": "window", "wall": wall, "code": code,
+            "anchor": {"from": frm, "offset_in": off}, "sill_in": floor + sill_over}
+
+
+@pytest.mark.parametrize("form", ["gable", "shed"])
+def test_a_cheek_elevation_locates_its_own_window(form):
+    # side_elevation is the cheek twin of gable_elevation: a window on a cheek
+    # shows in that cheek's elevation, at a y along the depth and a datum sill.
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(form), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    floor = d.dormer_sill_floor_in()
+    d.openings = [_win("cheek_left", floor=floor, off=0.0)]
+    el = d.side_elevation("left")
+    assert el is not None and el["kind"] == "cheek"
+    assert len(el["windows"]) == 1
+    w = el["windows"][0]
+    assert 0.0 <= w["y_in"] <= el["depth_in"]        # along the cheek, face->back
+    assert w["sill_in"] == pytest.approx(floor + 36.0)
+    # a FACE window does NOT appear on the cheek elevation
+    d.openings = [_win("face", floor=floor)]
+    assert d.side_elevation("left")["windows"] == []
+
+
+def test_dormer_elevation_derived_routes_each_window_to_its_wall():
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("shed"), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    floor = d.dormer_sill_floor_in()
+    d.openings = [_win("face", floor=floor), _win("cheek_left", floor=floor),
+                  _win("cheek_right", floor=floor)]
+    der = d.dormer_elevation_derived()
+    assert len(der["face_openings"]) == 1
+    assert len(der["sides"]["left"]["openings"]) == 1
+    assert len(der["sides"]["right"]["openings"]) == 1
+    # both cheeks show even on a symmetric dormer (the view otherwise folds the
+    # right cheek onto the left)
+    assert der["state"]["symmetric"] is False
+
+
 @pytest.mark.parametrize("form", ["gable", "shed"])
 def test_geometry_survives_a_readback_into_state(form):
     # make_parametric_from_geometry reads the live geometry back into the
@@ -401,10 +444,6 @@ def test_the_dormer_spec_and_factory_survive_for_load_compat():
 # the control knobs EDIT a parametric dormer (0450) -- a drag writes the state,
 # not just a geometry the next rebuild re-derives away
 # --------------------------------------------------------------------------
-def _grip(d, kind):
-    return next(g for g in d.grips if g.kind == kind)
-
-
 def test_a_knob_drag_edits_the_parametric_state_and_survives_rebuild():
     scene = QGraphicsScene()
     host = _host(scene)
