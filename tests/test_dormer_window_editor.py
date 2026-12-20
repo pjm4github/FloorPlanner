@@ -49,6 +49,35 @@ def test_the_dialog_seeds_the_window_list_from_the_record(scene):
     assert dlg.lst_windows.count() == 1
 
 
+def test_the_window_dialog_offers_the_cheeks_and_stores_the_wall(scene):
+    # Patrick 2026-12-20: a dormer window can go on the face OR either cheek.
+    # The dialog offers the walls the dormer has, and stores the chosen wall.
+    d = _dormer(scene)                       # proud -> face + two cheeks
+    dlg = RoofEndOnDialog(d)
+    assert dlg._wall_choices() == ["face", "cheek_left", "cheek_right"]
+    wdlg = _DormerWindowDialog(None, dlg, sill_floor_in=0.0, ceiling_in=240.0,
+                               walls=dlg._wall_choices())
+    vals = [wdlg.cb_wall.itemData(i) for i in range(wdlg.cb_wall.count())]
+    assert vals == ["face", "cheek_left", "cheek_right"]
+    wdlg.cb_wall.setCurrentIndex(vals.index("cheek_left"))
+    wdlg.ed_code.setText("2030")
+    assert wdlg.opening()["wall"] == "cheek_left"
+
+
+def test_a_window_on_a_cheek_lists_with_its_wall_named(scene):
+    d = _dormer(scene, openings=[{**WIN, "id": "w1", "wall": "cheek_left"}])
+    dlg = RoofEndOnDialog(d)
+    assert dlg.lst_windows.item(0).text().startswith("Left cheek:")
+
+
+def test_a_face_only_dormer_defaults_the_wall_to_face(scene):
+    # a dormer with no cheeks keeps the plain one-wall dialog; the record still
+    # carries wall == face.
+    wdlg = _DormerWindowDialog(None, None, sill_floor_in=0.0, ceiling_in=240.0,
+                               walls=["face"])
+    assert wdlg.opening()["wall"] == "face"
+
+
 def test_the_window_list_expands_a_row_per_window(scene):
     # 0459: the list sizes to its rows -- it grows when a window is added and
     # shrinks when one is removed, up to a cap after which it scrolls.

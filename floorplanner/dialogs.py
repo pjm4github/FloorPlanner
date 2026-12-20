@@ -1958,12 +1958,24 @@ class _DormerWindowDialog(QDialog):
     consumes; the size code is validated here so a bad one never reaches the
     record (a dormer has no error channel the way a wall does)."""
 
-    def __init__(self, opening=None, parent=None, sill_floor_in=0.0, ceiling_in=None):
+    _WALL_LABEL = {"face": "Face", "cheek_left": "Left cheek",
+                   "cheek_right": "Right cheek"}
+
+    def __init__(self, opening=None, parent=None, sill_floor_in=0.0,
+                 ceiling_in=None, walls=None):
         super().__init__(parent)
         from floorplanner.model import DEFAULT_SILL_IN
         self.setWindowTitle("Dormer window")
         o = dict(opening or {})
         self._id = o.get("id")              # preserved on edit, minted on create
+        # which walls this dormer actually has to place a window on (the caller
+        # reads `_dormer_wall_lines`); always at least the face. The window the
+        # dormer owns can sit on the FACE or either CHEEK (Patrick, 2026-12-20).
+        self._walls = [w for w in (walls or ["face"])
+                       if w in self._WALL_LABEL] or ["face"]
+        self._wall_value = o.get("wall", "face")
+        if self._wall_value not in self._walls:
+            self._wall_value = self._walls[0]
         anchor = o.get("anchor", {}) or {}
         # P5 (Patrick, 2026-11-06): the sill is EDITED from the dormer's own
         # floor -- the top of the ceiling of the storey it sits over -- and
@@ -1974,14 +1986,24 @@ class _DormerWindowDialog(QDialog):
         self._floor_in = float(sill_floor_in)
         self._ceiling_in = float(ceiling_in) if ceiling_in is not None else None
         form = QFormLayout(self)
+        # the wall selector -- shown only when there is a choice (a dormer with
+        # cheeks); a sunk gable with only a face keeps the old one-wall dialog.
+        self.cb_wall = QComboBox()
+        for w in self._walls:
+            self.cb_wall.addItem(self._WALL_LABEL[w], w)
+        self.cb_wall.setCurrentIndex(max(0, self._walls.index(self._wall_value)))
+        self.cb_wall.setToolTip("Which dormer wall the window sits on -- its face "
+                                "or either cheek (side), where it fits.")
+        if len(self._walls) > 1:
+            form.addRow("Wall", self.cb_wall)
         self.ed_code = QLineEdit(str(o.get("code", "3040")))
         self.ed_code.setToolTip('Width then height in inches, e.g. 4860 = 48" '
                                 'wide by 60" tall.')
         form.addRow("Size (WWHH)", self.ed_code)
         self.cb_from = QComboBox()
-        self.cb_from.addItem("Left end of face", "v1")
-        self.cb_from.addItem("Right end of face", "v2")
-        self.cb_from.addItem("Centre of face", "center")
+        self.cb_from.addItem("Left end of wall", "v1")
+        self.cb_from.addItem("Right end of wall", "v2")
+        self.cb_from.addItem("Centre of wall", "center")
         self.cb_from.setCurrentIndex(
             {"v1": 0, "v2": 1, "center": 2}.get(anchor.get("from", "v1"), 0))
         form.addRow("Position from", self.cb_from)
@@ -2048,6 +2070,7 @@ class _DormerWindowDialog(QDialog):
         # height above it) -- the one record the 3D and the dialog share.
         return {"id": self._id or _mint_opening_id(),
                 "kind": "window",
+                "wall": self.cb_wall.currentData() or "face",
                 "code": self.ed_code.text().strip(),
                 "anchor": {"from": self.cb_from.currentData(),
                            "offset_in": float(self.sp_off.value())},
@@ -2706,6 +2729,14 @@ class RoofEndOnDialog(QDialog):
         lay.addWidget(box)
         self._refill_windows()
 
+    def _wall_choices(self):
+        """The dormer walls a window can sit on -- face plus whatever cheeks the
+        dormer actually has (`_dormer_wall_lines` gives face, cheek_left,
+        cheek_right in that order; a sunk gable has only the face)."""
+        n = len(self.roof._dormer_wall_lines()) if hasattr(
+            self.roof, "_dormer_wall_lines") else 1
+        return ["face", "cheek_left", "cheek_right"][:max(1, n)]
+
     def _window_label(self, o):
         anchor = o.get("anchor", {}) or {}
         end = {"v1": "left", "v2": "right", "center": "centre"}.get(
@@ -2716,7 +2747,10 @@ class RoofEndOnDialog(QDialog):
         floor_in = self.roof.dormer_sill_floor_in()
         tail = (f", sill {fmt_in(float(sill) - floor_in)} over the dormer floor"
                 if sill is not None else "")
-        return f"{o.get('code', '????')}  ({end} {fmt_in(off)}{tail})"
+        wall = o.get("wall", "face")
+        head = {"cheek_left": "Left cheek: ", "cheek_right": "Right cheek: "}.get(
+            wall, "")
+        return f"{head}{o.get('code', '????')}  ({end} {fmt_in(off)}{tail})"
 
     def _refill_windows(self):
         self.lst_windows.clear()
@@ -2753,7 +2787,8 @@ class RoofEndOnDialog(QDialog):
 
     def _add_window(self):
         floor_in, ceiling_in = self._window_bounds()
-        dlg = _DormerWindowDialog(None, self, sill_floor_in=floor_in, ceiling_in=ceiling_in)
+        dlg = _DormerWindowDialog(None, self, sill_floor_in=floor_in,
+                                  ceiling_in=ceiling_in, walls=self._wall_choices())
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._face_openings.append(dlg.opening())
             self._refill_windows()
@@ -2765,7 +2800,8 @@ class RoofEndOnDialog(QDialog):
             return
         floor_in, ceiling_in = self._window_bounds()
         dlg = _DormerWindowDialog(self._face_openings[r], self,
-                                  sill_floor_in=floor_in, ceiling_in=ceiling_in)
+                                  sill_floor_in=floor_in, ceiling_in=ceiling_in,
+                                  walls=self._wall_choices())
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._face_openings[r] = dlg.opening()
             self._refill_windows()

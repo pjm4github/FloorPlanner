@@ -915,8 +915,6 @@ def from_roof_record(rec, datum_shift=0.0):
     of `to_roof_record`; `datum_shift` is subtracted from the heights."""
     (x0, y0), (x1, y1) = rec["ridge"]
     dx, dy = x1 - x0, y1 - y0
-    depth = math.hypot(dx, dy)
-    rotation = math.degrees(math.atan2(dx, -dy)) % 360.0 if depth > _EPS else 0.0
 
     def pair(value, default):
         if isinstance(value, (list, tuple)):
@@ -926,15 +924,49 @@ def from_roof_record(rec, datum_shift=0.0):
         return float(value), float(value)
 
     form = rec.get("form", "gable") if rec.get("form") in FORMS else "gable"
-    sl, sr = pair(rec.get("span_in"), (60.0, 60.0))
     ol, orr = pair(rec.get("overhang_in"), (0.0, 0.0))
+    eaves = float(rec.get("eaves_h_in", 96.0)) - datum_shift
+    ridge = float(rec.get("ridge_h_in", 132.0)) - datum_shift
+
+    if form == "shed":
+        # A SHED's `ridge` is its HIGH back edge running ACROSS the width; it
+        # falls over the DEPTH (`span_in[0]`) to the low face. Invert
+        # `to_roof_record`'s SHED encoding -- NOT the gable one below, which reads
+        # the width as the depth and the across-ridge as the along-ridge axis, so
+        # a plain click rotated the dormer 90deg and swapped width/depth (Patrick
+        # 2026-12-20, `testshed-after-edgeclick`). The split into left/right is
+        # not stored (the record keeps only `span_in=[depth,0]`), so it comes
+        # back symmetric -- the dormer box model is symmetric anyway.
+        sl_dep, _ = pair(rec.get("span_in"), (60.0, 60.0))
+        depth = max(sl_dep, 1.0)
+        width = math.hypot(dx, dy)
+        if width > _EPS:
+            nx, ny = dx / width, dy / width        # the ridge spans the width, +n
+            ux, uy = ny, -nx                       # ridge_direction: n == (-uy, ux)
+            rotation = math.degrees(math.atan2(ux, -uy)) % 360.0
+        else:
+            ux, uy, rotation = 0.0, -1.0, 0.0
+        half = width / 2.0
+        face_oh, _ = pair(rec.get("overhang_in"), (0.0, 0.0))
+        eol, eor = pair(rec.get("end_overhang_in"), (0.0, 0.0))
+        pos = (x0 + x1) / 2.0 - ux * depth, (y0 + y1) / 2.0 - uy * depth
+        st = {"form": "shed", "span_left_in": half, "span_right_in": half,
+              "symmetric": True, "eaves_h_in": eaves,
+              "pitch_12": (ridge - eaves) / depth * 12.0 if depth > _EPS else 0.0,
+              "eave_overhang_left_in": eol, "eave_overhang_right_in": eor,
+              "face_overhang_in": face_oh,
+              "guide_left_in": 0.0, "guide_right_in": 0.0,
+              "box_left_in": 0.0, "box_right_in": 0.0, "depth_in": depth}
+        return normalize_state(st), pos, rotation, depth
+
+    depth = math.hypot(dx, dy)
+    rotation = math.degrees(math.atan2(dx, -dy)) % 360.0 if depth > _EPS else 0.0
+    sl, sr = pair(rec.get("span_in"), (60.0, 60.0))
     face, _back = pair(rec.get("end_overhang_in"), (0.0, 0.0))
     gl, gr = pair(rec.get("wall_span_in"), (0.0, 0.0))
     bl, br = pair(rec.get("box_half_in"), (0.0, 0.0))
-    eaves = float(rec.get("eaves_h_in", 96.0)) - datum_shift
-    ridge = float(rec.get("ridge_h_in", 132.0)) - datum_shift
     st = {"form": form, "span_left_in": sl, "span_right_in": sr,
-          "symmetric": form != "shed" and abs(sl - sr) < 1e-6
+          "symmetric": abs(sl - sr) < 1e-6
           and abs(ol - orr) < 1e-6 and abs(gl - gr) < 1e-6,
           "eaves_h_in": eaves,
           "pitch_12": (ridge - eaves) / sl * 12.0 if sl > _EPS else 0.0,

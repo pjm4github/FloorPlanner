@@ -461,6 +461,7 @@
         "hinge":     { "description": "Hinged end, named by vertex so handedness is unambiguous under wall reversal (v4's LH/RH was not).", "enum": ["v1", "v2", "none"] },
         "swings_toward": { "description": "Side the leaf opens into, relative to v1->v2. Replaces the bare swing: -1|1.", "enum": ["left", "right", "none"] },
         "exterior": { "description": "0431 A1 R3: per-item exterior-art OVERRIDE -- the treatment keys this opening (window/door) sets for itself, winning over its kind, else the default. Ignored outside art mode.", "$ref": "#/$defs/exterior_treatment" },
+        "wall": { "description": "0470 (Patrick 2026-12-20): which wall of a ROOF DORMER this window sits on -- its face or either cheek (side). Meaningful only for a dormer roof's own openings; absent == \"face\". Ignored for a plain wall opening.", "enum": ["face", "cheek_left", "cheek_right"] },
         "uid": { "$ref": "#/$defs/uid" }
       }
     },

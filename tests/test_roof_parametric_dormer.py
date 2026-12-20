@@ -98,6 +98,25 @@ def test_its_geometry_is_stable_across_repeated_rebuilds(form):
 
 
 @pytest.mark.parametrize("form", ["gable", "shed"])
+def test_geometry_survives_a_readback_into_state(form):
+    # make_parametric_from_geometry reads the live geometry back into the
+    # parametric state -- what a knob drag, or a plain outline click (0463's
+    # move path), triggers through edit_geometry_then_resync. For a dormer that
+    # did not move it must be an IDENTITY. A SHED used to rotate 90deg and swap
+    # width/depth on every click because from_roof_record had no shed branch and
+    # read the across-ridge width as the along-ridge depth (Patrick 2026-12-20,
+    # testshed-after-edgeclick).
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(form), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    before = _geo(d)
+    for _ in range(3):
+        d.make_parametric_from_geometry()
+    assert _geo(d) == before
+
+
+@pytest.mark.parametrize("form", ["gable", "shed"])
 def test_the_state_and_anchor_round_trip_through_the_document(form):
     scene = QGraphicsScene()
     host = _host(scene)
@@ -461,6 +480,58 @@ def test_a_shed_dormer_draws_a_face_and_a_cheek_at_each_end():
         cdx, cdy = _dir(a, b)
         assert abs(abs(cdx * nx + cdy * ny) - 1.0) < 1e-6, "a cheek runs back"
         assert math.hypot(b.x() - a.x(), b.y() - a.y()) == pytest.approx(depth)
+
+
+# --------------------------------------------------------------------------
+# a dormer window can sit on a CHEEK wall, not only the face (Patrick 2026-12-20)
+# --------------------------------------------------------------------------
+def _on_line(p, a, b):
+    return abs((b.x() - a.x()) * (p.y() - a.y())
+               - (b.y() - a.y()) * (p.x() - a.x())) < 1e-3
+
+
+@pytest.mark.parametrize("form", ["gable", "shed"])
+def test_a_dormer_window_can_sit_on_a_cheek_wall(form):
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(form), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    lines = d._dormer_wall_lines()
+    assert len(lines) == 3
+    fl = float(d.dormer_sill_floor_in())
+    d.openings = [
+        {"id": "f", "kind": "window", "wall": "face", "code": "3030",
+         "anchor": {"from": "center", "offset_in": 0.0}, "sill_in": fl + 36},
+        {"id": "l", "kind": "window", "wall": "cheek_left", "code": "2030",
+         "anchor": {"from": "v1", "offset_in": 6.0}, "sill_in": fl + 36},
+        {"id": "r", "kind": "window", "wall": "cheek_right", "code": "2030",
+         "anchor": {"from": "v1", "offset_in": 6.0}, "sill_in": fl + 36},
+    ]
+    # each cheek window maps onto ITS cheek line, not the face
+    for oid, idx in (("l", 1), ("r", 2)):
+        o = next(x for x in d.openings if x["id"] == oid)
+        seg = d.wall_window_span(o)
+        assert seg is not None, f"{oid} resolves on its cheek"
+        ca, cb = lines[idx]
+        assert _on_line(seg[0], ca, cb) and _on_line(seg[1], ca, cb)
+        # a cheek window is NOT a face window -- the face-only readers skip it
+        assert d.face_window_span(o) is None
+    assert len(d.dormer_face_window_spans()) == 1, "only the face window on the face"
+    d.sync_windows()
+    assert sorted(w.opening_id for w in d.windows) == ["f", "l", "r"]
+
+
+def test_a_window_with_no_wall_field_means_the_face():
+    # back-compat: every existing dormer window record omits `wall`; it must
+    # still read as a FACE window.
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("gable"), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    o = {"id": "f", "kind": "window", "code": "3030",
+         "anchor": {"from": "center", "offset_in": 0.0}, "sill_in": 200.0}
+    assert d.face_window_span(o) is not None, "no wall field == face"
+    assert d.wall_window_span(o) == d.wall_window_span(dict(o, wall="face"))
 
 
 # --------------------------------------------------------------------------

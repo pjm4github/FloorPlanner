@@ -2409,6 +2409,8 @@ class RoofItem(QGraphicsItem):
 
         out = []
         for o in ops:
+            if (o.get("wall") or "face") != "face":
+                continue                         # a cheek window is not on the face
             try:
                 w, _h = parse_wwhh(o["code"])
             except (KeyError, ValueError, TypeError):
@@ -2421,18 +2423,45 @@ class RoofItem(QGraphicsItem):
                         QPointF(a.x() + ux * u1, a.y() + uy * u1)))
         return out
 
-    def face_window_span(self, opening):
-        """P5 §2 (0294 §2): ONE opening's `(a_pt, b_pt)` segment along the face
-        wall in plan, or None when it has no host/face, will not parse, or lands
-        wholly off the face. The twin of `dormer_face_window_spans` for a single
-        record -- the plan `DormerWindowItem` reads it per window."""
-        host = self.host
-        if host is None or sip.isdeleted(host):
-            return None
+    # the dormer's own standing walls, by the name an opening's `wall` field
+    # carries -- face == `_dormer_wall_lines()[0]`, then the two cheeks in the
+    # order `sync_dormer_walls` mints them (left, right). A window on a wall the
+    # dormer does not have here (a cheek on a SUNK gable side, which carries no
+    # cheek) resolves to None and is dropped.
+    _DORMER_WALL_INDEX = {"face": 0, "cheek_left": 1, "cheek_right": 2}
+
+    def _dormer_wall_line_for(self, wall):
         lines = self._dormer_wall_lines()
         if not lines:
             return None
-        a, b = lines[0]
+        idx = self._DORMER_WALL_INDEX.get(wall or "face", 0)
+        return lines[idx] if idx < len(lines) else None
+
+    def _dormer_centroid(self):
+        """The dormer footprint's rough plan centre -- the mean of its standing
+        walls' endpoints plus the ridge/high edge (`p1`, `p2`). Used to point a
+        window band INWARD off whichever wall it sits on (face or cheek)."""
+        xs, ys = [self.p1.x(), self.p2.x()], [self.p1.y(), self.p2.y()]
+        for a, b in self._dormer_wall_lines():
+            xs += [a.x(), b.x()]
+            ys += [a.y(), b.y()]
+        n = len(xs)
+        return QPointF(sum(xs) / n, sum(ys) / n)
+
+    def wall_window_span(self, opening):
+        """ONE opening's `(a_pt, b_pt)` segment along the dormer wall its `wall`
+        field names (face, cheek_left or cheek_right; missing == face), or None
+        when the dormer has no host or that wall, the code will not parse, or the
+        window lands wholly off the wall. Generalises `face_window_span` to any
+        of the dormer's three walls, so a cheek window draws on its cheek
+        (Patrick, 2026-12-20); the plan `DormerWindowItem` reads it per window."""
+        host = self.host
+        if host is None or sip.isdeleted(host):
+            return None
+        line = self._dormer_wall_line_for(opening.get("wall", "face"))
+        if line is None:
+            return None
+        a, b = line
         dx, dy = b.x() - a.x(), b.y() - a.y()
         length = math.hypot(dx, dy)
         if length < _CLIP_EPS_IN:
@@ -2457,6 +2486,16 @@ class RoofItem(QGraphicsItem):
             return None
         return (QPointF(a.x() + ux * u0, a.y() + uy * u0),
                 QPointF(a.x() + ux * u1, a.y() + uy * u1))
+
+    def face_window_span(self, opening):
+        """P5 §2 (0294 §2): ONE FACE opening's `(a_pt, b_pt)` segment along the
+        face wall in plan, or None. A cheek window returns None here, so it never
+        leaks onto the face elevation (the End-On elevation + the camera
+        house-elevation read this, face-only); the plan band reads the general
+        `wall_window_span`."""
+        if (opening.get("wall") or "face") != "face":
+            return None
+        return self.wall_window_span(opening)
 
     def gable_elevation(self, end=None, openings=None):
         """#3 (0294 §4): the data for the End-On dialog's ELEVATION tab -- this
@@ -2860,7 +2899,7 @@ class RoofItem(QGraphicsItem):
         if self.is_dormer():
             for o in (getattr(self, "openings", None) or []):
                 oid = o.get("id")
-                if oid is not None and self.face_window_span(o) is not None:
+                if oid is not None and self.wall_window_span(o) is not None:
                     want[oid] = o
         have = {it.opening_id: it for it in getattr(self, "windows", [])
                 if not sip.isdeleted(it)}
@@ -4208,21 +4247,30 @@ class DormerWindowItem(QGraphicsItem):
         return EXTERIOR_T / 2.0 + self.GUTTER_PX / self._view_scale()
 
     def sync_geometry(self):
-        """Recompute the band from the opening's face span and the up-slope
-        offset. Leaves the ends None (and nothing drawn/hit) when the opening is
-        gone or off the face -- `sync_windows` then drops the item."""
+        """Recompute the band from the opening's wall span (face OR a cheek) and
+        an inward offset. Leaves the ends None (and nothing drawn/hit) when the
+        opening is gone or off its wall -- `sync_windows` then drops the item."""
         self.prepareGeometryChange()
         o = self.opening()
-        span = self.roof.face_window_span(o) if o is not None else None
+        span = self.roof.wall_window_span(o) if o is not None else None
         if span is None:
             self._a = self._b = self._fa = self._fb = None
             return
         fa, fb = span
-        ux, uy, _, _ = self.roof._axis()           # +u is into the dormer
+        # offset INWARD, perpendicular to THIS wall, toward the dormer centre --
+        # so a cheek window steps into the dormer off its cheek, not the face's
+        # up-slope direction (which only suits the face).
+        dx, dy = fb.x() - fa.x(), fb.y() - fa.y()
+        ln = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / ln, dx / ln
+        cen = self.roof._dormer_centroid()
+        mx, my = (fa.x() + fb.x()) / 2.0, (fa.y() + fb.y()) / 2.0
+        if nx * (cen.x() - mx) + ny * (cen.y() - my) < 0:
+            nx, ny = -nx, -ny
         off = self._offset_in()
         self._fa, self._fb = fa, fb
-        self._a = QPointF(fa.x() + ux * off, fa.y() + uy * off)
-        self._b = QPointF(fb.x() + ux * off, fb.y() + uy * off)
+        self._a = QPointF(fa.x() + nx * off, fa.y() + ny * off)
+        self._b = QPointF(fb.x() + nx * off, fb.y() + ny * off)
 
     def _band_poly(self, half) -> QPolygonF:
         a, b = self._a, self._b
@@ -4295,11 +4343,11 @@ class DormerWindowItem(QGraphicsItem):
             super().mouseMoveEvent(e)
             return
         o = self.opening()
-        lines = self.roof._dormer_wall_lines()
-        if o is None or not lines:
+        line = self.roof._dormer_wall_line_for(o.get("wall", "face")) if o else None
+        if o is None or line is None:
             e.accept()
             return
-        fa, fb = lines[0]
+        fa, fb = line
         dx, dy = fb.x() - fa.x(), fb.y() - fa.y()
         length = math.hypot(dx, dy) or 1.0
         ux, uy = dx / length, dy / length
@@ -4307,8 +4355,8 @@ class DormerWindowItem(QGraphicsItem):
             w, _h = parse_wwhh(o["code"])
         except (KeyError, ValueError, TypeError):
             w = 0.0
-        # project the cursor onto the face; the window CENTRES on it, snapped,
-        # its left edge clamped to the face (0294 §2: along, never across)
+        # project the cursor onto this wall; the window CENTRES on it, snapped,
+        # its left edge clamped to the wall (0294 §2: along, never across)
         s = (e.scenePos().x() - fa.x()) * ux + (e.scenePos().y() - fa.y()) * uy
         u0 = wall_snap_len(s - w / 2.0)
         u0 = max(0.0, min(length - w, u0))
