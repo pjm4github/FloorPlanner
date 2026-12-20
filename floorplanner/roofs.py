@@ -2026,14 +2026,28 @@ class RoofItem(QGraphicsItem):
         origin_n = self.p1.x() * nx + self.p1.y() * ny
         return wall_snap_len(scene_pt.x() * nx + scene_pt.y() * ny) - origin_n
 
+    def _drag_shed_width(self, scene_pt: QPointF):
+        """SHED cheek/frame drag: the two cheeks are the ENDS of the high edge
+        (`p1..p2` along `u`), so a side grip sets the WIDTH. The box model is
+        symmetric, so both ends move about the seam centre to the (snapped)
+        half-width at the cursor -- the seam and the face centre hold."""
+        ux, uy, _, _ = self._axis()
+        cx = (self.p1.x() + self.p2.x()) / 2.0
+        cy = (self.p1.y() + self.p2.y()) / 2.0
+        cu = cx * ux + cy * uy
+        half = max(1.0, abs(wall_snap_len(scene_pt.x() * ux + scene_pt.y() * uy) - cu))
+        self.set_ridge(QPointF(cx - ux * half, cy - uy * half),
+                       QPointF(cx + ux * half, cy + uy * half))
+
     def drag_wall(self, side: int, scene_pt: QPointF):
         """Control C -- the side WALL grip: move this side's vertical wall to
         the cursor. The wall is `wall_span_in`, decoupled from `span_in` (the
         roof's eaves line and its pitch): the roof is untouched, so the PITCH
         does not change (DORMER_CONROLS.md: the only way to change the pitch is
         the dialog). Wall stays >= 1in off the ridge."""
-        if side == 1 and self.form == "shed":
-            return                               # a shed has no right plane
+        if self.form == "shed":
+            self._drag_shed_width(scene_pt)      # a shed cheek sets the WIDTH
+            return
         reach = self._perp_of(scene_pt)
         reach = reach if side == 0 else -reach
         walls = self.wall_span_in
@@ -2054,7 +2068,21 @@ class RoofItem(QGraphicsItem):
         """Control E -- the side EAVE grip: the eave OVERHANG beyond this side's
         WALL (C). The eave sits at wall + overhang; dragged in to the wall the
         overhang is 0, dragged out it extends to the roof line (the valley)."""
-        if side == 1 and self.form == "shed":
+        if self.form == "shed":
+            # a shed's side eaves project PAST the end cheeks, along the width
+            # (`u`); the cheek on side 0 is `p1`, side 1 is `p2`, and the
+            # overhang is the gap from that end out to the cursor
+            ux, uy, _, _ = self._axis()
+            cu = ((self.p1.x() + self.p2.x()) / 2.0) * ux \
+                + ((self.p1.y() + self.p2.y()) / 2.0) * uy
+            end = self.p1 if side == 0 else self.p2
+            end_u = end.x() * ux + end.y() * uy
+            out = -1.0 if end_u < cu else 1.0
+            cursor_u = wall_snap_len(scene_pt.x() * ux + scene_pt.y() * uy)
+            eos = list(self._end_overhang_in)
+            eos[side] = max(0.0, (cursor_u - end_u) * out)
+            self.end_overhang_in = eos
+            self.rebuild()
             return
         reach = self._perp_of(scene_pt)
         reach = reach if side == 0 else -reach
@@ -2071,6 +2099,14 @@ class RoofItem(QGraphicsItem):
         ridge to the cursor; the back end re-derives (a dormer). The grip sits
         ON the face wall, so the cursor is read directly. The face stays at
         least `MIN_RIDGE_LEN_IN` off the back."""
+        if self.form == "shed":
+            # a shed's FACE is the low front edge, out along `+n` from the seam
+            # by the DEPTH -- dragging it sets the depth (the seam stays put)
+            depth = max(1.0, self._perp_of(scene_pt))
+            self.span_in = [depth, 0.0]
+            self.wall_span_in = [depth, 0.0]
+            self.rebuild()
+            return
         ux, uy, _, _ = self._axis()
         target = wall_snap_len(scene_pt.x() * ux + scene_pt.y() * uy)
         back_u = self.p2.x() * ux + self.p2.y() * uy
@@ -2084,6 +2120,15 @@ class RoofItem(QGraphicsItem):
         far the eave projects down-slope past the face. The grip rides on the
         eave line; dragged up past the face it clamps to 0 (it cannot pass the
         face, the picture's rule)."""
+        if self.form == "shed":
+            # a shed's face overhang is `overhang_in[0]` (not `end_overhang_in`,
+            # which carries the two SIDE overhangs); it projects `+n` past the
+            # face, so it is the cursor's reach beyond the depth
+            oh = list(self._overhang_in)
+            oh[0] = max(0.0, self._perp_of(scene_pt) - self._span_in[0])
+            self.overhang_in = oh
+            self.rebuild()
+            return
         ux, uy, _, _ = self._axis()
         cursor_u = wall_snap_len(scene_pt.x() * ux + scene_pt.y() * uy)
         face_u = self.p1.x() * ux + self.p1.y() * uy
@@ -2229,6 +2274,18 @@ class RoofItem(QGraphicsItem):
         the ridge, the roof lines keep their angle. Reuses the back-end meet
         logic to set the ridge height from the host, then raises the eaves with
         it so the pitch (and the roof-line angle) is unchanged."""
+        if self.form == "shed":
+            # a shed's frame top grows the DEPTH (the box runs seam->face along
+            # `+n`); `drag_end(1)` would walk the WIDTH instead. Hold the pitch:
+            # the low face eaves follow the depth off the fixed seam height.
+            depth = max(1.0, self._perp_of(scene_pt))
+            if self.ridge_h_in > self.eaves_h_in and self._span_in[0] > _CLIP_EPS_IN:
+                pitch = (self.ridge_h_in - self.eaves_h_in) / self._span_in[0]
+                self.eaves_h_in = self.ridge_h_in - pitch * depth
+            self.span_in = [depth, 0.0]
+            self.wall_span_in = [depth, 0.0]
+            self.rebuild()
+            return
         if self._span_in[0] <= _CLIP_EPS_IN or self.ridge_h_in <= self.eaves_h_in:
             return
         pitch = (self.ridge_h_in - self.eaves_h_in) / self._span_in[0]
@@ -3047,6 +3104,9 @@ class RoofItem(QGraphicsItem):
         """DORMER_CONROLS.md control B (left/right): stretch the frame's edge.
         It clips the roof line, so it stays between this side's WALL and the
         host's lower edge."""
+        if self.form == "shed":
+            self._drag_shed_width(scene_pt)      # shed frame edge = the WIDTH
+            return
         reach = self._perp_of(scene_pt)
         reach = reach if side == 0 else -reach
         box = self.box_half_in
@@ -3878,6 +3938,9 @@ class RoofGripItem(QGraphicsItem):
         span, eo = r.span_in, r.end_overhang_in
         wall = r.wall_span_in                          # control C: the walls
 
+        if r.form == "shed":
+            return self._dormer_pos_shed(ux, uy, nx, ny, p1, p2, span, eo)
+
         def along(f):
             return (p1.x() + (p2.x() - p1.x()) * f, p1.y() + (p2.y() - p1.y()) * f)
 
@@ -3918,6 +3981,47 @@ class RoofGripItem(QGraphicsItem):
             return QPointF(ax + sign * nx * edge, ay + sign * ny * edge)
         # face_eave: on the face eave line, down-slope of the face by eo[0]
         return QPointF(p1.x() - ux * eo[0], p1.y() - uy * eo[0])
+
+    def _dormer_pos_shed(self, ux, uy, nx, ny, p1, p2, span, eo) -> QPointF:
+        """SHED grip positions. A shed's `p1..p2` is the HIGH back edge across
+        the WIDTH (axis `u`); the plane falls over the DEPTH (`span[0]`) along
+        `+n` to the low FACE. The gable `_dormer_pos` reads `p1..p2` as the
+        DEPTH, so every knob there lands rotated 90deg -- this lays them out in
+        the shed frame instead, each in its control role (DORMER_CONROLS.md):
+        C walls = the two end cheeks, D face = the front (low) edge, E eaves =
+        the side overhangs past the cheeks, F face eave = the front overhang,
+        B frame = the footprint box, A = the high-edge/seam centre."""
+        r = self.roof
+        depth = span[0]
+        oh = r._overhang_in                                # F: the FACE overhang
+        cx, cy = (p1.x() + p2.x()) / 2.0, (p1.y() + p2.y()) / 2.0   # seam centre
+        fx, fy = cx + nx * depth, cy + ny * depth                   # face centre
+        if self.kind == "wall_l":                          # C: the p1-end cheek
+            return QPointF(p1.x() + nx * depth / 2.0, p1.y() + ny * depth / 2.0)
+        if self.kind == "wall_r":                          # C: the p2-end cheek
+            return QPointF(p2.x() + nx * depth / 2.0, p2.y() + ny * depth / 2.0)
+        if self.kind == "setback":                         # D: the FACE (front edge)
+            return QPointF(fx, fy)
+        if self.kind == "face_eave":                       # F: beyond the face
+            return QPointF(fx + nx * oh[0], fy + ny * oh[0])
+        if self.kind == "soffit_l":                        # E: side eave past p1 cheek
+            return QPointF(p1.x() - ux * eo[0] + nx * depth * 0.68,
+                           p1.y() - uy * eo[0] + ny * depth * 0.68)
+        if self.kind == "soffit_r":                        # E: side eave past p2 cheek
+            return QPointF(p2.x() + ux * eo[1] + nx * depth * 0.68,
+                           p2.y() + uy * eo[1] + ny * depth * 0.68)
+        if self.kind == "apex":                            # A: seam handle (dialog on
+            # double-click); nudged inside the roof so it clears the ridge diamond,
+            # which sits exactly on the high-edge centre too
+            return QPointF(cx + nx * GRIP_END_OFFSET_IN, cy + ny * GRIP_END_OFFSET_IN)
+        if self.kind == "box_top":                         # B: grow depth, past the
+            # face eave (orange sits at oh[0]; keep this one clear of it)
+            d2 = oh[0] + GRIP_END_OFFSET_IN
+            return QPointF(fx + nx * d2, fy + ny * d2)
+        if self.kind == "box_l":                           # B: face-left corner
+            return QPointF(p1.x() + nx * depth, p1.y() + ny * depth)
+        # box_r: face-right corner
+        return QPointF(p2.x() + nx * depth, p2.y() + ny * depth)
 
     def _view_scale(self) -> float:
         sc = self.scene()

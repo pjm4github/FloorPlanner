@@ -950,8 +950,12 @@ def from_roof_record(rec, datum_shift=0.0):
         face_oh, _ = pair(rec.get("overhang_in"), (0.0, 0.0))
         eol, eor = pair(rec.get("end_overhang_in"), (0.0, 0.0))
         pos = (x0 + x1) / 2.0 - ux * depth, (y0 + y1) / 2.0 - uy * depth
+        # the width split is always symmetric (the record stores only the
+        # depth, not a left/right split), but the two SIDE overhangs are kept
+        # independent so a side-eave grip can set one without mirroring the
+        # other -- so `symmetric` tracks whether they actually differ
         st = {"form": "shed", "span_left_in": half, "span_right_in": half,
-              "symmetric": True, "eaves_h_in": eaves,
+              "symmetric": abs(eol - eor) < 1e-6, "eaves_h_in": eaves,
               "pitch_12": (ridge - eaves) / depth * 12.0 if depth > _EPS else 0.0,
               "eave_overhang_left_in": eol, "eave_overhang_right_in": eor,
               "face_overhang_in": face_oh,

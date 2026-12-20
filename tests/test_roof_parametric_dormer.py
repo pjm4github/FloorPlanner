@@ -97,6 +97,65 @@ def test_its_geometry_is_stable_across_repeated_rebuilds(form):
     assert _geo(d) == before
 
 
+def _grip(d, kind):
+    return next(g for g in d.grips if g.kind == kind)
+
+
+def test_shed_control_knobs_sit_in_their_dormer_roles():
+    # the shed's p1..p2 is the HIGH edge across the WIDTH, not the depth, so the
+    # gable grip layout lands every knob rotated 90deg (Patrick 2026-12-20).
+    # With the shed branch: the FACE knob sits on the low front edge, the two
+    # cheek knobs at the width ends, the face-eave knob beyond the face.
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("shed"), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    # seam (high edge) at p1.y==p2.y; the plane falls +n (down the y here) to the
+    # face a DEPTH away -- the face centre, not a seam corner
+    seam_y = d.p1.y()
+    face_y = seam_y + d.span_in[0]
+    g = _grip(d, "setback")
+    g.sync_position()
+    setback = g.pos()
+    assert setback.y() == pytest.approx(face_y, abs=1.0)
+    assert setback.x() == pytest.approx((d.p1.x() + d.p2.x()) / 2.0, abs=1.0)
+    wl = _grip(d, "wall_l").pos()
+    wr = _grip(d, "wall_r").pos()
+    assert {round(wl.x()), round(wr.x())} == {round(d.p1.x()), round(d.p2.x())}
+    # the face eave projects PAST the face (further from the seam)
+    assert _grip(d, "face_eave").pos().y() > face_y
+
+
+def test_shed_knobs_drive_the_right_parameter():
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("shed"), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    seam_y = d.p1.y()
+    cx = (d.p1.x() + d.p2.x()) / 2.0
+
+    def params():
+        p = d.dormer_params
+        return (p["span_left_in"] + p["span_right_in"], p["depth_in"],
+                p["face_overhang_in"], p["eave_overhang_left_in"],
+                p["eave_overhang_right_in"])
+
+    w0, dep0, foh0, eol0, eor0 = params()
+    # the FACE knob sets the DEPTH (drag it further from the seam)
+    _grip(d, "setback").apply_drag(QPointF(cx, seam_y + dep0 + 40))
+    assert d.dormer_params["depth_in"] == pytest.approx(dep0 + 40, abs=2.0)
+    assert d.dormer_params["span_left_in"] + d.dormer_params["span_right_in"] \
+        == pytest.approx(w0, abs=0.5)                      # width untouched
+    # the cheek knob sets the WIDTH
+    _grip(d, "wall_r").apply_drag(QPointF(d.p2.x() + 30, d.p2.y()))
+    assert d.dormer_params["span_left_in"] + d.dormer_params["span_right_in"] > w0
+    # the two side-eave knobs move INDEPENDENTLY (not mirrored)
+    _grip(d, "soffit_l").apply_drag(QPointF(d.p1.x() - 25, seam_y + 20))
+    left = d.dormer_params["eave_overhang_left_in"]
+    assert left == pytest.approx(25, abs=3.0)
+    assert d.dormer_params["eave_overhang_right_in"] == pytest.approx(eor0, abs=0.5)
+
+
 @pytest.mark.parametrize("form", ["gable", "shed"])
 def test_geometry_survives_a_readback_into_state(form):
     # make_parametric_from_geometry reads the live geometry back into the
