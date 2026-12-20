@@ -13,6 +13,8 @@ same anchor/params/host (so the migration preserves appearance); (3) its geometr
 is stable across repeated rebuilds; (4) the state (and anchor/rotation) round-trip
 through the document, for both a gable and a shed dormer.
 """
+import math
+
 import pytest
 from PyQt6.QtCore import QPointF
 from PyQt6.QtWidgets import QGraphicsScene
@@ -417,6 +419,48 @@ def test_a_dormer_proud_of_the_host_roof_keeps_its_cheek_walls():
     d = _dormer_with_eaves(scene, host, 180.0)
     lines = d._dormer_wall_lines()
     assert len(lines) == 3, "the face wall plus a cheek on each side"
+
+
+def test_a_shed_dormer_draws_a_face_and_a_cheek_at_each_end():
+    # REGRESSION (Patrick, 2026-12-20, Wiscaway_Rev6 shed dormer): a shed's
+    # standing walls used to come out rotated 90 deg -- one side as the "face",
+    # the front eave as the lone "cheek", and NO wall at the far end -- an L the
+    # parametric re-derive then snapped onto the front eave on every edit. A
+    # shed must draw the FACE across its full width at the low eave, plus a side
+    # cheek at EACH width end running back to the high (host) edge.
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("shed"), host,
+                                   DEFAULT_FLOOR)
+    scene.addItem(d)
+    lines = d._dormer_wall_lines()
+    assert len(lines) == 3, "the face wall plus a cheek at each end"
+    ux, uy, nx, ny = d._axis()
+    depth = d.span_in[0]
+
+    def _dir(a, b):
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        ln = math.hypot(dx, dy) or 1.0
+        return dx / ln, dy / ln
+
+    # line 0 is the FACE: it runs ALONG the ridge (the width) and sits the full
+    # depth out from the high edge (p1, p2 pushed +normal by span_in[0]).
+    fa, fb = lines[0]
+    fdx, fdy = _dir(fa, fb)
+    assert abs(abs(fdx * ux + fdy * uy) - 1.0) < 1e-6, "the face spans the width"
+    assert math.hypot(fb.x() - fa.x(), fb.y() - fa.y()) == pytest.approx(
+        d.length()), "the face is the full width"
+    for a, _b in (lines[1], lines[2]):
+        off = (a.x() - d.p1.x()) * nx + (a.y() - d.p1.y()) * ny
+        assert abs(off) < 1e-6, "a cheek starts on the high (host) edge"
+    # the two cheeks run back over the depth, one at EACH width end (p1 and p2)
+    ends = sorted(round((a.x() - d.p1.x()) * ux + (a.y() - d.p1.y()) * uy)
+                  for a, _b in (lines[1], lines[2]))
+    assert ends == [0, round(d.length())], "a cheek at each end, not just one"
+    for a, b in (lines[1], lines[2]):
+        cdx, cdy = _dir(a, b)
+        assert abs(abs(cdx * nx + cdy * ny) - 1.0) < 1e-6, "a cheek runs back"
+        assert math.hypot(b.x() - a.x(), b.y() - a.y()) == pytest.approx(depth)
 
 
 # --------------------------------------------------------------------------

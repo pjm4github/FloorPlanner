@@ -2272,6 +2272,29 @@ class RoofItem(QGraphicsItem):
         from floorplanner.roofclip import Pt, meet_along, surface_height
         ux, uy, nx, ny = self._axis()
         p1, p2 = self.p1, self.p2
+        if self.form == "shed":
+            # A SHED dormer is ONE plane whose "ridge" (p1->p2) is its HIGH BACK
+            # edge running ACROSS the width; the plane falls over the depth
+            # (`span_in[0]`, the +normal side) to the low FACE eave. Its three
+            # standing walls are the FACE across the full width at that eave, and
+            # a SIDE cheek at each width end running back from the face to the
+            # high edge (which lies ON the host, so no wall closes the back). The
+            # gable encoding below -- a face across the width at `p1`, cheeks up
+            # the depth -- is rotated 90 deg for a shed: it left an L (one cheek,
+            # no right end) and the parametric re-derive then SNAPPED the lone
+            # cheek onto the front eave (Patrick, 2026-12-20, Wiscaway_Rev6 shed
+            # dormer). Build the shed's own three walls so the plan matches 3D
+            # (`fp3d._dormer_cheeks` side 0 is this face; the ends are its cheeks).
+            depth = self.span_in[0]
+            fa = QPointF(p1.x() + nx * depth, p1.y() + ny * depth)
+            fb = QPointF(p2.x() + nx * depth, p2.y() + ny * depth)
+            out = [(fa, fb),                       # the face, across the width
+                   (QPointF(p1), fa),              # cheek at the p1 end
+                   (QPointF(p2), fb)]              # cheek at the p2 end
+            out = [(a, b) for a, b in out
+                   if math.hypot(b.x() - a.x(), b.y() - a.y()) > _CLIP_EPS_IN]
+            self._wall_memo = (key, out)
+            return out
         # control C: the black side walls stand at `wall_span_in`; each runs up
         # the slope from the face and is TRUNCATED where the roof line crosses
         # it (the valley at this wall's perp) -- past there the dormer roof has
