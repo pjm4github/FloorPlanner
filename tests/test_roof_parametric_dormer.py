@@ -206,6 +206,29 @@ def test_a_gable_and_a_shed_map_cheeks_to_opposite_panels():
     assert s._dormer_cheek_for_view_side("left") == "cheek_left"
 
 
+def test_the_cheek_display_name_is_dormer_relative_not_the_raw_key():
+    # Patrick 2026-12-21: left/right are the DORMER's, not the viewer's -- the
+    # dormer's left cheek falls on the viewer's right. A gable and a shed number
+    # cheek_left/cheek_right from opposite ends, so the human label must come from
+    # the plan, not the key. The gable's keys already line up; the shed's are
+    # flipped, so its cheek_left (which draws on the viewer's left) is the
+    # dormer's RIGHT cheek and must read "Right cheek".
+    scene = QGraphicsScene()
+    g = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("gable"), _host(scene),
+                                   DEFAULT_FLOOR)
+    scene.addItem(g)
+    scene2 = QGraphicsScene()
+    s = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("shed"), _host(scene2),
+                                   DEFAULT_FLOOR)
+    scene2.addItem(s)
+    assert g.dormer_wall_display_name("face") == "Face"
+    assert g.dormer_wall_display_name("cheek_left") == "Left cheek"
+    assert g.dormer_wall_display_name("cheek_right") == "Right cheek"
+    # the shed's keys are flipped relative to the dormer's own left/right
+    assert s.dormer_wall_display_name("cheek_left") == "Right cheek"
+    assert s.dormer_wall_display_name("cheek_right") == "Left cheek"
+
+
 def test_dormer_elevation_derived_routes_each_window_to_its_wall():
     scene = QGraphicsScene()
     host = _host(scene)

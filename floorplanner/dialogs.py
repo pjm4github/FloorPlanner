@@ -1962,7 +1962,7 @@ class _DormerWindowDialog(QDialog):
                    "cheek_right": "Right cheek"}
 
     def __init__(self, opening=None, parent=None, sill_floor_in=0.0,
-                 ceiling_in=None, walls=None):
+                 ceiling_in=None, walls=None, wall_labels=None):
         super().__init__(parent)
         from floorplanner.model import DEFAULT_SILL_IN
         self.setWindowTitle("Dormer window")
@@ -1973,6 +1973,11 @@ class _DormerWindowDialog(QDialog):
         # dormer owns can sit on the FACE or either CHEEK (Patrick, 2026-12-20).
         self._walls = [w for w in (walls or ["face"])
                        if w in self._WALL_LABEL] or ["face"]
+        # DORMER-relative cheek names supplied by the caller (Patrick 2026-12-21),
+        # so the dropdown's "Left cheek" is the dormer's own left -- the static
+        # map numbers from the key, which a shed labels backward.
+        self._wall_labels = dict(self._WALL_LABEL)
+        self._wall_labels.update(wall_labels or {})
         self._wall_value = o.get("wall", "face")
         if self._wall_value not in self._walls:
             self._wall_value = self._walls[0]
@@ -1990,7 +1995,7 @@ class _DormerWindowDialog(QDialog):
         # cheeks); a sunk gable with only a face keeps the old one-wall dialog.
         self.cb_wall = QComboBox()
         for w in self._walls:
-            self.cb_wall.addItem(self._WALL_LABEL[w], w)
+            self.cb_wall.addItem(self._wall_labels[w], w)
         self.cb_wall.setCurrentIndex(max(0, self._walls.index(self._wall_value)))
         self.cb_wall.setToolTip("Which dormer wall the window sits on -- its face "
                                 "or either cheek (side), where it fits.")
@@ -2079,8 +2084,9 @@ class _DormerWindowDialog(QDialog):
 
 class DormerWindowsPanel(QWidget):
     """The dormer window editor as a self-contained widget: the three-panel
-    elevation (left cheek | face | right cheek), the list of the dormer's OWN
-    windows labelled by wall, and Add / Edit / Remove. Reusable so both the
+    elevation (right cheek | face | left cheek, since the dormer's left cheek
+    falls on the viewer's right), the list of the dormer's OWN windows labelled
+    by wall (dormer-relative), and Add / Edit / Remove. Reusable so both the
     End-On dialog and the parametric dormer dialog embed the same editor
     (0475 -- extracted from `RoofEndOnDialog` with no behaviour change).
 
@@ -2128,9 +2134,10 @@ class DormerWindowsPanel(QWidget):
             self.elev3 = DormerFaceView()
             self.elev3.setMinimumHeight(220)
             self.elev3.setToolTip(
-                "Left cheek, face and right cheek straight on, to scale. Each "
-                "window is drawn on the wall the list puts it on; a window that "
-                "does not fit under the roof line is drawn red.")
+                "Right cheek, face and left cheek straight on, to scale -- the "
+                "dormer's left cheek falls on your right. Each window is drawn on "
+                "the wall the list puts it on; a window that does not fit under "
+                "the roof line is drawn red.")
             bv.addWidget(self.elev3)
         self.lst_windows = QListWidget()
         # 0459: the list grows a row per window (and shrinks on remove), up to a
@@ -2165,6 +2172,15 @@ class DormerWindowsPanel(QWidget):
             self.roof, "_dormer_wall_lines") else 1
         return ["face", "cheek_left", "cheek_right"][:max(1, n)]
 
+    def _wall_labels(self):
+        """DORMER-relative names for the wall selector, so "Left cheek" is the
+        dormer's own left cheek whichever internal key stores it (Patrick
+        2026-12-21). Keyed by the stored wall value."""
+        namer = getattr(self.roof, "dormer_wall_display_name", None)
+        if not callable(namer):
+            return {}
+        return {w: namer(w) for w in self._wall_choices()}
+
     def _window_label(self, o):
         anchor = o.get("anchor", {}) or {}
         end = {"v1": "left", "v2": "right", "center": "centre"}.get(
@@ -2176,8 +2192,11 @@ class DormerWindowsPanel(QWidget):
         tail = (f", sill {fmt_in(float(sill) - floor_in)} over the dormer floor"
                 if sill is not None else "")
         wall = o.get("wall", "face")
-        head = {"cheek_left": "Left cheek: ", "cheek_right": "Right cheek: "}.get(
-            wall, "")
+        # DORMER-relative name (Patrick 2026-12-21): a shed's cheek_left is the
+        # dormer's RIGHT cheek, so resolve the label from the plan, not the key.
+        namer = getattr(self.roof, "dormer_wall_display_name", None)
+        name = namer(wall) if callable(namer) else wall
+        head = f"{name}: " if wall in ("cheek_left", "cheek_right") else ""
         return f"{head}{o.get('code', '????')}  ({end} {fmt_in(off)}{tail})"
 
     def _refill(self):
@@ -2228,7 +2247,8 @@ class DormerWindowsPanel(QWidget):
     def _add_window(self):
         floor_in, ceiling_in = self._window_bounds()
         dlg = _DormerWindowDialog(None, self, sill_floor_in=floor_in,
-                                  ceiling_in=ceiling_in, walls=self._wall_choices())
+                                  ceiling_in=ceiling_in, walls=self._wall_choices(),
+                                  wall_labels=self._wall_labels())
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._openings.append(dlg.opening())
             self._refill()
@@ -2241,7 +2261,8 @@ class DormerWindowsPanel(QWidget):
         floor_in, ceiling_in = self._window_bounds()
         dlg = _DormerWindowDialog(self._openings[r], self,
                                   sill_floor_in=floor_in, ceiling_in=ceiling_in,
-                                  walls=self._wall_choices())
+                                  walls=self._wall_choices(),
+                                  wall_labels=self._wall_labels())
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._openings[r] = dlg.opening()
             self._refill()
@@ -2508,8 +2529,13 @@ class RoofEndOnDialog(QDialog):
             above_name = legal[-1] if above_exists else "the storey above"
             on = getattr(roof, "dormer_wall_parts",
                          {"face", "cheek_left", "cheek_right"})
+            namer = getattr(roof, "dormer_wall_display_name", None)
             for part, plabel in (("face", "Face"), ("cheek_left", "Left cheek"),
                                  ("cheek_right", "Right cheek")):
+                # DORMER-relative name (Patrick 2026-12-21): the checkbox labelled
+                # "Left cheek" governs the dormer's own left cheek wall.
+                if callable(namer):
+                    plabel = namer(part)
                 cb = QCheckBox(plabel)
                 cb.setChecked(part in on and above_exists)
                 cb.setEnabled(above_exists)

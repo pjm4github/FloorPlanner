@@ -2541,6 +2541,29 @@ class RoofItem(QGraphicsItem):
             return left_wall
         return "cheek_right" if left_wall == "cheek_left" else "cheek_left"
 
+    def dormer_wall_display_name(self, wall):
+        """The human label for one of the dormer's walls, DORMER-relative: "Left
+        cheek" always names the dormer's own left cheek -- the one that falls on
+        the VIEWER's RIGHT when the face is seen straight on (Patrick 2026-12-21:
+        left and right are the dormer's, not the viewer's). The internal
+        `cheek_left`/`cheek_right` keys number from opposite ends on a gable and a
+        shed, so the label is resolved from the plan the same way the elevation
+        panels are (`_dormer_cheek_for_view_side`), never from the raw key. Falls
+        back to the key's own side when the geometry will not resolve."""
+        wall = wall or "face"
+        if wall == "face":
+            return "Face"
+        if wall not in ("cheek_left", "cheek_right"):
+            return "Face"
+        try:
+            left_view = self._dormer_cheek_for_view_side("left")
+        except Exception:
+            left_view = None
+        if left_view in ("cheek_left", "cheek_right"):
+            # the wall drawn on the VIEWER's LEFT is the dormer's RIGHT cheek
+            return "Right cheek" if wall == left_view else "Left cheek"
+        return "Left cheek" if wall == "cheek_left" else "Right cheek"
+
     def wall_window_span(self, opening):
         """ONE opening's `(a_pt, b_pt)` segment along the dormer wall its `wall`
         field names (face, cheek_left or cheek_right; missing == face), or None
