@@ -98,6 +98,8 @@ class DormerFaceView(QWidget):
             sides[side] = (f"{side.capitalize()} side", {
                 "wall": sp["wall"], "roof": sp["roof"], "host": sp["host"],
                 "ridge": sp.get("ridge"),
+                "eave_bottom": sp.get("eave_bottom"),   # the fascia: above it is
+                "face_hidden": sp.get("face_hidden"),   # roof; the face hidden line
                 "openings": info["openings"], "has_wall": bool(info["wall"]),
                 # the box unfolded about the gable: each cheek's face/gable end
                 # sits toward the CENTRE -- left cheek's face on its right (so
@@ -258,52 +260,85 @@ class DormerFaceView(QWidget):
         # hides the part ABOVE the rakes (behind the dormer roof). The gable's
         # hidden lines are dashed RED. A window straddling a boundary draws solid
         # where it shows and dashed where it is hidden (Patrick 2026-12-20).
-        hidden_path = None
-        hidden_pen = QPen(_REF, 1.1, Qt.PenStyle.DashLine)
-        eave_z = pn.get("eave_z")
-        if eave_z is not None:                          # shed front: above the eave
-            eave_y = oz - eave_z * k
-            hidden_path = QPainterPath()
-            hidden_path.addRect(QRectF(cell.left(), cell.top(), cell.width(),
-                                       eave_y - cell.top()))
-        elif pn.get("host"):                            # a gable SIDE
-            hidden_pen = QPen(_BAD, 1.3, Qt.PenStyle.DashLine)
-            hidden_path = QPainterPath()
+        # Each hidden zone has its OWN pen: an ordinary GRAY dashed line where a
+        # window is simply hidden behind a roof (tucked under the eave, say), but
+        # RED where it is where it cannot be -- poking up through the dormer roof
+        # above the cheek wall, or buried below the host roof (Patrick 2026-12-20).
+        hidden_zones = []                               # (region, pen)
+        gray = QPen(_REF, 1.1, Qt.PenStyle.DashLine)
+        red = QPen(_BAD, 1.3, Qt.PenStyle.DashLine)
+
+        def _rect_above(y):
+            r = QPainterPath()
+            r.addRect(QRectF(cell.left(), cell.top(), cell.width(),
+                             max(y - cell.top(), 0.0)))
+            return r
+
+        def _below_host():
             a, b = q(*pn["host"][0]), q(*pn["host"][1])
-            if abs(b.x() - a.x()) > 1e-6:               # below the host-roof line
-                sc = (b.y() - a.y()) / (b.x() - a.x())
-                yl = a.y() + sc * (cell.left() - a.x())
-                yr = a.y() + sc * (cell.right() - a.x())
-                hidden_path.addPolygon(QPolygonF([
-                    QPointF(cell.left(), yl), QPointF(cell.right(), yr),
-                    QPointF(cell.right(), cell.bottom()),
-                    QPointF(cell.left(), cell.bottom())]))
+            if abs(b.x() - a.x()) <= 1e-6:
+                return None
+            sc = (b.y() - a.y()) / (b.x() - a.x())
+            yl = a.y() + sc * (cell.left() - a.x())
+            yr = a.y() + sc * (cell.right() - a.x())
+            r = QPainterPath()
+            r.addPolygon(QPolygonF([
+                QPointF(cell.left(), yl), QPointF(cell.right(), yr),
+                QPointF(cell.right(), cell.bottom()), QPointF(cell.left(), cell.bottom())]))
+            return r
+
+        eave_z = pn.get("eave_z")
+        eb = pn.get("eave_bottom")
+        if eave_z is not None:                          # shed front: above the eave
+            hidden_zones.append((_rect_above(oz - eave_z * k), gray))
+        elif eb is not None:                            # a gable CHEEK
+            wall_top = max((z for _x, z in pn["wall"]), default=eb)
+            ey, wy = oz - eb * k, oz - wall_top * k
+            if ey - wy > 0.5:                           # under the eave overhang,
+                band = QPainterPath()                   # still on the wall -> GRAY
+                band.addRect(QRectF(cell.left(), wy, cell.width(), ey - wy))
+                hidden_zones.append((band, gray))
+            hidden_zones.append((_rect_above(wy), red))  # above the cheek top -> RED
+            if pn.get("host"):                          # buried below the host -> RED
+                bh = _below_host()
+                if bh is not None:
+                    hidden_zones.append((bh, red))
+        elif pn.get("host"):                            # a SHED side (host diagonal)
+            path = QPainterPath()
+            bh = _below_host()
+            if bh is not None:
+                path.addPath(bh)
             wall_top = max((z for _x, z in pn["wall"]), default=None)
             if wall_top is not None:                    # above the dormer eave
-                ey = oz - wall_top * k
-                hidden_path.addRect(QRectF(cell.left(), cell.top(),
-                                           cell.width(), max(ey - cell.top(), 0.0)))
+                path.addPath(_rect_above(oz - wall_top * k))
+            hidden_zones.append((path, red))
         elif title == "Gable end" and pn.get("roof"):   # above the rakes
-            hidden_pen = QPen(_BAD, 1.3, Qt.PenStyle.DashLine)
             pts = [q(x, z) for x, z in pn["roof"]]
-            hidden_path = QPainterPath()
-            hidden_path.addPolygon(QPolygonF(
+            path = QPainterPath()
+            path.addPolygon(QPolygonF(
                 pts + [QPointF(cell.right(), cell.top()),
                        QPointF(cell.left(), cell.top())]))
+            hidden_zones.append((path, red))
 
-        def _draw_opening(o, hidden):
-            """One opening's outline. `hidden` => a dashed HIDDEN line (the part
-            behind the roof), no fill; else solid with its glass/door fill. The
-            caller clips each pass to the visible or the hidden region."""
-            if hidden:
-                p.setPen(hidden_pen)
+        hidden_all = None
+        if hidden_zones:
+            hidden_all = QPainterPath()
+            for hp, _pen in hidden_zones:
+                hidden_all = hidden_all.united(hp)
+
+        def _draw_opening(o, pen=None):
+            """One opening's outline. A `pen` => a dashed HIDDEN line (the part
+            behind a roof), no fill; else solid with its glass/door fill. The
+            caller clips each pass to the visible region or to a hidden zone."""
+            if pen is not None:
+                p.setPen(pen)
                 p.setBrush(Qt.BrushStyle.NoBrush)
             else:
                 # a part behind a roof is shown hidden, not flagged -- so the
                 # visible part is "bad" only if it overlaps or runs off the wall
                 # (through_roof alone is just the hidden part, handled above).
                 bad = o["overlaps"] or o["off_wall"] or (
-                    o["through_roof"] and hidden_path is None)
+                    o["through_roof"] and hidden_all is None)
                 p.setPen(QPen(_BAD if bad else _INK, 1.6 if bad else 1.1))
                 p.setBrush(QBrush(_DOOR if o.get("kind") in ("door", "gate", "cased")
                                   else _GLASS))
@@ -329,26 +364,26 @@ class DormerFaceView(QWidget):
 
         for o in pn["openings"]:
             bad = o["overlaps"] or o["off_wall"] or (
-                o["through_roof"] and hidden_path is None)
+                o["through_roof"] and hidden_all is None)
             box = QRectF(q(o["x0"], o["head_in"]),
                          q(o["x1"], o["sill_in"])).normalized()
-            if hidden_path is not None and hidden_path.intersects(box):
-                if hidden_path.contains(box):
-                    _draw_opening(o, hidden=True)            # wholly behind the roof
-                else:
-                    visible = QPainterPath()                  # the rest of the cell
-                    visible.addRect(QRectF(cell))
-                    visible = visible.subtracted(hidden_path)
-                    p.save()
-                    p.setClipPath(visible, Qt.ClipOperation.IntersectClip)
-                    _draw_opening(o, hidden=False)
-                    p.restore()
-                    p.save()
-                    p.setClipPath(hidden_path, Qt.ClipOperation.IntersectClip)
-                    _draw_opening(o, hidden=True)
-                    p.restore()
+            if hidden_all is not None and hidden_all.intersects(box):
+                # solid where it shows, then each hidden zone in its OWN pen
+                visible = QPainterPath()
+                visible.addRect(QRectF(cell))
+                visible = visible.subtracted(hidden_all)
+                p.save()
+                p.setClipPath(visible, Qt.ClipOperation.IntersectClip)
+                _draw_opening(o)
+                p.restore()
+                for hp, pen in hidden_zones:
+                    if hp.intersects(box):
+                        p.save()
+                        p.setClipPath(hp, Qt.ClipOperation.IntersectClip)
+                        _draw_opening(o, pen)
+                        p.restore()
             else:
-                _draw_opening(o, hidden=False)
+                _draw_opening(o)
             if box.width() > 34 and box.height() > 22:
                 p.setPen(QPen(_BAD if bad else _DIM))
                 self._text(p, 7.5)
@@ -380,6 +415,14 @@ class DormerFaceView(QWidget):
         else:
             p.setPen(QPen(_INK, 2.4))
             p.drawPolyline(roof_pts)
+
+        # the dormer FACE seen edge-on from a cheek: one vertical HIDDEN line at
+        # the face, eave up to the ridge, standing behind the eave overhang
+        # (Patrick 2026-12-20). Drawn after the roof so it reads on top.
+        if pn.get("face_hidden"):
+            (ax, az), (bx, bz) = pn["face_hidden"]
+            p.setPen(QPen(_INK, 1.8, Qt.PenStyle.DashLine))
+            p.drawLine(q(ax, az), q(bx, bz))
 
         # the title
         p.setPen(QPen(_INK if pn["has_wall"] else _DIM))

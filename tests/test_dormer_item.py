@@ -621,6 +621,45 @@ def test_a_gable_window_behind_the_roof_draws_a_red_hidden_line():
     assert _count_colour(img, (_BAD.red(), _BAD.green(), _BAD.blue())) > 0
 
 
+def test_a_cheek_window_tucked_under_the_eave_draws_as_hidden():
+    # Patrick 2026-12-20: on a gable CHEEK the roof's eave fascia drops to the
+    # face-view eave height; everything above it is behind the dormer roof, so a
+    # window tucked under the eave reads as a dashed RED hidden line, and the
+    # dormer FACE projects onto the cheek as a hidden vertical line.
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QImage, QPainter
+    from floorplanner.parametric.dormer_view import DormerFaceView, _BAD
+    side = {
+        "wall": [(0.0, 0.0), (0.0, 125.1), (84.0, 125.1), (84.0, 0.0)],
+        "roof": [(-12.0, 114.1), (84.0, 114.1)], "host": None,
+        "ridge": [(-12.0, 114.1), (-12.0, 180.0), (84.0, 180.0), (84.0, 114.1)],
+        "eave_bottom": 114.1, "face_hidden": [(0.0, 114.1), (0.0, 180.0)],
+        "top": 125.1,
+    }
+    derived = {
+        "state": {"form": "gable", "symmetric": True},
+        "face_profile": {"wall": [(60.0, 0.0), (60.0, 125.1), (-60.0, 125.1),
+                                  (-60.0, 0.0)],
+                         "roof": [(72.0, 114.1), (0.0, 180.0), (-72.0, 114.1)],
+                         "peak": (0.0, 180.0)},
+        "face_openings": [], "face_wall": True,
+        # a cheek window above the eave fascia (114.1) -> tucked under the eave
+        "sides": {"left": {"profile": side, "wall": True, "openings": [
+            {"x0": 30.0, "x1": 54.0, "sill_in": 118.0, "head_in": 138.0,
+             "through_roof": True, "overlaps": False, "off_wall": False,
+             "kind": "window", "code": "", "shape": "rect"}]}},
+    }
+    view = DormerFaceView()
+    view.set_data(None, derived)
+    view.resize(600, 400)
+    img = QImage(view.size(), QImage.Format.Format_ARGB32)
+    img.fill(Qt.GlobalColor.white)
+    p = QPainter(img)
+    view.render(p)
+    p.end()
+    assert _count_colour(img, (_BAD.red(), _BAD.green(), _BAD.blue())) > 0
+
+
 # -- P5: the room/wall below the dormer, and the "nothing below" warning -----
 def _with_floor_below():
     """Register a storey 'L0' below DEFAULT_FLOOR; returns a restore callable

@@ -664,26 +664,41 @@ def test_a_side_wall_runs_from_the_face_to_where_the_host_reaches_its_top():
     assert prof["span"] == pytest.approx((0.0, (60.0 - 30.0) / (10.0 / 12.0)))
     assert prof["host"][0] == (0.0, 30.0)
     assert prof["host"][1] == pytest.approx((36.0, 60.0)), "the host meets the top"
-    assert prof["roof"][0] == (-12.0, 60.0), "the eave runs out over the face"
+    # the eave fascia drops to rh - slope*(span + overhang) -- the same height as
+    # the eave corner in the FACE view -- so the roof bottom lines up across the
+    # two panels, and the cheek top (the eaves) is hidden behind it (Patrick 2026-12-20)
+    assert prof["eave_bottom"] == pytest.approx(50.0)
+    assert prof["roof"][0] == (-12.0, 50.0), "the eave fascia runs out over the face"
     free = dg.side_profile(st, "left")
     assert free["host"] is None and free["span"] == (0.0, 96.0)
-    # the side wall starts on the FACE now (the face guide D is retired)
+    # the elevation cheek follows the dormer's HALF-WIDTH (span), not the inner
+    # side guide, so an inset guide no longer lowers it (Patrick 2026-12-20)
     inset = dg.side_profile(_st(guide_left_in=30.0), "right", *HOST)
-    assert inset["top"] == pytest.approx(85.0) and inset["span"][0] == 0.0
+    assert inset["top"] == pytest.approx(60.0) and inset["span"][0] == 0.0
 
 
 def test_the_side_shows_the_dormer_roof_as_a_hidden_true_projection():
     st = _st()                                   # ridge 110, eaves/top 60, overhang 12
     prof = dg.side_profile(st, "left", *HOST)
     rh, ridge = dg.ridge_height(st), prof["ridge"]
-    assert ridge[0] == (-12.0, 60.0), "front eave corner, out over the face"
+    assert ridge[0] == (-12.0, 50.0), "front eave corner (the fascia), out over the face"
     assert ridge[1] == (-12.0, rh), "up the front rake to the ridge, over the face"
     assert ridge[2] == pytest.approx((96.0, rh)), "ridge back to where it meets the host"
-    assert ridge[3] == pytest.approx((36.0, 60.0)), "down the host roof to the eave meet"
+    assert ridge[3] == pytest.approx((24.0, 50.0)), "down the host roof to the eave meet"
     for y, z in (ridge[2], ridge[3]):            # the back two legs lie ON the host
         assert z == pytest.approx(30.0 + (10.0 / 12.0) * y)
     free = dg.side_profile(st, "left")           # no host: the back squares off
     assert free["ridge"][2][0] == free["ridge"][3][0] == st["depth_in"]
+
+
+def test_the_cheek_carries_the_dormer_face_as_a_hidden_vertical_line():
+    # the face (gable end at y=0) projects onto a cheek as ONE vertical hidden
+    # line from the eave up to the ridge, behind the eave overhang (Patrick 2026-12-20)
+    st = _st()
+    prof = dg.side_profile(st, "left")
+    rh = dg.ridge_height(st)
+    assert prof["face_hidden"] == [(0.0, prof["eave_bottom"]), (0.0, rh)]
+    assert prof["eave_bottom"] < prof["top"], "the fascia hangs below the cheek top"
 
 
 def test_a_shed_side_is_a_trapezoid_low_at_the_face_high_at_the_back():

@@ -618,14 +618,20 @@ def face_profile(st, host_z_face=None, host_slope=None):
         return {"roof": roof, "wall": wall, "peak": (0.0, back), "eave_z": front}
     rh = ridge_height(st)
     sl, sr = slopes(st)
-    gl, gr = guides(st)
-    left = st["span_left_in"] + st["eave_overhang_left_in"]
+    # the gable-end FACE spans the dormer's HALF-WIDTH to the eaves, NOT the inner
+    # side guides (which are just guide lines for the user's own walls): the wall
+    # runs up each side to the eaves then the rake to the ridge, and the roof line
+    # adds the overhang beyond, so a 12in overhang reads as 12/60 of the half-width
+    # instead of being measured from an inset guide (Patrick 2026-12-20).
+    wl = st["span_left_in"]
+    left = wl + st["eave_overhang_left_in"]
     roof = [(0.0, rh), (left, rh - sl * left)]
-    wall = [(gl, 0.0), (gl, rh - sl * gl), (0.0, rh)]
+    wall = [(wl, 0.0), (wl, rh - sl * wl), (0.0, rh)]
     if st["span_right_in"] > _EPS:
-        right = st["span_right_in"] + st["eave_overhang_right_in"]
+        wr = st["span_right_in"]
+        right = wr + st["eave_overhang_right_in"]
         roof.insert(0, (-right, rh - sr * right))
-        wall += [(-gr, rh - sr * gr), (-gr, 0.0)]
+        wall += [(-wr, rh - sr * wr), (-wr, 0.0)]
     else:
         wall.append((0.0, 0.0))
     return {"roof": roof, "wall": wall, "peak": (0.0, rh)}
@@ -769,24 +775,44 @@ def side_profile(st, side, host_z_face=None, host_slope=None):
             "wall": [(0.0, 0.0), (0.0, eaves), (depth, back), (depth, 0.0)],
             "roof": [(-fo, eaves - rise * fo), (depth, back)],
             "host": host, "ridge": None, "span": (0.0, depth), "top": back}
-    top = side_top(st, side)
     rh = ridge_height(st)
     fo = st["face_overhang_in"]
+    sl, sr = slopes(st)
+    slope_s = sl if side == "left" else sr
+    span_s = st["span_left_in"] if side == "left" else st["span_right_in"]
+    over_s = (st["eave_overhang_left_in"] if side == "left"
+              else st["eave_overhang_right_in"])
+    # The dormer's roof LOW edge (fascia) seen from the side sits at the same
+    # height as the eave corner in the FACE view -- rh - slope*(half-width +
+    # overhang) -- so the bottom of the roof lines up across the two panels
+    # (Patrick 2026-12-20). The cheek wall meets the roof at the eaves (the
+    # half-width, rh - slope*span); that wall top is a HIDDEN line because the
+    # eave overhang stands in front of it.
+    eave_bottom = rh - slope_s * (span_s + over_s)
+    wall_top = rh - slope_s * span_s
     depth, met = ridge_depth(st, host_z_face, host_slope)
     y0 = 0.0                             # the side wall runs from the FACE
-    y1 = depth
-    host = None
+    wall_y1 = depth                      # the cheek wall dies in where the host
+    eave_y1 = depth                      # reaches its top; the eave, lower, dies
+    host = None                          # in sooner (where the host reaches it)
     if met and depth > _EPS:
-        y1 = min(max(_meet_y(top, host_z_face, host_slope), y0), depth)
-        host = [(y0, host_z_face + host_slope * y0), (y1, host_z_face + host_slope * y1)]
-    # the roof silhouette seen from the side: front eave corner (over the
-    # face) -> up the front rake to the ridge -> back along the ridge to where
-    # it meets the host -> down the host roof to where the eave meets it. The
-    # back two legs run ALONG the host roof; with no host the end squares off.
-    ridge = [(-fo, top), (-fo, rh), (depth, rh), (y1, top)]
-    return {"wall": [(y0, 0.0), (y0, top), (y1, top), (y1, 0.0)],
-            "roof": [(-fo, top), (y1, top)],
-            "host": host, "ridge": ridge, "span": (y0, y1), "top": top}
+        wall_y1 = min(max(_meet_y(wall_top, host_z_face, host_slope), y0), depth)
+        eave_y1 = min(max(_meet_y(eave_bottom, host_z_face, host_slope), y0), depth)
+        host = [(y0, host_z_face + host_slope * y0),
+                (wall_y1, host_z_face + host_slope * wall_y1)]
+    # the roof silhouette seen from the side: front eave corner (over the face,
+    # dropped to the fascia) -> up the front rake to the ridge -> back along the
+    # ridge to where it meets the host -> down the host roof to where the eave
+    # meets it. The back two legs run ALONG the host roof; no host squares it off.
+    ridge = [(-fo, eave_bottom), (-fo, rh), (depth, rh), (eave_y1, eave_bottom)]
+    # the dormer FACE (the gable end at y=0) projects onto this cheek as a single
+    # vertical HIDDEN line from the eave up to the ridge: it stands behind the eave
+    # overhang, so it reads dashed (Patrick 2026-12-20).
+    face_hidden = [(0.0, eave_bottom), (0.0, rh)]
+    return {"wall": [(y0, 0.0), (y0, wall_top), (wall_y1, wall_top), (wall_y1, 0.0)],
+            "roof": [(-fo, eave_bottom), (eave_y1, eave_bottom)],
+            "host": host, "ridge": ridge, "span": (y0, wall_y1),
+            "top": wall_top, "eave_bottom": eave_bottom, "face_hidden": face_hidden}
 
 
 def project_side_wall(pos, rotation_deg, p1, p2, x_side, tol=FACE_TOL_IN):
