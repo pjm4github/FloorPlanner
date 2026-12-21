@@ -2077,6 +2077,183 @@ class _DormerWindowDialog(QDialog):
                 "sill_in": self._floor_in + float(self.sp_sill.value())}
 
 
+class DormerWindowsPanel(QWidget):
+    """The dormer window editor as a self-contained widget: the three-panel
+    elevation (left cheek | face | right cheek), the list of the dormer's OWN
+    windows labelled by wall, and Add / Edit / Remove. Reusable so both the
+    End-On dialog and the parametric dormer dialog embed the same editor
+    (0475 -- extracted from `RoofEndOnDialog` with no behaviour change).
+
+    It owns a working copy of the openings; `openings()` returns the edited
+    list for the host to write back on OK. `on_change`, if given, is called at
+    the end of every refill so a host can redraw anything else that shows the
+    windows (the End-On dialog's face-window thumbnail). `ridge_in` is a
+    callable giving the current ridge height the sill is bounded by -- the
+    End-On dialog passes its live spin box, the parametric dialog the roof's
+    ridge."""
+
+    def __init__(self, roof, openings, ridge_in, parent=None,
+                 select_opening=None, on_change=None):
+        super().__init__(parent)
+        self.roof = roof
+        self._openings = [dict(o) for o in (openings or [])]
+        self._ridge_in = ridge_in
+        self._select_opening = select_opening
+        self._on_change = on_change
+        self._build()
+
+    # -- host API ------------------------------------------------------------
+    def openings(self):
+        """The edited working copy, for the host to write back on OK."""
+        return [dict(o) for o in self._openings]
+
+    def refresh(self):
+        """Redraw the list and the elevation -- call when the dormer geometry
+        the elevation depends on (the ridge, the spans) changed outside."""
+        self._refill()
+
+    # -- construction --------------------------------------------------------
+    def _build(self):
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        box = QGroupBox("Dormer windows")
+        bv = QVBoxLayout(box)
+        # the three-panel elevation (left cheek | face | right cheek), the same
+        # drawing the properties view shows, carrying the dormer's OWN windows so
+        # each shows on the wall the list assigns it (Patrick 2026-12-20). Only a
+        # parametric dormer (host + state) can derive it.
+        self.elev3 = None
+        if getattr(self.roof, "is_parametric_dormer", lambda: False)():
+            from floorplanner.parametric.dormer_view import DormerFaceView
+            self.elev3 = DormerFaceView()
+            self.elev3.setMinimumHeight(220)
+            self.elev3.setToolTip(
+                "Left cheek, face and right cheek straight on, to scale. Each "
+                "window is drawn on the wall the list puts it on; a window that "
+                "does not fit under the roof line is drawn red.")
+            bv.addWidget(self.elev3)
+        self.lst_windows = QListWidget()
+        # 0459: the list grows a row per window (and shrinks on remove), up to a
+        # cap after which it scrolls -- an expandable list, not a fixed panel.
+        self.lst_windows.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.lst_windows.setToolTip(
+            "The dormer's OWN windows, on its face or either cheek. They show on "
+            "the plan as a read-only shadow and in 3D; the storey's wall windows "
+            "below are separate and edited on the wall.")
+        self.lst_windows.itemDoubleClicked.connect(lambda _i: self._edit_window())
+        bv.addWidget(self.lst_windows)
+        row = QHBoxLayout()
+        b_add = QPushButton("Add window…")
+        b_edit = QPushButton("Edit…")
+        b_rem = QPushButton("Remove")
+        b_add.clicked.connect(self._add_window)
+        b_edit.clicked.connect(self._edit_window)
+        b_rem.clicked.connect(self._remove_window)
+        for b in (b_add, b_edit, b_rem):
+            row.addWidget(b)
+        row.addStretch(1)
+        bv.addLayout(row)
+        v.addWidget(box)
+        self._refill()
+
+    def _wall_choices(self):
+        """The dormer walls a window can sit on -- face plus whatever cheeks the
+        dormer actually has (`_dormer_wall_lines` gives face, cheek_left,
+        cheek_right in that order; a sunk gable has only the face)."""
+        n = len(self.roof._dormer_wall_lines()) if hasattr(
+            self.roof, "_dormer_wall_lines") else 1
+        return ["face", "cheek_left", "cheek_right"][:max(1, n)]
+
+    def _window_label(self, o):
+        anchor = o.get("anchor", {}) or {}
+        end = {"v1": "left", "v2": "right", "center": "centre"}.get(
+            anchor.get("from", "v1"), "left")
+        off = float(anchor.get("offset_in", 0.0))
+        sill = o.get("sill_in", None)
+        # P5: the list shows the sill above the DORMER floor, as the editor does
+        floor_in = self.roof.dormer_sill_floor_in()
+        tail = (f", sill {fmt_in(float(sill) - floor_in)} over the dormer floor"
+                if sill is not None else "")
+        wall = o.get("wall", "face")
+        head = {"cheek_left": "Left cheek: ", "cheek_right": "Right cheek: "}.get(
+            wall, "")
+        return f"{head}{o.get('code', '????')}  ({end} {fmt_in(off)}{tail})"
+
+    def _refill(self):
+        self.lst_windows.clear()
+        for o in self._openings:
+            self.lst_windows.addItem(self._window_label(o))
+        self._fit_window_list()
+        self._sync_elevation()              # the three-panel windows elevation
+        # P5 §2: a double-click on a plan `DormerWindowItem` opens the dialog with
+        # that window selected in the list (its elevation view's door from plan).
+        sel = self._select_opening
+        if sel is not None:
+            for i, o in enumerate(self._openings):
+                if o.get("id") == sel:
+                    self.lst_windows.setCurrentRow(i)
+                    break
+        if self._on_change is not None:
+            self._on_change()               # e.g. the End-On thumbnail re-syncs
+
+    def _fit_window_list(self):
+        """0459: size the window list to its rows -- one visible row per window,
+        appended/removed as windows are, up to 6 rows then it scrolls. Shows at
+        least one empty row so the box reads as a list even when empty."""
+        lst = self.lst_windows
+        rh = lst.sizeHintForRow(0) if lst.count() else 0
+        if rh <= 0:
+            rh = lst.fontMetrics().height() + 6
+        rows = min(max(lst.count(), 1), 6)
+        lst.setFixedHeight(rows * rh + 2 * lst.frameWidth() + 4)
+
+    def _window_bounds(self):
+        """P5: `(dormer floor above the datum, the ridge)` -- the band the sill is
+        edited within. The ridge comes from `ridge_in` so the window tracks a
+        dormer the user is reshaping; the floor is the storey below's ceiling
+        top (`dormer_sill_floor_in`)."""
+        return (self.roof.dormer_sill_floor_in(), float(self._ridge_in()))
+
+    def _sync_elevation(self):
+        """Feed the three-panel windows elevation the LIVE working copy, so each
+        window shows on its wall (face / left cheek / right cheek) as it is
+        added, edited or moved. Parametric dormers only."""
+        view = self.elev3
+        if view is None:
+            return
+        der = self.roof.dormer_elevation_derived(openings=self._openings)
+        view.set_data(None, der)
+
+    def _add_window(self):
+        floor_in, ceiling_in = self._window_bounds()
+        dlg = _DormerWindowDialog(None, self, sill_floor_in=floor_in,
+                                  ceiling_in=ceiling_in, walls=self._wall_choices())
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._openings.append(dlg.opening())
+            self._refill()
+            self.lst_windows.setCurrentRow(len(self._openings) - 1)
+
+    def _edit_window(self):
+        r = self.lst_windows.currentRow()
+        if not (0 <= r < len(self._openings)):
+            return
+        floor_in, ceiling_in = self._window_bounds()
+        dlg = _DormerWindowDialog(self._openings[r], self,
+                                  sill_floor_in=floor_in, ceiling_in=ceiling_in,
+                                  walls=self._wall_choices())
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._openings[r] = dlg.opening()
+            self._refill()
+            self.lst_windows.setCurrentRow(r)
+
+    def _remove_window(self):
+        r = self.lst_windows.currentRow()
+        if 0 <= r < len(self._openings):
+            del self._openings[r]
+            self._refill()
+
+
 class RoofEndOnDialog(QDialog):
     """The End-On marker's dialog (0140-ruling.md, R2b): a live end-on
     drawing with three editable values -- ridge height, eaves height,
@@ -2519,24 +2696,17 @@ class RoofEndOnDialog(QDialog):
         collapsed for a dormer, so this is where its openings are drawn."""
         if not self._dormer:
             return
-        data = self.roof.gable_elevation(openings=self._face_openings)
+        # the live working copy lives in the windows panel once it is built;
+        # before that (early in __init__) fall back to the seed.
+        panel = getattr(self, "_win_panel", None)
+        ops = panel.openings() if panel is not None else self._face_openings
+        data = self.roof.gable_elevation(openings=ops)
         if data:
             self.canvas.set_windows(data.get("windows", []) + data.get("doors", []),
                                     data.get("dormer_floor_in"),
                                     data.get("host_face_in"))
         else:
             self.canvas.set_windows([], None, None)
-
-    def _sync_elevation(self):
-        """Feed the three-panel windows elevation the dialog's LIVE working copy,
-        so each window shows on its wall (face / left cheek / right cheek) as it
-        is added, edited or moved. Parametric dormers only (built in
-        `_build_windows_ui`)."""
-        view = getattr(self, "elev3", None)
-        if view is None:
-            return
-        der = self.roof.dormer_elevation_derived(openings=self._face_openings)
-        view.set_data(None, der)
 
     def _on_elev_end(self):
         """#3 (2026-11-10): the Elevation tab's end selector changed -- redraw
@@ -2728,131 +2898,17 @@ class RoofEndOnDialog(QDialog):
 
     # -- Phase C (0291): the dormer's own face windows --------------------
     def _build_windows_ui(self, lay):
-        box = QGroupBox("Dormer windows")
-        v = QVBoxLayout(box)
-        # the three-panel elevation (left cheek | face | right cheek), the same
-        # drawing the properties view shows, carrying the dormer's OWN windows so
-        # each shows on the wall the list assigns it (Patrick 2026-12-20). Only a
-        # parametric dormer (host + state) can derive it.
-        self.elev3 = None
-        if getattr(self.roof, "is_parametric_dormer", lambda: False)():
-            from floorplanner.parametric.dormer_view import DormerFaceView
-            self.elev3 = DormerFaceView()
-            self.elev3.setMinimumHeight(220)
-            self.elev3.setToolTip(
-                "Left cheek, face and right cheek straight on, to scale. Each "
-                "window is drawn on the wall the list puts it on; a window that "
-                "does not fit under the roof line is drawn red.")
-            v.addWidget(self.elev3)
-        self.lst_windows = QListWidget()
-        # 0459: the list grows a row per window (and shrinks on remove), up to a
-        # cap after which it scrolls -- an expandable list, not a fixed panel.
-        self.lst_windows.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.lst_windows.setToolTip(
-            "The dormer's OWN windows, on its face or either cheek. They show on "
-            "the plan as a read-only shadow and in 3D; the storey's wall windows "
-            "below are separate and edited on the wall.")
-        self.lst_windows.itemDoubleClicked.connect(lambda _i: self._edit_window())
-        v.addWidget(self.lst_windows)
-        row = QHBoxLayout()
-        b_add = QPushButton("Add window…")
-        b_edit = QPushButton("Edit…")
-        b_rem = QPushButton("Remove")
-        b_add.clicked.connect(self._add_window)
-        b_edit.clicked.connect(self._edit_window)
-        b_rem.clicked.connect(self._remove_window)
-        for b in (b_add, b_edit, b_rem):
-            row.addWidget(b)
-        row.addStretch(1)
-        v.addLayout(row)
-        lay.addWidget(box)
-        self._refill_windows()
-
-    def _wall_choices(self):
-        """The dormer walls a window can sit on -- face plus whatever cheeks the
-        dormer actually has (`_dormer_wall_lines` gives face, cheek_left,
-        cheek_right in that order; a sunk gable has only the face)."""
-        n = len(self.roof._dormer_wall_lines()) if hasattr(
-            self.roof, "_dormer_wall_lines") else 1
-        return ["face", "cheek_left", "cheek_right"][:max(1, n)]
-
-    def _window_label(self, o):
-        anchor = o.get("anchor", {}) or {}
-        end = {"v1": "left", "v2": "right", "center": "centre"}.get(
-            anchor.get("from", "v1"), "left")
-        off = float(anchor.get("offset_in", 0.0))
-        sill = o.get("sill_in", None)
-        # P5: the list shows the sill above the DORMER floor, as the editor does
-        floor_in = self.roof.dormer_sill_floor_in()
-        tail = (f", sill {fmt_in(float(sill) - floor_in)} over the dormer floor"
-                if sill is not None else "")
-        wall = o.get("wall", "face")
-        head = {"cheek_left": "Left cheek: ", "cheek_right": "Right cheek: "}.get(
-            wall, "")
-        return f"{head}{o.get('code', '????')}  ({end} {fmt_in(off)}{tail})"
-
-    def _refill_windows(self):
-        self.lst_windows.clear()
-        for o in self._face_openings:
-            self.lst_windows.addItem(self._window_label(o))
-        self._fit_window_list()
-        self._sync_face_windows()           # 0461: redraw the thumbnail's windows
-        self._sync_elevation()              # the three-panel windows elevation
-        # P5 §2: a double-click on a plan `DormerWindowItem` opens the dialog with
-        # that window selected in the list (its elevation view's door from plan).
-        sel = getattr(self, "_select_opening", None)
-        if sel is not None:
-            for i, o in enumerate(self._face_openings):
-                if o.get("id") == sel:
-                    self.lst_windows.setCurrentRow(i)
-                    break
-
-    def _fit_window_list(self):
-        """0459: size the window list to its rows -- one visible row per window,
-        appended/removed as windows are, up to 6 rows then it scrolls. Shows at
-        least one empty row so the box reads as a list even when empty."""
-        lst = self.lst_windows
-        rh = lst.sizeHintForRow(0) if lst.count() else 0
-        if rh <= 0:
-            rh = lst.fontMetrics().height() + 6
-        rows = min(max(lst.count(), 1), 6)
-        lst.setFixedHeight(rows * rh + 2 * lst.frameWidth() + 4)
-
-    def _window_bounds(self):
-        """P5: `(dormer floor above the datum, the ridge)` -- the band the sill is
-        edited within. The ridge is the value being edited now, so the window
-        tracks a dormer the user is reshaping; the floor is the storey below's
-        ceiling top (`dormer_sill_floor_in`)."""
-        return (self.roof.dormer_sill_floor_in(), float(self.sp_ridge.value()))
-
-    def _add_window(self):
-        floor_in, ceiling_in = self._window_bounds()
-        dlg = _DormerWindowDialog(None, self, sill_floor_in=floor_in,
-                                  ceiling_in=ceiling_in, walls=self._wall_choices())
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self._face_openings.append(dlg.opening())
-            self._refill_windows()
-            self.lst_windows.setCurrentRow(len(self._face_openings) - 1)
-
-    def _edit_window(self):
-        r = self.lst_windows.currentRow()
-        if not (0 <= r < len(self._face_openings)):
-            return
-        floor_in, ceiling_in = self._window_bounds()
-        dlg = _DormerWindowDialog(self._face_openings[r], self,
-                                  sill_floor_in=floor_in, ceiling_in=ceiling_in,
-                                  walls=self._wall_choices())
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self._face_openings[r] = dlg.opening()
-            self._refill_windows()
-            self.lst_windows.setCurrentRow(r)
-
-    def _remove_window(self):
-        r = self.lst_windows.currentRow()
-        if 0 <= r < len(self._face_openings):
-            del self._face_openings[r]
-            self._refill_windows()
+        # 0475: the window list + three-panel elevation + Add/Edit/Remove now
+        # live in a reusable DormerWindowsPanel (shared with the parametric
+        # dormer dialog). The panel owns its working copy of the openings; this
+        # dialog writes them back in `apply`. Its `changed` signal redraws the
+        # Parameters thumbnail (the panel does not know about it).
+        self._win_panel = DormerWindowsPanel(
+            self.roof, self._face_openings,
+            ridge_in=lambda: self.sp_ridge.value(),
+            parent=self, select_opening=self._select_opening,
+            on_change=self._sync_face_windows)
+        lay.addWidget(self._win_panel)
 
     def accept(self):
         if self._dormer and self.dormer_meet_in() is None:
@@ -2891,8 +2947,14 @@ class RoofEndOnDialog(QDialog):
         self.canvas.set_values(self.canvas.span_l, self.canvas.span_r,
                                self.sp_oh_l.value(), self.sp_oh_r.value(),
                                self.sp_ridge.value(), self.sp_eaves.value())
-        self._sync_face_windows()           # 0461: windows track a span/height edit
-        self._sync_elevation()
+        # 0461 + 0475: windows track a span/height edit -- the panel's refill
+        # redraws its elevation AND calls back `_sync_face_windows` (the
+        # thumbnail). A non-dormer has no window panel and no face thumbnail.
+        panel = getattr(self, "_win_panel", None)
+        if panel is not None:
+            panel.refresh()
+        else:
+            self._sync_face_windows()
         self._refresh_level_note()
 
     # -- R6.c: the level's base, and the heights in the building ----------
@@ -3104,8 +3166,9 @@ class RoofEndOnDialog(QDialog):
                 return False             # refused: the caller drops the dormer
             self.roof.eaves_bind = "manual"
             # Phase C (0291): the dormer's own face windows, the single record
-            # the plan shadow and the 3D face both read.
-            self.roof.openings = [dict(o) for o in self._face_openings]
+            # the plan shadow and the 3D face both read. The panel owns the
+            # edited working copy (0475).
+            self.roof.openings = self._win_panel.openings()
             # 0296: which of the dormer's walls are minted on the storey above
             if self._wall_checks:
                 self.roof.dormer_wall_parts = {

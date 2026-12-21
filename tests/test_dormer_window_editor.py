@@ -44,9 +44,9 @@ def test_the_dialog_seeds_the_window_list_from_the_record(scene):
     d = _dormer(scene, openings=[dict(WIN)])
     dlg = RoofEndOnDialog(d)
     assert dlg._dormer
-    assert len(dlg._face_openings) == 1
-    assert dlg._face_openings[0]["code"] == "4860"
-    assert dlg.lst_windows.count() == 1
+    assert len(dlg._win_panel._openings) == 1
+    assert dlg._win_panel._openings[0]["code"] == "4860"
+    assert dlg._win_panel.lst_windows.count() == 1
 
 
 def test_the_window_dialog_offers_the_cheeks_and_stores_the_wall(scene):
@@ -54,9 +54,9 @@ def test_the_window_dialog_offers_the_cheeks_and_stores_the_wall(scene):
     # The dialog offers the walls the dormer has, and stores the chosen wall.
     d = _dormer(scene)                       # proud -> face + two cheeks
     dlg = RoofEndOnDialog(d)
-    assert dlg._wall_choices() == ["face", "cheek_left", "cheek_right"]
+    assert dlg._win_panel._wall_choices() == ["face", "cheek_left", "cheek_right"]
     wdlg = _DormerWindowDialog(None, dlg, sill_floor_in=0.0, ceiling_in=240.0,
-                               walls=dlg._wall_choices())
+                               walls=dlg._win_panel._wall_choices())
     vals = [wdlg.cb_wall.itemData(i) for i in range(wdlg.cb_wall.count())]
     assert vals == ["face", "cheek_left", "cheek_right"]
     wdlg.cb_wall.setCurrentIndex(vals.index("cheek_left"))
@@ -67,7 +67,7 @@ def test_the_window_dialog_offers_the_cheeks_and_stores_the_wall(scene):
 def test_a_window_on_a_cheek_lists_with_its_wall_named(scene):
     d = _dormer(scene, openings=[{**WIN, "id": "w1", "wall": "cheek_left"}])
     dlg = RoofEndOnDialog(d)
-    assert dlg.lst_windows.item(0).text().startswith("Left cheek:")
+    assert dlg._win_panel.lst_windows.item(0).text().startswith("Left cheek:")
 
 
 def test_a_face_only_dormer_defaults_the_wall_to_face(scene):
@@ -83,32 +83,34 @@ def test_the_window_list_expands_a_row_per_window(scene):
     # shrinks when one is removed, up to a cap after which it scrolls.
     d = _dormer(scene, openings=[dict(WIN)])
     dlg = RoofEndOnDialog(d)
-    h1 = dlg.lst_windows.height()
-    dlg._face_openings.append({**WIN, "id": "w2"})
-    dlg._refill_windows()
-    h2 = dlg.lst_windows.height()
+    panel = dlg._win_panel
+    h1 = panel.lst_windows.height()
+    panel._openings.append({**WIN, "id": "w2"})
+    panel.refresh()
+    h2 = panel.lst_windows.height()
     assert h2 > h1, "the list grew a row for the second window"
-    dlg._face_openings[:] = dlg._face_openings[:1]
-    dlg._refill_windows()
-    assert dlg.lst_windows.height() == pytest.approx(h1), "and shrank back"
+    panel._openings[:] = panel._openings[:1]
+    panel.refresh()
+    assert panel.lst_windows.height() == pytest.approx(h1), "and shrank back"
 
 
 def test_apply_writes_the_working_copy_back_to_the_roof(scene):
     d = _dormer(scene, openings=[])
     dlg = RoofEndOnDialog(d)
-    dlg._face_openings.append(dict(WIN))
+    dlg._win_panel._openings.append(dict(WIN))
     assert dlg.apply() is True
     assert len(d.openings) == 1
     assert d.openings[0]["code"] == "4860"
     assert d.openings[0]["anchor"] == {"from": "v1", "offset_in": 0.0}
     # the write is a copy -- mutating the dialog's list no longer touches the roof
-    dlg._face_openings.clear()
+    dlg._win_panel._openings.clear()
     assert len(d.openings) == 1
 
 
 def test_add_edit_remove_drive_the_working_copy(scene, monkeypatch):
     d = _dormer(scene, openings=[])
     dlg = RoofEndOnDialog(d)
+    panel = dlg._win_panel
 
     def _accept_with(opening):
         monkeypatch.setattr(_DormerWindowDialog, "exec",
@@ -117,18 +119,18 @@ def test_add_edit_remove_drive_the_working_copy(scene, monkeypatch):
                             lambda self: dict(opening))
 
     _accept_with(WIN)
-    dlg._add_window()
-    assert [o["code"] for o in dlg._face_openings] == ["4860"]
-    assert dlg.lst_windows.count() == 1
+    panel._add_window()
+    assert [o["code"] for o in panel._openings] == ["4860"]
+    assert panel.lst_windows.count() == 1
 
     _accept_with({**WIN, "code": "3040"})
-    dlg.lst_windows.setCurrentRow(0)
-    dlg._edit_window()
-    assert dlg._face_openings[0]["code"] == "3040"
+    panel.lst_windows.setCurrentRow(0)
+    panel._edit_window()
+    assert panel._openings[0]["code"] == "3040"
 
-    dlg.lst_windows.setCurrentRow(0)
-    dlg._remove_window()
-    assert dlg._face_openings == []
+    panel.lst_windows.setCurrentRow(0)
+    panel._remove_window()
+    assert panel._openings == []
 
 
 def test_the_window_dialog_refuses_a_bad_size_code(scene):
@@ -157,7 +159,7 @@ def test_a_plain_roof_has_no_window_editor_and_apply_adds_no_openings(scene):
     scene.addItem(rf)
     dlg = RoofEndOnDialog(rf)
     assert not dlg._dormer
-    assert not hasattr(dlg, "lst_windows")
+    assert not hasattr(dlg, "_win_panel")
     dlg.apply()
     assert rf.openings == []
 
@@ -172,9 +174,10 @@ def test_a_dormer_collapses_the_elevation_tab_onto_the_thumbnail(scene):
     assert dlg.elev_canvas is None
     assert len(dlg.canvas.windows) == 1, "the face window is on the thumbnail"
     assert dlg.canvas.dormer_floor is not None
-    # the thumbnail tracks the working copy, not just the saved state
-    dlg._face_openings.append({**WIN, "id": "w2"})
-    dlg._refill_windows()
+    # the thumbnail tracks the working copy, not just the saved state: the
+    # panel's refill calls back `_sync_face_windows` (0475)
+    dlg._win_panel._openings.append({**WIN, "id": "w2"})
+    dlg._win_panel.refresh()
     assert len(dlg.canvas.windows) == 2
 
 
@@ -188,6 +191,25 @@ def test_a_plain_roof_keeps_its_elevation_tab(scene):
     dlg = RoofEndOnDialog(rf)
     assert dlg.tabs.count() == 2
     assert dlg.elev_canvas is not None
+
+
+def test_the_windows_panel_works_standalone(scene):
+    # 0475: the window editor is a reusable widget (so the parametric dormer
+    # dialog can embed the same one). On its own it owns a working copy,
+    # returns it via openings(), and calls on_change on every refill.
+    from floorplanner.dialogs import DormerWindowsPanel
+    d = _dormer(scene, openings=[dict(WIN)])
+    calls = []
+    panel = DormerWindowsPanel(d, d.openings, ridge_in=lambda: 240.0,
+                               on_change=lambda: calls.append(1))
+    assert panel.lst_windows.count() == 1
+    assert panel.openings()[0]["code"] == "4860"
+    assert calls, "on_change fired on the initial refill"
+    # openings() hands back a copy -- editing the panel does not touch the roof
+    panel._openings.append({**WIN, "id": "w2"})
+    panel.refresh()
+    assert len(panel.openings()) == 2
+    assert len(d.openings) == 1, "the source roof list is untouched"
 
 
 # -- the plan shadow ------------------------------------------------------
