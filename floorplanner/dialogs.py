@@ -1393,9 +1393,17 @@ class _ElevationCanvas(QWidget):
             x0, x1 = X(c - ww / 2.0), X(c + ww / 2.0)
             y0, y1 = Y(head), Y(sill)
             r = QRectF(QPointF(x0, y0), QPointF(x1, y1))
+            # 0482: a roof-owned window that pokes through the roof line draws red
+            # (the model judges it, `roof_gable_window_elevation`).
+            through = kind == "window" and e.get("owned_mode") and wd.get("through")
+            if wd.get("selected"):          # the list's current window: a halo
+                p.setPen(QPen(QColor(37, 99, 235), 2.4))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRect(r.adjusted(-3, -3, 3, 3))
             if kind == "window":
                 p.fillRect(r, self._GLASS)
-                p.setPen(QPen(self._WALL, 1.2))
+                p.setPen(QPen(QColor(200, 30, 30) if through else self._WALL,
+                              1.4 if through else 1.2))
                 p.drawRect(r)
                 # a muntin cross, so a window reads as a window
                 p.setPen(QPen(self._WALL, 0.5))
@@ -1962,22 +1970,24 @@ class _DormerWindowDialog(QDialog):
                    "cheek_right": "Right cheek"}
 
     def __init__(self, opening=None, parent=None, sill_floor_in=0.0,
-                 ceiling_in=None, walls=None, wall_labels=None):
+                 ceiling_in=None, walls=None, wall_labels=None,
+                 title="Dormer window", sill_label="Sill above dormer floor",
+                 note_text=None):
         super().__init__(parent)
         from floorplanner.model import DEFAULT_SILL_IN
-        self.setWindowTitle("Dormer window")
+        self.setWindowTitle(title)
         o = dict(opening or {})
         self._id = o.get("id")              # preserved on edit, minted on create
-        # which walls this dormer actually has to place a window on (the caller
-        # reads `_dormer_wall_lines`); always at least the face. The window the
-        # dormer owns can sit on the FACE or either CHEEK (Patrick, 2026-12-20).
-        self._walls = [w for w in (walls or ["face"])
-                       if w in self._WALL_LABEL] or ["face"]
         # DORMER-relative cheek names supplied by the caller (Patrick 2026-12-21),
         # so the dropdown's "Left cheek" is the dormer's own left -- the static
-        # map numbers from the key, which a shed labels backward.
+        # map numbers from the key, which a shed labels backward. A plain roof
+        # passes its own gable-end keys/labels (gable_front / gable_back), so the
+        # filter below accepts any wall the labels name, not just the dormer's.
         self._wall_labels = dict(self._WALL_LABEL)
         self._wall_labels.update(wall_labels or {})
+        # which walls the caller offers to place a window on; always at least one.
+        self._walls = [w for w in (walls or ["face"])
+                       if w in self._wall_labels] or ["face"]
         self._wall_value = o.get("wall", "face")
         if self._wall_value not in self._walls:
             self._wall_value = self._walls[0]
@@ -1997,8 +2007,7 @@ class _DormerWindowDialog(QDialog):
         for w in self._walls:
             self.cb_wall.addItem(self._wall_labels[w], w)
         self.cb_wall.setCurrentIndex(max(0, self._walls.index(self._wall_value)))
-        self.cb_wall.setToolTip("Which dormer wall the window sits on -- its face "
-                                "or either cheek (side), where it fits.")
+        self.cb_wall.setToolTip("Which wall the window sits on, where it fits.")
         if len(self._walls) > 1:
             form.addRow("Wall", self.cb_wall)
         self.ed_code = QLineEdit(str(o.get("code", "3040")))
@@ -2028,16 +2037,16 @@ class _DormerWindowDialog(QDialog):
         # the stored sill is above the host datum; show it above the dormer floor
         stored = float(o.get("sill_in", self._floor_in + DEFAULT_SILL_IN))
         self.sp_sill.setValue(max(0.0, stored - self._floor_in))
-        self.sp_sill.setToolTip("Height of the sill above the DORMER's own floor "
-                                "(the top of the ceiling of the storey below). The "
-                                "window must fit under the dormer's roof line.")
-        form.addRow("Sill above dormer floor", self.sp_sill)
+        self.sp_sill.setToolTip("Height of the sill above the floor the window "
+                                "stands on. The window must fit under the roof "
+                                "line.")
+        form.addRow(sill_label, self.sp_sill)
         if self._ceiling_in is not None:
-            note = QLabel(
+            note = QLabel(note_text if note_text is not None else (
                 f"The dormer floor (the top of the storey below) is "
                 f"{fmt_in(self._floor_in)} above the dormer datum; the roof ridge "
                 f"is {fmt_in(self._ceiling_in)} above the datum. A window fits "
-                f"between -- sill 0 sits on the dormer floor.")
+                f"between -- sill 0 sits on the dormer floor."))
             note.setWordWrap(True)
             note.setStyleSheet("color: #666;")
             form.addRow("", note)
@@ -2275,6 +2284,200 @@ class DormerWindowsPanel(QWidget):
             self._refill()
 
 
+class RoofGableWindowsPanel(QWidget):
+    """The Windows tab of a plain (non-dormer) roof's two-tab dialog (Patrick
+    2026-12-21): a roof carries its OWN gable-end windows -- the attic/gable-
+    triangle windows the wall below cannot hold -- edited here the same way a
+    dormer's own windows are edited on its Windows tab. The elevation shows the
+    roof's FRONT gable end (the blue-dot marker end) and its BACK gable end side
+    by side, each straight on and to scale, with the roof's windows located on
+    it; a window that pokes above the roof line draws red, and an end with no
+    window is a solid gable. A hip end has no gable, so its panel is empty.
+
+    The sibling of `DormerWindowsPanel` (front | back in place of the dormer's
+    cheeks + face). It owns a working copy of the roof's `openings`; `openings()`
+    returns the edited list for the host to write back on OK, and `refresh()`
+    redraws when the roof geometry the elevation depends on (the ridge, the
+    spans) changed outside. `ridge_in` is a callable giving the live ridge the
+    sill is bounded by (the dialog's spin box)."""
+
+    def __init__(self, roof, openings, ridge_in, parent=None,
+                 select_opening=None, on_change=None):
+        super().__init__(parent)
+        self.roof = roof
+        self._openings = [dict(o) for o in (openings or [])]
+        self._ridge_in = ridge_in
+        self._select_opening = select_opening
+        self._on_change = on_change
+        self._build()
+
+    # -- host API ------------------------------------------------------------
+    def openings(self):
+        """The edited working copy, for the host to write back on OK."""
+        return [dict(o) for o in self._openings]
+
+    def refresh(self):
+        self._refill()
+
+    # -- construction --------------------------------------------------------
+    def _build(self):
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        box = QGroupBox("Roof gable windows")
+        bv = QVBoxLayout(box)
+        # FRONT | BACK gable ends side by side, each to scale (the two-panel twin
+        # of the dormer's three-panel face view). The front is the marker end.
+        ends = QHBoxLayout()
+        self._canvases = {}
+        for wall in ("gable_front", "gable_back"):
+            col = QVBoxLayout()
+            cap = QLabel("Front (blue dot)" if wall == "gable_front" else "Back")
+            cap.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            cap.setStyleSheet("color: #444;")
+            canvas = _ElevationCanvas()
+            canvas.setMinimumHeight(220)
+            self._canvases[wall] = canvas
+            col.addWidget(cap)
+            col.addWidget(canvas)
+            ends.addLayout(col, 1)
+        bv.addLayout(ends)
+        self.lst_windows = QListWidget()
+        self.lst_windows.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.lst_windows.setToolTip(
+            "The roof's OWN gable-end windows, on its front or back gable. The "
+            "wall windows of the storey below are separate and edited on the "
+            "wall; an end with no window here is a solid gable.")
+        self.lst_windows.itemDoubleClicked.connect(lambda _i: self._edit_window())
+        self.lst_windows.currentRowChanged.connect(lambda _r: self._sync_elevation())
+        bv.addWidget(self.lst_windows)
+        row = QHBoxLayout()
+        b_add = QPushButton("Add window…")
+        b_edit = QPushButton("Edit…")
+        b_rem = QPushButton("Remove")
+        b_add.clicked.connect(self._add_window)
+        b_edit.clicked.connect(self._edit_window)
+        b_rem.clicked.connect(self._remove_window)
+        for b in (b_add, b_edit, b_rem):
+            row.addWidget(b)
+        row.addStretch(1)
+        bv.addLayout(row)
+        v.addWidget(box)
+        self._refill()
+
+    def _wall_choices(self):
+        """The gable ends a window may sit on -- front and/or back, each only
+        while that end is a live gable (a hip is dropped)."""
+        return self.roof.roof_gable_window_walls()
+
+    def _wall_labels(self):
+        return {w: self.roof.roof_gable_end_name(w) for w in self._wall_choices()}
+
+    def _window_label(self, o):
+        anchor = o.get("anchor", {}) or {}
+        end = {"v1": "left", "v2": "right", "center": "centre"}.get(
+            anchor.get("from", "v1"), "left")
+        off = float(anchor.get("offset_in", 0.0))
+        sill = o.get("sill_in", None)
+        tail = f", sill {fmt_in(float(sill))} over the roof floor" if sill is not None else ""
+        name = self.roof.roof_gable_end_name(o.get("wall", "gable_front"))
+        return f"{name}: {o.get('code', '????')}  ({end} {fmt_in(off)}{tail})"
+
+    def _selected_id(self):
+        r = self.lst_windows.currentRow()
+        if 0 <= r < len(self._openings):
+            return self._openings[r].get("id")
+        return None
+
+    def _refill(self):
+        self.lst_windows.clear()
+        for o in self._openings:
+            self.lst_windows.addItem(self._window_label(o))
+        self._fit_window_list()
+        self._sync_elevation()
+        sel = self._select_opening
+        if sel is not None:
+            for i, o in enumerate(self._openings):
+                if o.get("id") == sel:
+                    self.lst_windows.setCurrentRow(i)
+                    break
+        if self._on_change is not None:
+            self._on_change()
+
+    def _fit_window_list(self):
+        lst = self.lst_windows
+        rh = lst.sizeHintForRow(0) if lst.count() else 0
+        if rh <= 0:
+            rh = lst.fontMetrics().height() + 6
+        rows = min(max(lst.count(), 1), 6)
+        lst.setFixedHeight(rows * rh + 2 * lst.frameWidth() + 4)
+
+    def _panel_data(self, wall):
+        """The gable-end drawing for one panel -- its outline plus the roof's own
+        windows on that end, with the list's current window flagged. None when
+        that end is a hip (the panel then draws its empty-gable message)."""
+        end = self.roof.roof_gable_end_for_wall(wall)
+        gable = list(getattr(self.roof, "gable", [True, True]))
+        if not gable[end]:
+            return None
+        data = self.roof.gable_end_outline(end)
+        if data is None:
+            return None
+        sel = self._selected_id()
+        recs = self.roof.roof_gable_window_elevation(end, self._openings)
+        for rc in recs:
+            rc["selected"] = (sel is not None and rc.get("id") == sel)
+        data = dict(data)
+        data["windows"] = recs
+        data["owned_mode"] = True
+        return data
+
+    def _sync_elevation(self):
+        for wall, canvas in self._canvases.items():
+            canvas.set_data(self._panel_data(wall))
+
+    def _window_bounds(self):
+        return (0.0, float(self._ridge_in()))
+
+    def _note_text(self, ridge_in):
+        return (f"A window sits in the gable triangle. Sill 0 is at the roof's "
+                f"floor; the ridge is {fmt_in(ridge_in)} above it. The window "
+                f"must fit under the roof line (it draws red if it does not).")
+
+    def _window_dialog(self, opening):
+        floor_in, ceiling_in = self._window_bounds()
+        return _DormerWindowDialog(
+            opening, self, sill_floor_in=floor_in, ceiling_in=ceiling_in,
+            walls=self._wall_choices(), wall_labels=self._wall_labels(),
+            title="Roof gable window", sill_label="Sill above roof floor",
+            note_text=self._note_text(ceiling_in))
+
+    def _add_window(self):
+        if not self._wall_choices():
+            return                              # no live gable end to place on
+        dlg = self._window_dialog(None)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._openings.append(dlg.opening())
+            self._refill()
+            self.lst_windows.setCurrentRow(len(self._openings) - 1)
+
+    def _edit_window(self):
+        r = self.lst_windows.currentRow()
+        if not (0 <= r < len(self._openings)):
+            return
+        dlg = self._window_dialog(self._openings[r])
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._openings[r] = dlg.opening()
+            self._refill()
+            self.lst_windows.setCurrentRow(r)
+
+    def _remove_window(self):
+        r = self.lst_windows.currentRow()
+        if 0 <= r < len(self._openings):
+            del self._openings[r]
+            self._refill()
+
+
 class RoofEndOnDialog(QDialog):
     """The End-On marker's dialog (0140-ruling.md, R2b): a live end-on
     drawing with three editable values -- ridge height, eaves height,
@@ -2345,7 +2548,9 @@ class RoofEndOnDialog(QDialog):
         _params_scroll.setWidgetResizable(True)
         _params_scroll.setFrameShape(QFrame.Shape.NoFrame)
         _params_scroll.setWidget(_params)
-        self.tabs.addTab(_params_scroll, "Parameters")
+        # the plain roof's two-tab dialog names this tab "Properties" (its twin
+        # of the dormer dialog); a dormer keeps "Parameters".
+        self.tabs.addTab(_params_scroll, "Parameters" if self._dormer else "Properties")
         self.canvas = _EndOnCanvas(self)
         self.canvas.setMinimumHeight(300)       # room for the dim callouts to read
         self.canvas.setMaximumHeight(340)
@@ -2612,59 +2817,27 @@ class RoofEndOnDialog(QDialog):
         note.setStyleSheet("color: #666;")
         lay.addWidget(note)
 
-        # #3 (0294 §4): the ELEVATION tab -- this roof's gable end, to scale,
-        # with its window(s) located. 0461: for a DORMER the tab is COLLAPSED --
-        # its single face and its openings draw directly on the Parameters
-        # thumbnail (`_EndOnCanvas.set_windows` via `_sync_face_windows`), so a
-        # dormer dialog has no second tab. A PLAIN gable roof keeps the tab: it
-        # draws the gable-end WALL's windows with an end selector + blue-dot
-        # marker the compact thumbnail has no room for.
-        self.cb_elev_end = None
-        self.elev_canvas = None
-        self._marker_dot_home = True
-        _gf = list(getattr(roof, "gable", [True, True]))
-        self._elev_end = (self._marker_end if _gf[self._marker_end]
-                          else (0 if _gf[0] else 1))
+        # The WINDOWS tab (Patrick 2026-12-21): a plain roof's own FRONT + BACK
+        # gable-end windows, edited like a dormer's -- the two-tab roof dialog is
+        # Properties + Windows, the dormer dialog's twin. This REPLACES the old
+        # read-only Elevation tab (0294 §4), which drew the gable-end WALL's
+        # windows for one end at a time; the roof now carries its own gable
+        # windows (the attic/triangle windows the wall below cannot hold), and an
+        # end with no window draws as a solid gable. For a DORMER there is still
+        # no second tab -- its face + openings draw on the Parameters thumbnail
+        # (`_sync_face_windows`).
+        self.win_panel = None
         if not self._dormer:
-            self.elev_canvas = _ElevationCanvas(self)
-            _elev_page = QWidget()
-            _elev_lay = QVBoxLayout(_elev_page)
-            # EITHER gable end may be drawn, and the blue dot marks which. The
-            # selector lists the roof's LIVE gable ends (one gable end -> a
-            # single, disabled entry). Picking an end moves the blue end-marker
-            # to that ridge end as a live indicator -- restored to the roof's
-            # real marker end when the dialog closes (`_restore_marker_dot`).
-            _end_row = QHBoxLayout()
-            _end_row.addWidget(QLabel("Gable end"))
-            self.cb_elev_end = QComboBox()
-            for _e in (self._marker_end, 1 - self._marker_end):
-                if _gf[_e]:
-                    self.cb_elev_end.addItem(
-                        "Marker end (blue dot)" if _e == self._marker_end
-                        else "Other end", _e)
-            self.cb_elev_end.setEnabled(self.cb_elev_end.count() > 1)
-            _idx = self.cb_elev_end.findData(self._elev_end)
-            if _idx >= 0:
-                self.cb_elev_end.setCurrentIndex(_idx)
-            _end_row.addWidget(self.cb_elev_end)
-            _end_row.addStretch(1)
-            _elev_lay.addLayout(_end_row)
-            self.cb_elev_end.currentIndexChanged.connect(lambda _i: self._on_elev_end())
-            if self._elev_end != self._marker_end:
-                self._place_marker_dot(self._elev_end)   # marker end is a hip
-            _elev_lay.addWidget(self.elev_canvas)
-            _elev_note = QLabel("The gable end, straight on and to scale. Every "
-                                "door and window in the wall(s) under the gable is "
-                                "drawn and located by its size, its height above "
-                                "the floor (a window's sill, a door's head), and "
-                                "its offset from the gable centreline. The blue "
-                                "dot in the plan marks the end shown here.")
-            _elev_note.setWordWrap(True)
-            _elev_note.setStyleSheet("color: #666;")
-            _elev_lay.addWidget(_elev_note)
-            self.tabs.addTab(_elev_page, "Elevation")
-            self.tabs.currentChanged.connect(lambda _i: self._refresh_elevation())
-            self.finished.connect(self._restore_marker_dot)
+            self.win_panel = RoofGableWindowsPanel(
+                self.roof, self._face_openings,
+                ridge_in=lambda: self.sp_ridge.value(),
+                parent=self, select_opening=self._select_opening)
+            self._win_panel = self.win_panel          # the name `_redraw` refreshes
+            _win_scroll = QScrollArea()
+            _win_scroll.setWidgetResizable(True)
+            _win_scroll.setFrameShape(QFrame.Shape.NoFrame)
+            _win_scroll.setWidget(self.win_panel)
+            self.tabs.addTab(_win_scroll, "Windows")
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
@@ -2704,16 +2877,6 @@ class RoofEndOnDialog(QDialog):
         self.ck_oh_same.toggled.connect(self._on_oh_same_toggled)
         self.cb_end_marker.currentIndexChanged.connect(lambda _i: self._on_ends())
         self.cb_end_other.currentIndexChanged.connect(lambda _i: self._on_ends())
-        self._refresh_elevation()
-
-    def _refresh_elevation(self):
-        """#3: feed the Elevation tab this roof's gable-end drawing, for the end
-        the selector names. Reads the roof's stored geometry (the tab reflects
-        the saved state; live spinbox tracking is a later parameter, his to
-        order)."""
-        canvas = getattr(self, "elev_canvas", None)
-        if canvas is not None:
-            canvas.set_data(self.roof.gable_elevation(end=getattr(self, "_elev_end", None)))
 
     def _sync_face_windows(self):
         """0461: feed the Parameters thumbnail a dormer's face windows from the
@@ -2733,44 +2896,6 @@ class RoofEndOnDialog(QDialog):
                                     data.get("host_face_in"))
         else:
             self.canvas.set_windows([], None, None)
-
-    def _on_elev_end(self):
-        """#3 (2026-11-10): the Elevation tab's end selector changed -- redraw
-        that end and move the blue dot to it, so the plan shows which end."""
-        if self.cb_elev_end is None:
-            return
-        data = self.cb_elev_end.currentData()
-        if data is None:
-            return
-        self._elev_end = int(data)
-        self._place_marker_dot(self._elev_end)
-        self._refresh_elevation()
-
-    def _place_marker_dot(self, end):
-        """Move the roof's blue end-marker to `end` (p1/p2) as a live indicator
-        of the drawn end. Transient (the dialog is modal): `_restore_marker_dot`
-        puts it back at the roof's real marker end when the dialog closes."""
-        self._marker_dot_home = (end == self._marker_end)
-        marker = getattr(self.roof, "marker", None)
-        if marker is None:
-            return
-        try:
-            marker.setPos(self.roof.p1 if end == 0 else self.roof.p2)
-        except RuntimeError:
-            pass                        # the C++ marker went away -- nothing to move
-
-    def _restore_marker_dot(self, *_):
-        """On close, snap the blue dot back to the roof's real marker end --
-        viewing the far end never changed `marker_end`, only the dot's position."""
-        if getattr(self, "_marker_dot_home", True):
-            return
-        marker = getattr(self.roof, "marker", None)
-        if marker is None:
-            return
-        try:
-            marker.sync_position()
-        except RuntimeError:
-            pass
 
     def eventFilter(self, obj, ev):
         # 0457: a dimension field gaining/losing focus lights/darkens its own
@@ -3199,6 +3324,10 @@ class RoofEndOnDialog(QDialog):
             if self._wall_checks:
                 self.roof.dormer_wall_parts = {
                     part for part, cb in self._wall_checks.items() if cb.isChecked()}
+        elif self.win_panel is not None:
+            # a plain roof's own gable-end windows (Patrick 2026-12-21), the twin
+            # of the dormer's write-back: the roof carries them on its `openings`.
+            self.roof.openings = self.win_panel.openings()
         self.roof.rebuild()                 # re-mints the walls to match
         # P3 (0293 §5 P3 ii): the "Edited on level" selector -- a promote/demote
         # applied through the win, so it syncs visibility and is an undo step.

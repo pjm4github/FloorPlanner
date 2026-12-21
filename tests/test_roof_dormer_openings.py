@@ -82,10 +82,29 @@ def _face_ray(x, z):
 # ---------------------------------------------------------------------------
 # the record
 # ---------------------------------------------------------------------------
-def test_openings_are_legal_on_a_dormer_and_on_nothing_else():
+def test_dormer_openings_are_face_or_cheek_plain_roof_openings_are_gable_ends():
+    """0482: a DORMER carries face/cheek openings (absent wall == face); a PLAIN
+    roof (no host) carries its own GABLE-END openings, each of which must name
+    the end ("gable_front"/"gable_back"). Crossing the two is rejected: a dormer
+    may not use a gable-end wall, and a plain roof may not carry a face/cheek (or
+    wall-less) opening."""
+    # a dormer: a face window (wall absent) and a cheek window are legal
     assert schema_errors(_doc([HOST, dict(DORMER, openings=[WINDOW])])) == []
-    bare = dict(HOST, openings=[WINDOW])
-    assert schema_errors(_doc([bare])) != [], "a roof with no host cannot carry openings"
+    assert schema_errors(_doc([HOST, dict(DORMER, openings=[
+        dict(WINDOW, wall="cheek_left")])])) == []
+    # a dormer may NOT use a plain roof's gable-end wall
+    assert schema_errors(_doc([HOST, dict(DORMER, openings=[
+        dict(WINDOW, wall="gable_front")])])) != []
+    # a plain roof: a gable-end window is legal
+    assert schema_errors(_doc([dict(HOST, openings=[
+        dict(WINDOW, wall="gable_front")])])) == []
+    # but a plain roof's opening MUST name a gable end -- a wall-less (face) one
+    # or a dormer cheek is rejected
+    assert schema_errors(_doc([dict(HOST, openings=[WINDOW])])) != [], \
+        "a plain roof's opening must name a gable end"
+    assert schema_errors(_doc([dict(HOST, openings=[
+        dict(WINDOW, wall="cheek_left")])])) != []
+    # no openings is always fine
     assert schema_errors(_doc([HOST, DORMER])) == []
 
 

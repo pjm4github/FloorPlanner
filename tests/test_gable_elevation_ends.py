@@ -1,9 +1,10 @@
-"""#3 (0294 sec4), his order 2026-11-10: the End-On dialog's Elevation tab
-draws EITHER gable end of an ordinary roof -- 0 (p1) or 1 (p2) -- and the blue
-end-marker in the plan indicates which. `RoofItem.gable_elevation(end=...)`
-picks the end (falling back off a hip to a drawable live gable end); the tab's
-selector drives it and moves the dot (restored on close). These cover the
-per-end selection on top of the single-end tests in test_gable_elevation.py.
+"""#3 (0294 sec4), his order 2026-11-10: `RoofItem.gable_elevation(end=...)`
+draws EITHER gable end of an ordinary roof -- 0 (p1) or 1 (p2) -- falling back
+off a hip to a drawable live gable end. These cover the per-end model selection
+on top of the single-end tests in test_gable_elevation.py. 0482 (Patrick
+2026-12-21): the dialog's read-only Elevation tab became the editable two-panel
+Windows tab (front + back gable ends, the roof's own windows); its tests are at
+the foot of this file.
 """
 import pytest
 from PyQt6.QtCore import QPointF
@@ -189,60 +190,59 @@ def test_an_upper_storey_door_sits_on_its_own_floor(scene):
     assert d["head_in"] == pytest.approx(108.0 + 80.0)
 
 
-# -- the dialog: the selector and the blue dot ----------------------------
+# -- the dialog: the Windows tab's front + back gable panels (0482) --------
 
 @pytest.mark.gui
-def test_the_elevation_tab_switches_ends_and_the_dot_follows(scene):
-    """The Elevation tab's selector lists both live gable ends; picking the
-    other end redraws it and moves the blue end-marker to that ridge end;
-    closing the dialog snaps the dot back to the roof's real marker end."""
-    from floorplanner.dialogs import RoofEndOnDialog
+def test_the_windows_tab_shows_both_gable_ends(scene):
+    """0482: a plain roof's dialog is Properties + Windows (the dormer dialog's
+    twin). The Windows tab draws BOTH gable ends at once -- front (the blue-dot
+    marker end) and back -- so there is no end selector; the roof carries its
+    own gable windows, each located on the end its `wall` field names."""
+    from floorplanner.dialogs import RoofEndOnDialog, RoofGableWindowsPanel
     rf = _gable(scene)
-    _end_wall(scene, x=0, code="3648", s=100.0)        # windows at end 0
-    assert rf.marker_end == 1                          # marker at p2 (end 1)
+    assert rf.marker_end == 1                          # front is the marker end
 
     dlg = RoofEndOnDialog(rf)
-    assert dlg.cb_elev_end is not None
-    assert dlg.cb_elev_end.isEnabled()
-    assert dlg.cb_elev_end.count() == 2
-    # opens on the marker end (the dot is already there, so it has not moved)
-    assert dlg._elev_end == 1
-    assert dlg.elev_canvas.data["end"] == 1
-    assert rf.marker.pos().x() == pytest.approx(rf.p2.x())
+    names = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
+    assert names == ["Properties", "Windows"]
+    assert isinstance(dlg.win_panel, RoofGableWindowsPanel)
+    assert set(dlg.win_panel._canvases) == {"gable_front", "gable_back"}
 
-    other = dlg.cb_elev_end.findData(0)                # the "Other end" entry
-    dlg.cb_elev_end.setCurrentIndex(other)             # fires _on_elev_end
-    assert dlg._elev_end == 0
-    assert dlg.elev_canvas.data["end"] == 0
-    assert dlg.elev_canvas.data["windows"][0]["w_in"] == pytest.approx(36.0)
-    # the blue dot followed to the p1 end
-    assert rf.marker.pos().x() == pytest.approx(rf.p1.x())
-    assert rf.marker.pos().y() == pytest.approx(rf.p1.y())
-
-    dlg._restore_marker_dot()                          # as dialog close does
-    assert rf.marker.pos().x() == pytest.approx(rf.p2.x())   # back to marker end
-    assert rf.marker_end == 1                          # viewing never changed it
+    # a window the roof owns on the FRONT end draws on the front panel only
+    dlg.win_panel._openings.append(
+        {"id": "w1", "kind": "window", "wall": "gable_front", "code": "3040",
+         "anchor": {"from": "center", "offset_in": 0.0}, "sill_in": 40.0})
+    dlg.win_panel._refill()
+    front = dlg.win_panel._panel_data("gable_front")
+    back = dlg.win_panel._panel_data("gable_back")
+    assert len(front["windows"]) == 1
+    assert front["windows"][0]["w_in"] == pytest.approx(30.0)
+    assert back["windows"] == []
+    # OK writes the roof's own gable windows back onto its openings
+    dlg.apply()
+    assert [o["wall"] for o in rf.openings] == ["gable_front"]
     dlg.deleteLater()
 
 
 @pytest.mark.gui
-def test_one_gable_end_disables_the_selector(scene):
-    """A roof with a single live gable end offers one, disabled entry."""
+def test_a_hip_end_offers_no_window_panel(scene):
+    """A hip end carries no gable, so it is not a place a window may sit -- the
+    wall choices drop it, and its panel draws nothing."""
     from floorplanner.dialogs import RoofEndOnDialog
     rf = _gable(scene)
-    rf.gable = [True, False]                           # only end 0 is a gable
+    rf.gable = [False, True]                            # end 0 is a hip
     dlg = RoofEndOnDialog(rf)
-    assert dlg.cb_elev_end is not None
-    assert dlg.cb_elev_end.count() == 1
-    assert not dlg.cb_elev_end.isEnabled()
-    assert dlg._elev_end == 0
+    assert rf.roof_gable_end_for_wall("gable_back") == 0   # back is end 0, hipped
+    assert dlg.win_panel._wall_choices() == ["gable_front"]   # back is hipped out
+    assert dlg.win_panel._panel_data("gable_back") is None
+    assert dlg.win_panel._panel_data("gable_front") is not None
     dlg.deleteLater()
 
 
 @pytest.mark.gui
-def test_a_dormer_has_no_end_selector(scene):
-    """A dormer draws its single face -- there is no end to choose, so no
-    selector is built."""
+def test_a_dormer_has_no_windows_tab(scene):
+    """A dormer draws its single face on the Parameters thumbnail, so the plain
+    roof's two-panel Windows tab is not built for it."""
     from floorplanner.dialogs import RoofEndOnDialog
     host = RoofItem(QPointF(-40, 100), QPointF(440, 100), eaves_h_in=96.0,
                     ridge_h_in=300.0, overhang_in=0.0, span_in=[170.0, 170.0],
@@ -257,5 +257,7 @@ def test_a_dormer_has_no_end_selector(scene):
     scene.addItem(d)
     dlg = RoofEndOnDialog(d)
     assert dlg._dormer
-    assert dlg.cb_elev_end is None
+    assert dlg.win_panel is None
+    names = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
+    assert "Windows" not in names
     dlg.deleteLater()

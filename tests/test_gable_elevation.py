@@ -141,22 +141,25 @@ def test_a_dormer_elevation_reads_from_the_datum(scene):
 
 
 @pytest.mark.gui
-def test_the_end_on_dialog_has_an_elevation_tab_that_paints(win):
-    """The dialog is tabbed and the Elevation tab paints without aborting, for a
-    plain gable and for a dormer."""
+def test_the_end_on_dialog_has_a_windows_tab_that_paints(win):
+    """0482: a plain roof's dialog is Properties + Windows (the dormer dialog's
+    twin), and the Windows tab's front and back gable panels paint without
+    aborting -- the read-only Elevation tab is gone, replaced by the editable
+    two-panel windows view."""
     from floorplanner.dialogs import RoofEndOnDialog
     scene = win.scene
     gable = _gable(scene)
     _gable_end_wall(scene)
-    for roof in (gable,):
-        dlg = RoofEndOnDialog(roof, parent=win)
-        names = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
-        assert "Elevation" in names
-        dlg.tabs.setCurrentIndex(names.index("Elevation"))
-        assert dlg.elev_canvas.data is not None
-        dlg.elev_canvas.resize(460, 300)
-        img = QImage(460, 300, QImage.Format.Format_ARGB32)
+    dlg = RoofEndOnDialog(gable, parent=win)
+    names = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
+    assert names == ["Properties", "Windows"]
+    dlg.tabs.setCurrentIndex(names.index("Windows"))
+    assert dlg.win_panel is not None
+    assert set(dlg.win_panel._canvases) == {"gable_front", "gable_back"}
+    for canvas in dlg.win_panel._canvases.values():
+        canvas.resize(300, 240)
+        img = QImage(300, 240, QImage.Format.Format_ARGB32)
         p = QPainter(img)
-        dlg.elev_canvas.render(p)      # a Qt paint exception would abort the process
+        canvas.render(p)           # a Qt paint exception would abort the process
         p.end()
-        dlg.deleteLater()
+    dlg.deleteLater()

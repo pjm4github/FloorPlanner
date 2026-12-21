@@ -2719,6 +2719,133 @@ class RoofItem(QGraphicsItem):
                 "shed": getattr(self, "form", "gable") == "shed",
                 "windows": windows, "doors": doors}
 
+    # -- a plain roof's OWN gable-end windows (Patrick 2026-12-21) -------------
+    # A regular (non-dormer) roof carries its own gable-end windows, edited on
+    # the new two-tab dialog's Windows tab exactly as a dormer carries its face
+    # and cheek windows -- the attic/gable-triangle windows the wall below
+    # cannot hold. Each opening's `wall` field names the END it sits on:
+    # "gable_front" (the marker end, the blue dot in plan) or "gable_back" (the
+    # other end). These helpers resolve that mapping and locate a window in the
+    # end's own straight-on elevation frame. A hip end carries no gable and so
+    # takes no window. When an end has no window it draws as a solid gable
+    # (`gable_end_outline` with an empty window list).
+
+    def roof_gable_end_for_wall(self, wall):
+        """The END INDEX (0 = p1, 1 = p2) a gable `wall` key names. Front is the
+        marker end (the blue dot); back is the other."""
+        mk = 1 if getattr(self, "marker_end", 1) else 0
+        return mk if wall == "gable_front" else (1 - mk)
+
+    def roof_gable_wall_for_end(self, end):
+        """The gable `wall` key for an end index -- the inverse of
+        `roof_gable_end_for_wall`."""
+        mk = 1 if getattr(self, "marker_end", 1) else 0
+        return "gable_front" if int(end) == mk else "gable_back"
+
+    def roof_gable_end_name(self, wall):
+        """The human label for a gable end: "Front" (blue dot) or "Back"."""
+        return "Front" if (wall or "gable_front") == "gable_front" else "Back"
+
+    def roof_gable_window_walls(self):
+        """The gable ends a window may sit on -- front and/or back, each only
+        while that end is a live gable (a hip end is dropped). Front first."""
+        gable = list(getattr(self, "gable", [True, True]))
+        out = []
+        for which in ("gable_front", "gable_back"):
+            if gable[self.roof_gable_end_for_wall(which)]:
+                out.append(which)
+        return out
+
+    def _gable_opening_centre(self, opening, width, w):
+        """A gable window's centre offset from the gable centreline (+ toward the
+        panel's RIGHT as the end is seen straight on), from its anchor: an offset
+        to the near edge from the left end ("v1") or right end ("v2"), or of the
+        centre from the wall centre ("center")."""
+        anchor = opening.get("anchor", {}) or {}
+        frm = anchor.get("from", "v1")
+        off = float(anchor.get("offset_in", 0.0))
+        if frm == "v2":
+            return width / 2.0 - off - w / 2.0
+        if frm == "center":
+            return off
+        return -width / 2.0 + off + w / 2.0
+
+    def gable_end_outline(self, end=None):
+        """The bare gable-end GEOMETRY for the Windows tab -- width, ridge, eaves,
+        apex lean and the floor's absolute elevation -- with no openings (the
+        roof's own windows are located separately by `roof_gable_window_elevation`
+        and the house walls below are NOT drawn here, as the dormer tab shows only
+        the dormer's own). `end` is resolved to a live gable end (0/1); None when
+        the roof has no gable end at all. The twin of `gable_elevation`'s geometry
+        without the scene wall scan."""
+        gable = list(getattr(self, "gable", [True, True]))
+        if not any(gable):
+            return None
+        span_l, span_r = (float(v) for v in getattr(self, "span_in", [144.0, 144.0]))
+        width = span_l + span_r
+        apex = span_l - width / 2.0
+        mk = 1 if getattr(self, "marker_end", 1) else 0
+        if end is not None and 0 <= int(end) <= 1 and gable[int(end)]:
+            e = int(end)
+        else:
+            e = mk if gable[mk] else (1 - mk)
+        return {"kind": "gable", "width_in": width, "end": e,
+                "eaves_in": float(self.eaves_h_in),
+                "ridge_in": float(self.ridge_h_in),
+                "floor_abs_in": float(floor_elevation(self.floor)),
+                "apex_in": apex,
+                "shed": getattr(self, "form", "gable") == "shed",
+                "windows": [], "doors": []}
+
+    def roof_gable_window_elevation(self, end, openings):
+        """Locate the roof's OWN gable windows on `end` (0/1) in that end's
+        straight-on frame: one rec per opening whose `wall` names the end, each
+        with `centre_in` (offset from the gable centreline, + to the panel's
+        right), `w_in`/`h_in`, and `sill_in`/`head_in` above the roof's floor.
+        Empty when the end is a hip or carries no window (then the end draws as a
+        solid gable). `id`/`code`/`shape` ride along for the list and the editor."""
+        from floorplanner.model import DEFAULT_SILL_IN
+        gable = list(getattr(self, "gable", [True, True]))
+        if end is None or not (0 <= int(end) <= 1) or not gable[int(end)]:
+            return []
+        want = self.roof_gable_wall_for_end(int(end))
+        span_l, span_r = (float(v) for v in getattr(self, "span_in", [144.0, 144.0]))
+        width = span_l + span_r
+        half = width / 2.0
+        apex = span_l - half
+        eaves = float(self.eaves_h_in)
+        ridge = float(self.ridge_h_in)
+
+        def roofline(xin):
+            run = (apex + half) if xin <= apex else (half - apex)
+            frac = max(0.0, 1.0 - abs(xin - apex) / (run or 1.0))
+            return eaves + (ridge - eaves) * frac
+
+        out = []
+        for o in openings or []:
+            if (o.get("wall") or "") != want:
+                continue
+            try:
+                w, h = parse_wwhh(o["code"])
+            except (KeyError, ValueError, TypeError):
+                continue
+            centre = self._gable_opening_centre(o, width, float(w))
+            sill = o.get("sill_in", None)
+            sill = float(sill) if sill is not None else DEFAULT_SILL_IN
+            head = sill + float(h)
+            # the window pokes THROUGH the roof when its head clears the roof
+            # line at the lower of its two edges (the edge farther from the apex).
+            through = head > min(roofline(centre - float(w) / 2.0),
+                                 roofline(centre + float(w) / 2.0)) + 0.5
+            out.append({"id": o.get("id"), "centre_in": centre,
+                        "w_in": float(w), "h_in": float(h),
+                        "sill_in": sill, "head_in": head,
+                        "through": through,
+                        "code": o.get("code"), "shape": o.get("shape", "rect"),
+                        "kind": "window"})
+        out.sort(key=lambda d: d["centre_in"])
+        return out
+
     def side_elevation(self, side, openings=None):
         """The CHEEK (side) wall of a dormer seen straight-on, to scale, with the
         dormer's own windows on it LOCATED -- the cheek twin of `gable_elevation`
