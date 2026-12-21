@@ -2140,7 +2140,14 @@ class RoofEndOnDialog(QDialog):
         outer.addWidget(self.tabs)
         _params = QWidget()
         lay = QVBoxLayout(_params)
-        self.tabs.addTab(_params, "Parameters")
+        # 0474: the Parameters tab can outgrow the screen (the dormer form +
+        # the 3-panel window elevation + the window list), so it scrolls --
+        # otherwise the OK/Cancel buttons below the tabs fall off the bottom.
+        _params_scroll = QScrollArea()
+        _params_scroll.setWidgetResizable(True)
+        _params_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        _params_scroll.setWidget(_params)
+        self.tabs.addTab(_params_scroll, "Parameters")
         self.canvas = _EndOnCanvas(self)
         self.canvas.setMinimumHeight(300)       # room for the dim callouts to read
         self.canvas.setMaximumHeight(340)
@@ -2461,6 +2468,14 @@ class RoofEndOnDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
+
+        # 0474: never open taller than the screen (leave room for the title bar
+        # / taskbar) -- the Parameters tab scrolls inside, so the buttons stay.
+        _screen = self.screen() or QGuiApplication.primaryScreen()
+        if _screen is not None:
+            _avail = _screen.availableGeometry()
+            self.resize(min(620, _avail.width() - 60),
+                        min(720, _avail.height() - 80))
 
         spans = [float(v) for v in getattr(roof, "span_in", [144.0, 144.0])]
         self.canvas.span_l, self.canvas.span_r = spans
