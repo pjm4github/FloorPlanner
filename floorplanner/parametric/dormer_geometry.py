@@ -605,9 +605,17 @@ def face_profile(st, host_z_face=None, host_slope=None):
         gl, gr = guides(st)
         left = st["span_left_in"] + st["eave_overhang_left_in"]
         right = st["span_right_in"] + st["eave_overhang_right_in"]
+        # the FRONT eave overhangs the face ("eave past the face"): the single
+        # plane projects forward past the face wall, so its front edge sits BELOW
+        # the eaves by rise*face_overhang -- the same front tip the side view
+        # draws. The roof band runs from that front edge (over the wall top and
+        # past the sides) up to the back ridge, so the front reads the real
+        # overhang; `eave_z` marks it so a window behind it draws as a hidden
+        # (dashed) line (Patrick 2026-12-20).
+        front = eaves - _rise(st) * st["face_overhang_in"]
         wall = [(gl, 0.0), (gl, eaves), (-gr, eaves), (-gr, 0.0)]
-        roof = [(left, eaves), (left, back), (-right, back), (-right, eaves)]
-        return {"roof": roof, "wall": wall, "peak": (0.0, back)}
+        roof = [(left, front), (left, back), (-right, back), (-right, front)]
+        return {"roof": roof, "wall": wall, "peak": (0.0, back), "eave_z": front}
     rh = ridge_height(st)
     sl, sr = slopes(st)
     gl, gr = guides(st)

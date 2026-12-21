@@ -547,6 +547,36 @@ def test_dialog_keeps_the_right_side_when_the_dormer_is_asymmetric(scene):
     assert right["face_mark"] is True
 
 
+def test_the_shed_front_panel_shows_the_eave_overhang(scene):
+    # Patrick 2026-12-20: the shed FRONT must read the real roof, with the eave
+    # OVERHANG -- the single plane drawn as a band that reaches PAST the wall on
+    # both sides and hangs BELOW the wall top by rise*face_overhang (the "eave
+    # past the face"). `eave_z` marks that front edge so a window behind it draws
+    # as a hidden dashed line. A gable front has no such band.
+    _host(scene)
+    _room(scene)
+    shed = _dormer(scene, pos=QPointF(150, 150), state={"form": "shed"})
+    sctx = shed.param_context()
+    sder, _ = DORMER.evaluate(shed.params, sctx)
+    sview = DORMER.make_preview(None)
+    sview.set_data(shed.params, sder, sctx)
+    front = next(pn for t, pn in sview.panels() if t == "Front")
+    assert front["roof_fill"] is True
+    assert front["eave_z"] is not None
+    assert front["eave_z"] < sder["state"]["eaves_h_in"]   # hangs below the wall top
+    wall_xs = [x for x, _z in front["wall"]]
+    roof_xs = [x for x, _z in front["roof"]]
+    assert min(roof_xs) < min(wall_xs) and max(roof_xs) > max(wall_xs)  # past the sides
+    # a gable front carries no overhang band
+    gable = _dormer(scene, pos=QPointF(400, 150), state={"form": "gable"})
+    gctx = gable.param_context()
+    gder, _ = DORMER.evaluate(gable.params, gctx)
+    gview = DORMER.make_preview(None)
+    gview.set_data(gable.params, gder, gctx)
+    gend = next(pn for t, pn in gview.panels() if t == "Gable end")
+    assert gend["eave_z"] is None and gend["roof_fill"] is False
+
+
 # -- P5: the room/wall below the dormer, and the "nothing below" warning -----
 def _with_floor_below():
     """Register a storey 'L0' below DEFAULT_FLOOR; returns a restore callable

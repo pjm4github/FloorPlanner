@@ -555,7 +555,12 @@ def test_the_face_profile_is_the_gable_between_the_guides():
     back = dg.back_height(_st(form="shed"))          # 60 + (10/12)*96 = 140
     assert shed["peak"] == (0.0, pytest.approx(back))
     assert shed["wall"] == [(60.0, 0.0), (60.0, 60.0), (-60.0, 60.0), (-60.0, 0.0)]
-    assert shed["roof"][0] == (72.0, 60.0) and shed["roof"][1] == (72.0, pytest.approx(back))
+    # the front eave OVERHANGS the face: its edge drops below the eaves (60) by
+    # rise*face_overhang = (10/12)*12 = 10, to z=50, and the band runs up to the
+    # back ridge; `eave_z` marks the overhang edge for the hidden-line view.
+    assert shed["roof"][0] == (72.0, pytest.approx(50.0))
+    assert shed["roof"][1] == (72.0, pytest.approx(back))
+    assert shed["eave_z"] == pytest.approx(50.0)
 
 
 def test_a_window_above_the_ceiling_line_is_allowed_and_said():
