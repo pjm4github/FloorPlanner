@@ -1023,6 +1023,15 @@ def _roofs_of(items, lid, nid, src=None):
             rec["box_half_in"] = [float(bh[0]), float(bh[1])]
         if getattr(it, "openings", None):             # plan B: a dormer's face openings
             rec["openings"] = [dict(o) for o in it.openings]
+        ec = [bool(v) for v in getattr(it, "end_clip", [False, False])]
+        if any(ec):                                   # 0483: the per-end clip toggle
+            rec["end_clip"] = ec
+            at = getattr(it, "_clip_at", [None, None])
+            rec["end_clip_at"] = [None if at[e] is None else [at[e].x(), at[e].y()]
+                                  for e in (0, 1)]
+            into = getattr(it, "_clip_into", [None, None])
+            if any(into):
+                rec["end_clip_into"] = [into[0], into[1]]
         if getattr(it, "dormer_params", None):        # 0445: a PARAMETRIC dormer's state
             rec["dormer_params"] = dict(it.dormer_params)
             anc = getattr(it, "_dormer_anchor", None)
@@ -1827,7 +1836,10 @@ def _build_roofs(scene, doc, lname, rep):
                         box_half_in=rfd.get("box_half_in"),
                         dormer_params=rfd.get("dormer_params"),
                         dormer_anchor=rfd.get("dormer_anchor"),
-                        dormer_rotation=float(rfd.get("dormer_rotation", 0.0)))
+                        dormer_rotation=float(rfd.get("dormer_rotation", 0.0)),
+                        end_clip=rfd.get("end_clip"),
+                        end_clip_at=rfd.get("end_clip_at"),
+                        end_clip_into=rfd.get("end_clip_into"))
         item.floor = floor   # never the global
         item.doc_id = rfd.get("id")                            # 0264
         item._uid = _labels.adopt("RF", rfd.get("uid") or rfd.get("id"))   # 0265/0316

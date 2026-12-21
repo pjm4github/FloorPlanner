@@ -1372,16 +1372,45 @@ class _ElevationCanvas(QWidget):
         # the gable centreline (dashed, through the ridge apex)
         p.setPen(QPen(self._CENTRE, 1.0, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(X(apex), base_y), QPointF(X(apex), Y(ridge)))
-        # the gable outline: a rectangle to the eaves, a triangle to the ridge
+        # the gable outline: a rectangle to the eaves, a triangle to the ridge.
+        # 0483: a FULLY MERGED end (the roof buries itself in another) draws the
+        # outline faint and grey and is labelled 'merged to RFxx' -- there is no
+        # real end there; a PARTIAL clip draws the outline normally plus the other
+        # roof's surface as a dashed line (the intersection seen in profile).
         half = W / 2.0
-        p.setPen(QPen(self._WALL, 1.6))
+        merged = bool(e.get("clip_merged"))
+        into = e.get("clip_into")
+        wall_pen = (QPen(QColor(170, 170, 170), 1.2, Qt.PenStyle.DashLine)
+                    if merged else QPen(self._WALL, 1.6))
+        roof_pen = (QPen(QColor(190, 170, 150), 1.6, Qt.PenStyle.DashLine)
+                    if merged else QPen(self._ROOF, 2.4))
+        p.setPen(wall_pen)
         p.drawLine(QPointF(X(-half), base_y), QPointF(X(-half), Y(eaves)))
         p.drawLine(QPointF(X(half), base_y), QPointF(X(half), Y(eaves)))
-        p.setPen(QPen(self._ROOF, 2.4))
+        p.setPen(roof_pen)
         p.drawLine(QPointF(X(-half), Y(eaves)), QPointF(X(apex), Y(ridge)))
         p.drawLine(QPointF(X(apex), Y(ridge)), QPointF(X(half), Y(eaves)))
         p.setPen(QPen(QColor(20, 20, 20)))
         p.drawText(QPointF(X(apex) + 4, Y(ridge) - 2), f"R {fmt_in(ridge)}")
+        if merged:
+            p.setPen(QPen(QColor(200, 30, 30)))
+            fb = p.font()
+            fb.setPointSize(10)
+            fb.setBold(True)
+            p.setFont(fb)
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                       f"merged to {into}" if into else "merged into the next roof")
+            p.setFont(f)
+            return                      # a buried end shows no windows or dims
+        prof = e.get("clip_profile")
+        if prof:
+            pts = [QPointF(X(c), Y(max(0.0, min(float(ht), ridge)))) for c, ht in prof]
+            p.setPen(QPen(QColor(200, 30, 30), 1.4, Qt.PenStyle.DashLine))
+            for a, b in zip(pts, pts[1:], strict=False):
+                p.drawLine(a, b)
+            p.setPen(QPen(QColor(200, 30, 30)))
+            p.drawText(QPointF(X(-half) + 2, Y(eaves) - 4),
+                       f"clipped — into {into}" if into else "clipped at the next roof")
 
         for wd in list(e.get("windows", [])) + list(e.get("doors", [])):
             c = float(wd["centre_in"])
@@ -2316,6 +2345,15 @@ class RoofGableWindowsPanel(QWidget):
         """The edited working copy, for the host to write back on OK."""
         return [dict(o) for o in self._openings]
 
+    def end_clip(self):
+        """The working per-end clip toggles [end0, end1], for the host to write
+        back (and re-derive) on OK."""
+        return list(self._end_clip)
+
+    def _on_clip_toggled(self, end, on):
+        self._end_clip[end] = bool(on)
+        self._sync_elevation()          # preview the cut (or its removal) live
+
     def refresh(self):
         self._refill()
 
@@ -2341,6 +2379,28 @@ class RoofGableWindowsPanel(QWidget):
             col.addWidget(canvas)
             ends.addLayout(col, 1)
         bv.addLayout(ends)
+        # 0483: a per-end CLIP toggle -- cut this end where it first meets another
+        # roof, so an X-crossing of roofs reads as a T (Patrick 2026-12-21). Off
+        # by default; a working copy, written back by the dialog on OK. Shown per
+        # live gable end; the panel previews the cut live as it is toggled.
+        self._end_clip = [bool(x) for x in
+                          getattr(self.roof, "end_clip", [False, False])]
+        self.chk_clip = {}
+        clip_row = QHBoxLayout()
+        for wall in ("gable_front", "gable_back"):
+            end = self.roof.roof_gable_end_for_wall(wall)
+            name = "front" if wall == "gable_front" else "back"
+            cb = QCheckBox(f"Clip {name} end at the first roof")
+            cb.setToolTip(
+                "Cut this end where the roof first runs into another roof, so a "
+                "crossing of roofs reads as a T instead of an X. Off: the roof "
+                "runs its full length and may poke past the roof it crosses.")
+            cb.setChecked(self._end_clip[end])
+            cb.toggled.connect(lambda on, e=end: self._on_clip_toggled(e, on))
+            self.chk_clip[wall] = cb
+            clip_row.addWidget(cb)
+        clip_row.addStretch(1)
+        bv.addLayout(clip_row)
         self.lst_windows = QListWidget()
         self.lst_windows.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -2430,6 +2490,15 @@ class RoofGableWindowsPanel(QWidget):
         data = dict(data)
         data["windows"] = recs
         data["owned_mode"] = True
+        # 0483: when this end's clip is toggled on, overlay the junction -- the
+        # other roof's surface as a dashed line (partial) or a 'merged to RFxx'
+        # label (fully buried). Derived live, so the preview tracks the toggle.
+        if self._end_clip[end]:
+            prof = self.roof.roof_clip_profile(end)
+            if prof is not None:
+                data["clip_into"] = prof.get("into")
+                data["clip_merged"] = bool(prof.get("merged"))
+                data["clip_profile"] = prof.get("profile") or []
         return data
 
     def _sync_elevation(self):
@@ -3328,6 +3397,10 @@ class RoofEndOnDialog(QDialog):
             # a plain roof's own gable-end windows (Patrick 2026-12-21), the twin
             # of the dormer's write-back: the roof carries them on its `openings`.
             self.roof.openings = self.win_panel.openings()
+            # 0483: the per-end clip toggles -- re-derive the cut against the live
+            # scene, then rebuild reshapes the roof (an X-crossing becomes a T).
+            self.roof.end_clip = self.win_panel.end_clip()
+            self.roof._derive_end_clips()
         self.roof.rebuild()                 # re-mints the walls to match
         # P3 (0293 §5 P3 ii): the "Edited on level" selector -- a promote/demote
         # applied through the win, so it syncs visibility and is an undo step.

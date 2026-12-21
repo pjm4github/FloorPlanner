@@ -259,6 +259,20 @@
           "description": "0248-report.md sec3 plan B: the openings in a DORMER's generated face (the gable face of a gable dormer; the low front edge of a shed dormer) -- the same `opening` records a wall carries, cut into the generated face the way a wall's are cut. The face is dimensioned like a wall: `v1` is its LEFT end (the `span_in[0]` side for a gable dormer; the `ridge[0]` end of the front edge for a shed dormer), `v2` the right, `center` its middle; `sill_in`/`head_in` are heights above the HOST roof's level base -- the dormer's datum, where `fp3d` lifts the dormer (0291 §1) -- as a wall's are above its own level base. Only on a dormer (a record with `host`; the conditional below enforces it); the plan view draws them as a read-only shadow on the dormer's floor (Phase C, PR #102). Additive optional (ROADMAP R-B): no version bump.",
           "type": "array", "items": { "$ref": "#/$defs/opening" }
         },
+        "end_clip": {
+          "description": "0483 (Patrick 2026-12-21): per-end CLIP toggle, [end0, end1]. `true` cuts that gable END at the FIRST other roof the ridge runs into, so an X-crossing reads as a T; the clipped end's gable and eaves move to the cut. A PLAIN roof's control (a dormer clips to its host); omitted when both ends are false. Additive optional: no version bump.",
+          "type": "array", "items": { "type": "boolean" }, "minItems": 2, "maxItems": 2
+        },
+        "end_clip_at": {
+          "description": "0483: the DERIVED cut point per clipped end -- the `eaves_bind` discipline: written so a load (and the 3D builder) need not recompute the intersection, re-derived by the app on an edit. `[x, y]` or null per end; present with `end_clip`.",
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "oneOf": [ { "type": "null" }, { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } ] }
+        },
+        "end_clip_into": {
+          "description": "0483: the session label (RF<n>) of the roof each clipped end merges into -- a display hint for the 'merged to RFxx' label, re-derived on an edit. null per unclipped end.",
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "oneOf": [ { "type": "null" }, { "type": "string" } ] }
+        },
         "host": {
           "description": "R5b (0191-ruling.md sec1): the id of the roof this roof STANDS ON -- present only on a DORMER, and its presence is what makes one: a dormer is a roof record like any other (ridge, heights, spans, gable flags), reusing every writer, loader, clip and mesh a roof has, with two derived facts on top. `ridge[0]` is the FACE (the front, where the End-On marker sits, `marker_end` 0); `ridge[1]` is DERIVED -- the point along the ridge line where the host's surface rises to `ridge_h_in` -- and still written here so the document is self-contained (the `eaves_bind` discipline: re-derived by the app on any edit of the dormer or its host, never on load). The two cheeks (along the eaves-start lines, back to where the eaves meet the host plane) and the face are derived geometry, not `walls` records. Must name a roof on the dormer's own level OR the one directly below it by elevation (PR #101 / 3761819: a dormer drawn on the storey its gable occupies hosts on the roof a floor down, and its geometry is anchored to the host's level while its `level` is where it is drawn and edited); a dangling host, or a host not on one of those two levels, is reported and the record skipped on load, never a silent floating roof. Additive optional (ROADMAP R-B): no version bump.",
           "$ref": "#/$defs/id"

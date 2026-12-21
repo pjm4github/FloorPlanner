@@ -494,6 +494,10 @@ class RoofGeom:
         # 0258: the hip run per end, None = derived (the mean of the spans)
         runs = list(hip_run_in) if isinstance(hip_run_in, (list, tuple)) else [None, None]
         self.hip_run_in = [None if r is None else float(r) for r in (runs + [None, None])[:2]]
+        # 0483: the per-end CLIP cut point, carried in the record so the 3D /
+        # compose geometry ends where the live item's plan does. None = the end
+        # is not clipped. `from_record` fills it; derivation lives on RoofItem.
+        self._clip_at = [None, None]
 
     @staticmethod
     def _pair(value):
@@ -521,6 +525,12 @@ class RoofGeom:
             g.span_in = [float(g.span_in[0]), 0.0]
             g.overhang_in = [float(g.overhang_in[0]), 0.0]
             g.wall_span_in = [float(g.wall_span_in[0]), 0.0]
+        # 0483: honour the stored per-end clip so 3D ends where plan does
+        clip = rec.get("end_clip") or [False, False]
+        at = rec.get("end_clip_at") or [None, None]
+        for e in (0, 1):
+            if e < len(clip) and clip[e] and e < len(at) and at[e] is not None:
+                g._clip_at[e] = Pt(float(at[e][0]), float(at[e][1]))
         return g
 
     def marker_pt(self):
@@ -552,16 +562,24 @@ class RoofGeom:
         return (((spans[0] + spans[1]) / 2.0) if own is None else float(own),
                 (self.overhang_in[0] + self.overhang_in[1]) / 2.0)
 
+    def _clipped_end(self, end):
+        """The effective ridge endpoint for `end`: the 0483 clip cut when that
+        end is clipped (carried in the record), else the drawn ridge end."""
+        if self._clip_at[end] is not None:
+            return self._clip_at[end]
+        return self.p1 if end == 0 else self.p2
+
     def _extended_ridge(self, gable=None):
         ux, uy, _, _ = self._axis()
+        q1, q2 = self._clipped_end(0), self._clipped_end(1)
         r1, o1 = self.hip_extension(0, gable)
         r2, o2 = self.hip_extension(1, gable)
         flags = self.gable if gable is None else gable
         eo = self.end_overhang_in
-        e1 = r1 + o1 + (eo[0] if flags[0] else 0.0)
-        e2 = r2 + o2 + (eo[1] if flags[1] else 0.0)
-        return (Pt(self.p1.x() - ux * e1, self.p1.y() - uy * e1),
-                Pt(self.p2.x() + ux * e2, self.p2.y() + uy * e2))
+        e1 = 0.0 if self._clip_at[0] is not None else r1 + o1 + (eo[0] if flags[0] else 0.0)
+        e2 = 0.0 if self._clip_at[1] is not None else r2 + o2 + (eo[1] if flags[1] else 0.0)
+        return (Pt(q1.x() - ux * e1, q1.y() - uy * e1),
+                Pt(q2.x() + ux * e2, q2.y() + uy * e2))
 
     def _eave_ends(self):
         _, _, nx, ny = self._axis()

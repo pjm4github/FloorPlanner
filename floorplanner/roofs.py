@@ -1381,7 +1381,8 @@ class RoofItem(QGraphicsItem):
                 marker_end=1, eaves_bind="manual", host=None, form="gable",
                 openings=None, hip_run_in=None, end_overhang_in=None,
                 wall_span_in=None, box_half_in=None, dormer_params=None,
-                dormer_anchor=None, dormer_rotation=0.0):
+                dormer_anchor=None, dormer_rotation=0.0,
+                end_clip=None, end_clip_at=None, end_clip_into=None):
         super().__init__()
         self._trace_memo = None            # 0276: (key, segments) -- clip_trace()
         self._drawn_memo = None            # 0276: (key, segments) -- _drawn_trace()
@@ -1454,6 +1455,24 @@ class RoofItem(QGraphicsItem):
             self.dormer_params = None
             self._dormer_anchor = None
             self._dormer_rotation = 0.0
+        # 0483: per-end CLIP -- a manual toggle to cut this (plain) roof's gable
+        # END at the FIRST other roof it runs into, so an X-crossing reads as a T
+        # (Patrick 2026-12-21). `end_clip` = [end0, end1], off by default. The cut
+        # point and the roof it merges with are DERIVED (`_derive_end_clips`) from
+        # the scene and stored (`end_clip_at` / `end_clip_into`) for self-
+        # containment -- the eaves_bind discipline: re-derived on an edit, never
+        # on load. `_clip_merged[e]` is True when the whole end is buried.
+        self.end_clip = [bool(x) for x in ((list(end_clip) + [False, False])[:2]
+                                           if end_clip else [False, False])]
+        self._clip_at = [None, None]
+        if end_clip_at:
+            for e in (0, 1):
+                v = end_clip_at[e] if e < len(end_clip_at) else None
+                if v is not None:
+                    self._clip_at[e] = QPointF(float(v[0]), float(v[1]))
+        self._clip_into = list((list(end_clip_into) + [None, None])[:2]
+                               if end_clip_into else [None, None])
+        self._clip_merged = [False, False]
         self.marker_end = 1 if marker_end else 0   # R2b: which ridge end
         self.eaves_bind = eaves_bind if eaves_bind in ("manual", "room_top") \
             else "manual"                            # R4a: schema slot only
@@ -1807,12 +1826,23 @@ class RoofItem(QGraphicsItem):
         ln = math.hypot(dx, dy) or 1.0
         return dx / ln, dy / ln, -dy / ln, dx / ln
 
+    def _clipped_end(self, end):
+        """The effective ridge endpoint for `end` (0/1): the CLIP cut point when
+        that end is clipped at another roof (0483), else the drawn ridge end. A
+        clipped end has NO outward extension -- the cut is a hard gable end."""
+        if (self.end_clip[end] and not self.is_dormer()
+                and self._clip_at[end] is not None):
+            return QPointF(self._clip_at[end])
+        return self.p1 if end == 0 else self.p2
+
     def _extended_ridge(self, gable=None):
         """`(a1, a2)`: the ridge endpoints pushed outward along the axis by
         each end's hip extension (run + overhang), i.e. the ALONG-axis
         extent of the outer eave lines. Equal to `(p1, p2)` for two gable
-        ends."""
+        ends. 0483: a CLIPPED end starts at its cut point and is NOT pushed
+        out (the roof ends hard at the other roof)."""
         ux, uy, _, _ = self._axis()
+        q1, q2 = self._clipped_end(0), self._clipped_end(1)
         r1, o1 = self.hip_extension(0, gable)
         r2, o2 = self.hip_extension(1, gable)
         # a GABLE end's rake / face overhang pushes its eaves and end line
@@ -1820,10 +1850,122 @@ class RoofItem(QGraphicsItem):
         # to the rake); a hip end has its own run + overhang and ignores it.
         flags = self.gable if gable is None else gable
         eo = self._end_overhang_in
-        e1 = r1 + o1 + (eo[0] if flags[0] else 0.0)
-        e2 = r2 + o2 + (eo[1] if flags[1] else 0.0)
-        return (QPointF(self.p1.x() - ux * e1, self.p1.y() - uy * e1),
-                QPointF(self.p2.x() + ux * e2, self.p2.y() + uy * e2))
+        e1 = 0.0 if self._clip_at[0] is not None and self.end_clip[0] else \
+            r1 + o1 + (eo[0] if flags[0] else 0.0)
+        e2 = 0.0 if self._clip_at[1] is not None and self.end_clip[1] else \
+            r2 + o2 + (eo[1] if flags[1] else 0.0)
+        return (QPointF(q1.x() - ux * e1, q1.y() - uy * e1),
+                QPointF(q2.x() + ux * e2, q2.y() + uy * e2))
+
+    # -- 0483: the per-end CLIP (cut this roof at the first other roof) --------
+    def set_end_clip(self, end, on):
+        """Turn the clip on/off for one end (0/1) and re-derive + rebuild. The
+        cut is computed against the live scene when turned on."""
+        self.end_clip[end] = bool(on)
+        self._derive_end_clips()
+        self.rebuild()
+        self.update()
+
+    def clip_meet(self, end):
+        """`(cut_point, into_label, merged)` for a clipped end, or None when that
+        end is not clipped or meets no other roof. `merged` is True when the cut
+        consumes the whole end (the roof buries itself in the other) -- then the
+        Windows tab labels the end 'merged to <into_label>' instead of drawing a
+        gable; otherwise the end reads as a T and the Windows tab marks the
+        other roof's cut as a dashed line (Patrick 2026-12-21)."""
+        if not self.end_clip[end] or self._clip_at[end] is None:
+            return None
+        return (QPointF(self._clip_at[end]), self._clip_into[end],
+                bool(self._clip_merged[end]))
+
+    def roof_clip_profile(self, end):
+        """What the Windows tab draws for a clipped `end`, derived live from the
+        scene (so a dialog previews a toggle before it is applied): a dict with
+        `cut`, `into` (the roof's session label), `merged`, and -- for a partial
+        cut -- `profile`, the OTHER roof's surface height sampled across this
+        gable's width as `(centre_in, height_above_floor)`, the Windows-tab's
+        elevation frame (`roof_gable_window_elevation`: centre_in = apex - q for
+        a perpendicular offset q along +n). The panel draws it DASHED over the
+        gable; a `merged` end draws 'merged to <into>' instead (Patrick
+        2026-12-21). None when the end meets no other roof."""
+        cut = self._first_roof_cut(end)
+        if cut is None:
+            return None
+        pt, other, t = cut
+        merged = t <= 1.0
+        out = {"cut": QPointF(pt), "into": other.uid, "merged": merged,
+               "profile": []}
+        if merged:
+            return out
+        _, _, nx, ny = self._axis()
+        sl, sr = (float(v) for v in self._span_in)
+        apex = sl - (sl + sr) / 2.0
+        n = 24
+        for i in range(n + 1):
+            q = -sr + (sl + sr) * i / n
+            h = surface_height(other, Pt(pt.x() + nx * q, pt.y() + ny * q))
+            out["profile"].append((apex - q, float(h)))
+        return out
+
+    def _first_roof_cut(self, end):
+        """The cut for a gable `end` (0/1): `(cut_point, other_roof, t)` where the
+        ridge, travelling from the OPPOSITE end, FIRST enters another roof's
+        footprint; `t` is the along-ridge distance from the opposite end to the
+        cut. None when this is a dormer or no other same-floor roof is met. Reads
+        the DRAWN ridge + the live scene; stores nothing (so the dialog can
+        preview a toggle before it is applied)."""
+        from floorplanner.roofclip import Pt, _clip_segment, footprint_polygon
+        if self.is_dormer():
+            return None
+        sc = self.scene()
+        others = [it for it in (sc.items() if sc is not None else [])
+                  if isinstance(it, RoofItem) and it is not self
+                  and not sip.isdeleted(it) and not it.is_dormer()
+                  and it.floor == self.floor]
+        if not others:
+            return None
+        ux, uy, _, _ = self._axis()
+        L = self.length() or 1.0
+        opp = self.p2 if end == 0 else self.p1          # travel FROM here
+        tip = self.p1 if end == 0 else self.p2          # toward the clipped end
+        sgn = -1.0 if end == 0 else 1.0                 # +u points p1->p2
+        far = Pt(tip.x() + ux * sgn * L, tip.y() + uy * sgn * L)   # past the tip
+        best = None
+        for other in others:
+            seg = _clip_segment(footprint_polygon(other),
+                                Pt(opp.x(), opp.y()), far)
+            if seg is None:
+                continue
+            enter = seg[0]
+            t = (enter.x() - opp.x()) * ux * sgn + (enter.y() - opp.y()) * uy * sgn
+            if t < -0.5:
+                continue                                # behind the opposite end
+            if best is None or t < best[2]:
+                best = (QPointF(enter.x(), enter.y()), other, t)
+        return best
+
+    def _derive_end_clips(self):
+        """For each clipped end, store the cut at the first other roof it runs
+        into (`_first_roof_cut`): `_clip_at`/`_clip_into`/`_clip_merged`. An end
+        whose toggle is off, or that meets no roof, clears to None. Derived from
+        the live scene on an EDIT and stored for self-containment (never on
+        load). Plain roofs only (a dormer clips to its host by
+        `_derive_back_end`)."""
+        self._clip_at = [None, None]
+        self._clip_into = [None, None]
+        self._clip_merged = [False, False]
+        if self.is_dormer() or not any(self.end_clip):
+            return
+        for end in (0, 1):
+            if not self.end_clip[end]:
+                continue
+            cut = self._first_roof_cut(end)
+            if cut is None:
+                continue
+            pt, other, t = cut
+            self._clip_at[end] = pt
+            self._clip_into[end] = other.uid
+            self._clip_merged[end] = t <= 1.0           # whole end buried
 
     def _eave_ends(self):
         """(eave1_a, eave1_b, eave2_a, eave2_b): the two eave-line endpoints
@@ -1850,10 +1992,16 @@ class RoofItem(QGraphicsItem):
         end's hip RUN (not its overhang). `gable`/`span` override the
         stored values, for a preview."""
         ux, uy, nx, ny = self._axis()
+        # 0483: a clipped end starts at its cut (no hip run past it)
+        c1, c2 = self._clipped_end(0), self._clipped_end(1)
         r1, _ = self.hip_extension(0, gable, span)
         r2, _ = self.hip_extension(1, gable, span)
-        a1 = QPointF(self.p1.x() - ux * r1, self.p1.y() - uy * r1)
-        a2 = QPointF(self.p2.x() + ux * r2, self.p2.y() + uy * r2)
+        if self.end_clip[0] and self._clip_at[0] is not None:
+            r1 = 0.0
+        if self.end_clip[1] and self._clip_at[1] is not None:
+            r2 = 0.0
+        a1 = QPointF(c1.x() - ux * r1, c1.y() - uy * r1)
+        a2 = QPointF(c2.x() + ux * r2, c2.y() + uy * r2)
         sl, sr = self._span_in if span is None else span
         return QPolygonF([
             QPointF(a1.x() + nx * sl, a1.y() + ny * sl),
@@ -1876,9 +2024,13 @@ class RoofItem(QGraphicsItem):
                 self._apply_dormer_params()
             self._derive_back_end()
         e1a, e1b, e2a, e2b = self._eave_ends()
+        # 0483: the drawn outline (ridge + gable-end lines) ends at the CLIP cut
+        # on a clipped end, matching the already-clipped eaves; editing math
+        # still uses the DRAWN self.p1/self.p2.
+        q1, q2 = self._clipped_end(0), self._clipped_end(1)
         pad = 4.0
-        xs = [self.p1.x(), self.p2.x(), e1a.x(), e1b.x(), e2a.x(), e2b.x()]
-        ys = [self.p1.y(), self.p2.y(), e1a.y(), e1b.y(), e2a.y(), e2b.y()]
+        xs = [q1.x(), q2.x(), e1a.x(), e1b.x(), e2a.x(), e2b.x()]
+        ys = [q1.y(), q2.y(), e1a.y(), e1b.y(), e2a.y(), e2b.y()]
         self._bounds = QRectF(min(xs) - pad, min(ys) - pad,
                               max(xs) - min(xs) + 2 * pad,
                               max(ys) - min(ys) + 2 * pad)
@@ -1892,8 +2044,8 @@ class RoofItem(QGraphicsItem):
         # the reported bug -- a roof visible but not selectable -- cannot
         # recur regardless of how thin the ridge is.
         path = QPainterPath()
-        path.moveTo(self.p1)
-        path.lineTo(self.p2)
+        path.moveTo(q1)
+        path.lineTo(q2)
         path.moveTo(e1a)
         path.lineTo(e1b)
         path.moveTo(e2a)
@@ -1904,11 +2056,11 @@ class RoofItem(QGraphicsItem):
         path.lineTo(e2b)
         if not self.gable[0]:
             path.moveTo(e1a)
-            path.lineTo(self.p1)
+            path.lineTo(q1)
             path.lineTo(e2a)
         if not self.gable[1]:
             path.moveTo(e1b)
-            path.lineTo(self.p2)
+            path.lineTo(q2)
             path.lineTo(e2b)
         self._path = path
         marker = getattr(self, "marker", None)   # absent mid-__init__
@@ -3584,16 +3736,20 @@ class RoofItem(QGraphicsItem):
         # the end-0 line is a dormer's FACE eave, end-1 its back; kinds kept
         # specific so paint() can colour a dormer's eaves (green sides, orange
         # face) while every other roof draws them all as one brown dash.
+        # 0483: a user-clipped end's ridge/hip apex sit at the CUT, matching the
+        # already-clipped eaves (`_clipped_end`); the drawn self.p1/self.p2 stay
+        # the editing ridge.
+        q1, q2 = self._clipped_end(0), self._clipped_end(1)
         lines = [("eave", e1a, e1b), ("eave", e2a, e2b)]
         if not joined0:
             lines.append(("end0", e1a, e2a))
             if not self.gable[0]:
-                lines += [("hip", self.p1, e1a), ("hip", self.p1, e2a)]
+                lines += [("hip", q1, e1a), ("hip", q1, e2a)]
         if not joined1:
             lines.append(("end1", e1b, e2b))
             if not self.gable[1]:
-                lines += [("hip", self.p2, e1b), ("hip", self.p2, e2b)]
-        lines.append(("ridge", self.p1, self.p2))
+                lines += [("hip", q2, e1b), ("hip", q2, e2b)]
+        lines.append(("ridge", q1, q2))
         return lines
 
     def _drawn_lines(self):

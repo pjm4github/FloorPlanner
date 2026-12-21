@@ -260,6 +260,8 @@ class Roof(_Node):
                         ("box_half_in", RAW), ("dormer_walls", RAW),
                         ("dormer_params", RAW), ("dormer_anchor", RAW),
                         ("dormer_rotation", RAW),
+                        ("end_clip", RAW), ("end_clip_at", RAW),
+                        ("end_clip_into", RAW),
                         ("exterior", RAW), ("uid", RAW)]
     id: Any = _MISSING
     level: Any = _MISSING
@@ -308,6 +310,15 @@ class Roof(_Node):
     # the source of truth p1/p2 are derived from. OPTIONAL, parametric dormer only.
     dormer_anchor: Any = _MISSING
     dormer_rotation: Any = _MISSING
+    # 0483: the per-end CLIP -- `end_clip` [end0, end1] toggles cutting that gable
+    # end at the first other roof the ridge runs into (an X-crossing reads as a
+    # T); `end_clip_at` is the DERIVED cut point per end (the eaves_bind
+    # discipline: written so load/3D need not recompute), `end_clip_into` the
+    # session label each clipped end merges into. OPTIONAL, plain roof only,
+    # omitted while both ends are unclipped.
+    end_clip: Any = _MISSING
+    end_clip_at: Any = _MISSING
+    end_clip_into: Any = _MISSING
     # 0431 A1 R3: per-item exterior-art override (raw dict of overridden keys).
     exterior: Any = _MISSING
     # 0316: the persisted session label (RF<n>), so a Find by number survives
