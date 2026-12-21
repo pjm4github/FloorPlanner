@@ -21,7 +21,7 @@ from PyQt6.QtGui import QBrush, QColor, QGuiApplication, QValidator
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QListWidgetItem, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from floorplanner import config as _config
@@ -156,6 +156,10 @@ class ParametricDialog(QDialog):
         body_w = QWidget()
         scroll.setWidget(body_w)
         outer.addWidget(scroll, 1)
+        # the scrolling body, exposed so a subclass can re-home it (the dormer
+        # dialog puts it in a "Properties" tab beside a "Windows" tab). No other
+        # kind reads this -- it changes nothing for them.
+        self._scroll = scroll
 
         body = QVBoxLayout(body_w)
         top = QHBoxLayout()
@@ -639,3 +643,54 @@ class ParametricDialog(QDialog):
     def result_state(self):
         """The accepted state, or None when the dialog was not accepted."""
         return None if self._result is None else dict(self._result)
+
+
+class DormerParametricDialog(ParametricDialog):
+    """A dormer's properties dialog with its windows alongside (0475 step 2).
+
+    Patrick asked to MERGE the Dormer Properties dialog and the window editor
+    into ONE dialog with two tabs, and to do it by SUBCLASSING so the shared
+    ParametricDialog is untouched for every other furnishing kind. This
+    subclass lets the base build its whole properties surface, then re-homes
+    that surface into a "Properties" tab and adds a "Windows" tab carrying the
+    reusable `DormerWindowsPanel` (the same editor the End-On dialog uses).
+
+    The base still owns acceptance: `result_state()` is the parameter draft.
+    The windows are the dormer's own `openings` record (not a parameter), so
+    the caller reads `windows_openings()` after Accepted and writes them back
+    next to `apply_dormer_params(result_state())`."""
+
+    def __init__(self, definition, state, context, roof, parent=None,
+                 select_opening=None, start_on_windows=False):
+        self._dormer_roof = roof
+        self._select_opening = select_opening
+        self._start_on_windows = start_on_windows or select_opening is not None
+        super().__init__(definition, state, context, parent)
+
+    def _build(self):
+        super()._build()
+        # late import: avoids a package cycle (floorplanner.dialogs pulls in a
+        # lot; this module must stay importable from roofs/registry).
+        from floorplanner.dialogs import DormerWindowsPanel
+        outer = self.layout()
+        outer.removeWidget(self._scroll)        # the base's properties body
+        tabs = QTabWidget()
+        tabs.addTab(self._scroll, "Properties")
+        self._win_panel = DormerWindowsPanel(
+            self._dormer_roof, getattr(self._dormer_roof, "openings", None),
+            ridge_in=lambda: float(getattr(self._dormer_roof, "ridge_h_in", 0.0)),
+            parent=self, select_opening=self._select_opening)
+        win_scroll = QScrollArea()
+        win_scroll.setWidgetResizable(True)
+        win_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        win_scroll.setWidget(self._win_panel)
+        tabs.addTab(win_scroll, "Windows")
+        outer.insertWidget(0, tabs, 1)
+        self._tabs = tabs
+        if self._start_on_windows:
+            tabs.setCurrentWidget(win_scroll)   # "Edit windows…" / a plan window
+
+    def windows_openings(self):
+        """The edited window working copy, for the caller to write back to the
+        dormer's `openings` on Accepted."""
+        return self._win_panel.openings()

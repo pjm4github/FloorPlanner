@@ -3681,35 +3681,47 @@ class RoofItem(QGraphicsItem):
         'Edit dormer…' menu) reach (0445 slice 2). A PARAMETRIC dormer opens
         the furnishing's parametric control surface -- the dialog `DormerItem`
         used -- now editing this persistent RoofItem's `dormer_params`; every
-        other roof keeps the End-On dialog. Windows stay on the End-On dialog's
-        window list, reached by 'Edit windows…' or a plan window's double-click
-        (`select_opening`)."""
-        if select_opening is None and self.is_parametric_dormer():
-            return self.open_parametric_dialog()
+        other roof keeps the End-On dialog. 0475: that control surface is the
+        two-tab `DormerParametricDialog`, so the dormer's windows live on its
+        "Windows" tab; 'Edit windows…' and a plan window's double-click
+        (`select_opening`) open the same dialog on that tab."""
+        if self.is_parametric_dormer():
+            return self.open_parametric_dialog(select_opening=select_opening)
         return self.open_end_on_dialog(select_opening=select_opening)
 
-    def open_parametric_dialog(self, parent=None):
-        """Open the furnishing dormer's `ParametricDialog` on this parametric
+    def open_parametric_dialog(self, parent=None, select_opening=None,
+                               show_windows=False):
+        """Open the furnishing dormer's parametric dialog on this parametric
         RoofItem dormer; apply the accepted state to `dormer_params` and rebuild
-        (0445 slice 2). True when applied. No-op for a non-parametric roof."""
+        (0445 slice 2). True when applied. No-op for a non-parametric roof.
+
+        0475: the dialog is a two-tab `DormerParametricDialog` -- Properties and
+        Windows -- so the same box edits the parameters AND the dormer's own
+        windows. `select_opening` opens it on the Windows tab with that window
+        selected (a plan window's double-click)."""
         if not self.is_parametric_dormer():
             return False
         from floorplanner.parametric import registry as _reg
         from floorplanner.parametric import dormer_geometry as _dg
-        from floorplanner.parametric.dialog import ParametricDialog  # late: Qt widgets
+        from floorplanner.parametric.dialog import DormerParametricDialog  # late: Qt widgets
         definition = _reg.get("dormer")
         if definition is None:
             return False
         if parent is None:
             v = self._view()
             parent = v.window() if v is not None else None
-        dlg = ParametricDialog(definition, _dg.normalize_state(self.dormer_params),
-                               self._dormer_param_context(), parent)
+        dlg = DormerParametricDialog(
+            definition, _dg.normalize_state(self.dormer_params),
+            self._dormer_param_context(), self, parent,
+            select_opening=select_opening, start_on_windows=show_windows)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         state = dlg.result_state()
         if state is None:
             return False
+        # the windows are the dormer's own record, not a parameter: write them
+        # next to the parameters, before the rebuild (as RoofEndOnDialog does).
+        self.openings = dlg.windows_openings()
         self.apply_dormer_params(state)
         return True
 
@@ -3880,7 +3892,7 @@ class RoofItem(QGraphicsItem):
         if chosen is a_heights:
             self.open_dormer_editor()
         elif chosen is a_windows:
-            self.open_end_on_dialog()
+            self.open_parametric_dialog(show_windows=True)  # the merged Windows tab
         elif chosen is a_del:
             self.remove_with_dormers()
         elif chosen is a_outline:
@@ -4389,7 +4401,7 @@ class RoofEndMarkerItem(QGraphicsItem):
         if chosen is a_edit:
             roof.open_dormer_editor()
         elif chosen is a_windows:
-            roof.open_end_on_dialog()
+            roof.open_parametric_dialog(show_windows=True)  # the merged Windows tab
         elif chosen is a_del:
             roof.remove_with_dormers()
         elif chosen is a_outline:

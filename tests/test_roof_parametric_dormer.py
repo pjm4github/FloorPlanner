@@ -310,10 +310,40 @@ def test_the_generic_doors_route_a_parametric_dormer_to_the_parametric_dialog(mo
     monkeypatch.setattr(para, "open_end_on_dialog", lambda *a, **k: calls.append("endon"))
     para.open_dormer_editor()
     assert calls == ["param"], "a parametric dormer's generic door is the parametric dialog"
-    # a specific window still goes to the End-On window list
+    # 0475: a specific window now opens the SAME (merged) dialog -- on its
+    # Windows tab -- not a separate End-On editor
     calls.clear()
     para.open_dormer_editor(select_opening="op1")
-    assert calls == ["endon"]
+    assert calls == ["param"]
+
+
+def test_the_parametric_dormer_dialog_merges_properties_and_windows(monkeypatch):
+    # 0475: a parametric dormer's dialog is a two-tab DormerParametricDialog --
+    # Properties + Windows -- and OK writes BOTH the parameters and the
+    # dormer's own windows back to the roof.
+    from floorplanner.parametric.dialog import DormerParametricDialog
+    from PyQt6.QtWidgets import QDialog
+    scene = QGraphicsScene()
+    host = _host(scene)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, _params(), host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    d.openings = []
+    captured = {}
+
+    def _fake_exec(self):
+        # stand in for the user: add a window on the Windows tab, then OK
+        self._win_panel._openings.append(
+            {"id": "wA", "kind": "window", "wall": "face", "code": "2430",
+             "anchor": {"from": "center", "offset_in": 0.0},
+             "sill_in": d.dormer_sill_floor_in() + 36.0})
+        captured["tabs"] = [self._tabs.tabText(i) for i in range(self._tabs.count())]
+        self._result = dict(self.values)        # accept the parameter draft
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(DormerParametricDialog, "exec", _fake_exec)
+    assert d.open_parametric_dialog() is True
+    assert captured["tabs"] == ["Properties", "Windows"]
+    assert [o["code"] for o in d.openings] == ["2430"], "the window was written back"
 
 
 def test_a_sketched_dormer_still_opens_the_end_on_dialog(scene, monkeypatch):
