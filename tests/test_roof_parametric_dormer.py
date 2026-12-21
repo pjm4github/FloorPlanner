@@ -171,15 +171,39 @@ def test_a_cheek_elevation_locates_its_own_window(form):
     scene.addItem(d)
     floor = d.dormer_sill_floor_in()
     d.openings = [_win("cheek_left", floor=floor, off=0.0)]
-    el = d.side_elevation("left")
-    assert el is not None and el["kind"] == "cheek"
+    # the window shows on whichever VIEWER panel the plan puts cheek_left on --
+    # a gable and a shed label their cheeks from opposite ends, so the panel is
+    # resolved from the geometry, not the label (so the dialog matches the plan)
+    panel = "left" if d._dormer_cheek_for_view_side("left") == "cheek_left" else "right"
+    other = "right" if panel == "left" else "left"
+    el = d.side_elevation(panel)
+    assert el is not None and el["kind"] == "cheek" and el["wall"] == "cheek_left"
     assert len(el["windows"]) == 1
     w = el["windows"][0]
     assert 0.0 <= w["y_in"] <= el["depth_in"]        # along the cheek, face->back
     assert w["sill_in"] == pytest.approx(floor + 36.0)
-    # a FACE window does NOT appear on the cheek elevation
+    assert d.side_elevation(other)["windows"] == []  # not on the other cheek
+    # a FACE window does NOT appear on either cheek elevation
     d.openings = [_win("face", floor=floor)]
-    assert d.side_elevation("left")["windows"] == []
+    assert d.side_elevation(panel)["windows"] == []
+
+
+def test_a_gable_and_a_shed_map_cheeks_to_opposite_panels():
+    # the bug (Patrick 2026-12-20): a gable dormer's cheek window showed on the
+    # wrong dialog panel. The forms label their cheeks from opposite ends, so
+    # the panel must come from the plan geometry. At the same anchor/rotation a
+    # gable puts cheek_left on the RIGHT panel, a shed on the LEFT -- each so its
+    # dialog matches its own plan footprint.
+    scene = QGraphicsScene()
+    g = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("gable"), _host(scene),
+                                   DEFAULT_FLOOR)
+    scene.addItem(g)
+    scene2 = QGraphicsScene()
+    s = RoofItem.parametric_dormer(ANCHOR, 0.0, _params("shed"), _host(scene2),
+                                   DEFAULT_FLOOR)
+    scene2.addItem(s)
+    assert g._dormer_cheek_for_view_side("left") == "cheek_right"
+    assert s._dormer_cheek_for_view_side("left") == "cheek_left"
 
 
 def test_dormer_elevation_derived_routes_each_window_to_its_wall():

@@ -2505,6 +2505,42 @@ class RoofItem(QGraphicsItem):
         n = len(xs)
         return QPointF(sum(xs) / n, sum(ys) / n)
 
+    def _dormer_cheek_for_view_side(self, side):
+        """Which cheek wall -- 'cheek_left' or 'cheek_right' -- sits on the
+        VIEWER's `side` ('left'/'right') when the dormer's face is seen straight
+        on from outside. The dialog's three-panel elevation (left cheek | face |
+        right cheek) must match the plan, but the two forms label their cheeks
+        from OPPOSITE ends (a gable's `cheek_left` is the +normal end, a shed's
+        is the p1 end), so the left panel cannot just be `cheek_left`. Resolve it
+        from the actual plan geometry instead (Patrick 2026-12-20: a gable
+        dormer's cheek window showed on the wrong panel). Falls back to the
+        label when a wall is missing (a sunk gable)."""
+        face = self._dormer_wall_line_for("face")
+        cl = self._dormer_wall_line_for("cheek_left")
+        cr = self._dormer_wall_line_for("cheek_right")
+        if face is None or cl is None or cr is None:
+            return "cheek_left" if side == "left" else "cheek_right"
+        fa, fb = face
+        fmx, fmy = (fa.x() + fb.x()) / 2.0, (fa.y() + fb.y()) / 2.0
+        cen = self._dormer_centroid()
+        ox, oy = fmx - cen.x(), fmy - cen.y()          # outward face normal
+        # the viewer stands outside the face; in Qt (y DOWN) the viewer's LEFT
+        # hand points along (-oy, ox) -- a window on that side of the face mid
+        # belongs on the left panel.
+        lx, ly = -oy, ox
+
+        def _mid(line):
+            a, b = line
+            return (a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0
+
+        clm, crm = _mid(cl), _mid(cr)
+        cl_left = (clm[0] - fmx) * lx + (clm[1] - fmy) * ly
+        cr_left = (crm[0] - fmx) * lx + (crm[1] - fmy) * ly
+        left_wall = "cheek_left" if cl_left >= cr_left else "cheek_right"
+        if side == "left":
+            return left_wall
+        return "cheek_right" if left_wall == "cheek_left" else "cheek_left"
+
     def wall_window_span(self, opening):
         """ONE opening's `(a_pt, b_pt)` segment along the dormer wall its `wall`
         field names (face, cheek_left or cheek_right; missing == face), or None
@@ -2664,8 +2700,11 @@ class RoofItem(QGraphicsItem):
         """The CHEEK (side) wall of a dormer seen straight-on, to scale, with the
         dormer's own windows on it LOCATED -- the cheek twin of `gable_elevation`
         (Patrick 2026-12-20, so a window placed on a cheek shows in the dialog).
-        `side` is 'left'/'right' (cheek_left/cheek_right). A dict, or None when
-        this dormer has no such cheek (a sunk gable) or no host.
+        `side` is the VIEWER's panel side ('left'/'right'); the cheek wall it
+        shows is resolved from the plan so the panel matches the plan footprint
+        (`_dormer_cheek_for_view_side`), not the raw cheek_left/cheek_right
+        label. A dict, or None when this dormer has no such cheek (a sunk gable)
+        or no host.
 
         The outline comes from `dormer_geometry.side_profile` in its (y, z) frame:
         y runs ALONG the ridge from the face (0) to the back (depth), z is the
@@ -2679,7 +2718,10 @@ class RoofItem(QGraphicsItem):
         host = self.host
         if host is None or sip.isdeleted(host):
             return None
-        wall_key = "cheek_left" if side == "left" else "cheek_right"
+        wall_key = self._dormer_cheek_for_view_side(side)
+        # the geometry side (which span/slope drives the profile) follows the
+        # wall, not the panel: a gable's cheek_left keeps span_left.
+        geo_side = "left" if wall_key == "cheek_left" else "right"
         cheek = self._dormer_wall_line_for(wall_key)
         if cheek is None:
             return None                       # no cheek this side (a sunk gable)
@@ -2699,7 +2741,7 @@ class RoofItem(QGraphicsItem):
         st = _dg.normalize_state(self.dormer_params)
         ctx = self._dormer_param_context()
         z_face, slope = ctx.get("host_z_face_in"), ctx.get("host_slope")
-        profile = _dg.side_profile(st, side, z_face, slope)
+        profile = _dg.side_profile(st, geo_side, z_face, slope)
         floor = float(self.dormer_sill_floor_in())
         windows = []
         src = openings if openings is not None else (getattr(self, "openings", None) or [])
@@ -2722,7 +2764,8 @@ class RoofItem(QGraphicsItem):
                             "sill_in": sill, "head_in": sill + float(h),
                             "kind": "window", "code": o.get("code"),
                             "shape": o.get("shape", "rect")})
-        return {"kind": "cheek", "side": side, "profile": profile,
+        return {"kind": "cheek", "side": side, "geo_side": geo_side,
+                "wall": wall_key, "profile": profile,
                 "eaves_in": float(self.eaves_h_in), "ridge_in": float(self.ridge_h_in),
                 "dormer_floor_in": floor, "depth_in": float(st["depth_in"]),
                 "top_in": profile.get("top"),
@@ -2774,15 +2817,19 @@ class RoofItem(QGraphicsItem):
             "face_openings": _dg.face_openings(st, face_recs, None,
                                                (-width / 2.0, width / 2.0)),
             "ceiling_in": None, "sides": {}}
-        for side in _dg.SIDES:
+        for side in _dg.SIDES:                 # 'left' / 'right' = VIEWER panels
             el = self.side_elevation(side, openings=src)
             if el is None:
                 continue
             depth = float(el["depth_in"]) or 1.0
             recs = _recs(el["windows"])
+            # the opening judge (through-roof etc.) uses the GEOMETRY side the
+            # panel actually shows, which may differ from the panel side -- a
+            # gable's cheek_left is drawn on the right panel (0476 follow-up).
+            geo = el.get("geo_side", side)
             derived["sides"][side] = {
                 "profile": el["profile"], "wall": (0.0, depth),
-                "openings": _dg.side_openings(st, side, recs, None, (0.0, depth),
+                "openings": _dg.side_openings(st, geo, recs, None, (0.0, depth),
                                               z_face, slope)}
         return derived
 
