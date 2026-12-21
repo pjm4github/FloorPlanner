@@ -577,6 +577,50 @@ def test_the_shed_front_panel_shows_the_eave_overhang(scene):
     assert gend["eave_z"] is None and gend["roof_fill"] is False
 
 
+def _count_colour(img, want, tol=70):
+    """How many pixels roughly match `want` (r, g, b)."""
+    n = 0
+    for y in range(0, img.height(), 2):
+        for x in range(0, img.width(), 2):
+            c = img.pixelColor(x, y)
+            if (abs(c.red() - want[0]) < tol and abs(c.green() - want[1]) < tol
+                    and abs(c.blue() - want[2]) < tol):
+                n += 1
+    return n
+
+
+def test_a_gable_window_behind_the_roof_draws_a_red_hidden_line():
+    # Patrick 2026-12-20: a gable window whose top rises ABOVE the rakes is behind
+    # the dormer roof -- that part draws as a dashed RED hidden line, not a solid
+    # red error. The side roof is the SOLID outline. Rendered straight from a
+    # derived dict, independent of the furnishing/roof item path.
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QImage, QPainter
+    from floorplanner.parametric.dormer_view import DormerFaceView, _BAD
+    derived = {
+        "state": {"form": "gable", "symmetric": True},
+        "face_profile": {"wall": [(60.0, 0.0), (60.0, 125.0), (-60.0, 125.0),
+                                  (-60.0, 0.0)],
+                         "roof": [(72.0, 125.0), (0.0, 180.0), (-72.0, 125.0)],
+                         "peak": (0.0, 180.0)},
+        # a window entirely above the ridge -> wholly behind the roof
+        "face_openings": [{"x0": -20.0, "x1": 20.0, "sill_in": 190.0,
+                           "head_in": 210.0, "through_roof": True,
+                           "overlaps": False, "off_wall": False,
+                           "kind": "window", "code": "", "shape": "rect"}],
+        "face_wall": True, "sides": {},
+    }
+    view = DormerFaceView()
+    view.set_data(None, derived)
+    view.resize(600, 400)
+    img = QImage(view.size(), QImage.Format.Format_ARGB32)
+    img.fill(Qt.GlobalColor.white)
+    p = QPainter(img)
+    view.render(p)
+    p.end()
+    assert _count_colour(img, (_BAD.red(), _BAD.green(), _BAD.blue())) > 0
+
+
 # -- P5: the room/wall below the dormer, and the "nothing below" warning -----
 def _with_floor_below():
     """Register a storey 'L0' below DEFAULT_FLOOR; returns a restore callable
