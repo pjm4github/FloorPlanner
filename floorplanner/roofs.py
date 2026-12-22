@@ -2646,6 +2646,27 @@ class RoofItem(QGraphicsItem):
         idx = self._DORMER_WALL_INDEX.get(wall or "face", 0)
         return lines[idx] if idx < len(lines) else None
 
+    def _window_wall_line(self, opening):
+        """The plan base line a window band slides along, as `(v1_pt, v2_pt)`: a
+        dormer wall line, or (0484) a plain roof's gable END line -- from the
+        span_l eave corner (`from=v1`) to the span_r corner, so the drag's
+        from-v1 offset matches `roof_gable_window_span`'s frame. None when
+        absent (a hip end, or a dormer lacking that wall)."""
+        wall = opening.get("wall", "face")
+        if wall in ("gable_front", "gable_back"):
+            if self.is_dormer():
+                return None
+            end = self.roof_gable_end_for_wall(wall)
+            gable = list(getattr(self, "gable", [True, True]))
+            if not gable[end]:
+                return None
+            span_l, span_r = (float(v) for v in self._span_in)
+            _, _, nx, ny = self._axis()
+            ep = self._clipped_end(end)
+            return (QPointF(ep.x() + nx * span_l, ep.y() + ny * span_l),
+                    QPointF(ep.x() - nx * span_r, ep.y() - ny * span_r))
+        return self._dormer_wall_line_for(wall)
+
     def _dormer_centroid(self):
         """The dormer footprint's rough plan centre -- the mean of its standing
         walls' endpoints plus the ridge/high edge (`p1`, `p2`). Used to point a
@@ -2716,13 +2737,63 @@ class RoofItem(QGraphicsItem):
             return "Right cheek" if wall == left_view else "Left cheek"
         return "Left cheek" if wall == "cheek_left" else "Right cheek"
 
+    def roof_gable_window_span(self, opening):
+        """0484: ONE of a PLAIN roof's own gable-end windows (`gable_front`/
+        `gable_back`) as a plan `(a_pt, b_pt)` across the gable END line, or
+        None. The twin of `wall_window_span` for a roof's gable windows: the
+        window lies in the (vertical) gable plane, so in plan it is a thin band
+        across the end at the window's width, centred at the window's offset from
+        the ridge. The plan `DormerWindowItem` draws it and `fp3d` projects the
+        same span into the climbing gable wall. None for a dormer, a hip end, an
+        unparseable code, or a window wholly off the gable."""
+        wall = opening.get("wall")
+        if wall not in ("gable_front", "gable_back") or self.is_dormer():
+            return None
+        end = self.roof_gable_end_for_wall(wall)
+        gable = list(getattr(self, "gable", [True, True]))
+        if not gable[end]:
+            return None
+        try:
+            w, _h = parse_wwhh(opening["code"])
+        except (KeyError, ValueError, TypeError):
+            return None
+        span_l, span_r = (float(v) for v in self._span_in)
+        width = span_l + span_r
+        apex = span_l - width / 2.0
+        centre = self._gable_opening_centre(opening, width, float(w))
+        # the elevation frame: centre_in = apex - q for a perpendicular offset q
+        # along +n (the span_l side); the window's two edges clamp to the eaves,
+        # q in [-span_r, +span_l].
+        q_c = apex - centre
+        half = float(w) / 2.0
+        lo, hi = max(-span_r, q_c - half), min(span_l, q_c + half)
+        if hi - lo <= 1e-6:
+            return None
+        _, _, nx, ny = self._axis()
+        end_pt = self._clipped_end(end)
+        return (QPointF(end_pt.x() + nx * lo, end_pt.y() + ny * lo),
+                QPointF(end_pt.x() + nx * hi, end_pt.y() + ny * hi))
+
+    def _window_interior_point(self):
+        """A plan point INSIDE this roof, for the plan window band to step toward
+        (off the wall/end it sits on). The dormer centroid for a dormer; the
+        ridge midpoint for a plain roof (so a gable band steps in off the end)."""
+        if self.is_dormer():
+            return self._dormer_centroid()
+        return QPointF((self.p1.x() + self.p2.x()) / 2.0,
+                       (self.p1.y() + self.p2.y()) / 2.0)
+
     def wall_window_span(self, opening):
         """ONE opening's `(a_pt, b_pt)` segment along the dormer wall its `wall`
         field names (face, cheek_left or cheek_right; missing == face), or None
         when the dormer has no host or that wall, the code will not parse, or the
         window lands wholly off the wall. Generalises `face_window_span` to any
         of the dormer's three walls, so a cheek window draws on its cheek
-        (Patrick, 2026-12-20); the plan `DormerWindowItem` reads it per window."""
+        (Patrick, 2026-12-20); the plan `DormerWindowItem` reads it per window.
+        0484: a plain roof's gable window (`gable_front`/`gable_back`) delegates
+        to `roof_gable_window_span`, so the one plan item serves both."""
+        if (opening.get("wall") or "") in ("gable_front", "gable_back"):
+            return self.roof_gable_window_span(opening)
         host = self.host
         if host is None or sip.isdeleted(host):
             return None
@@ -3428,13 +3499,14 @@ class RoofItem(QGraphicsItem):
         """P5 §2: reconcile the dormer's `DormerWindowItem` children with its
         `openings` -- one hit-testable band per face window whose span is valid.
         Called from `rebuild()`, so the End-On dialog's `apply()` (which sets
-        `openings` then rebuilds) refreshes them. A no-op for a non-dormer."""
+        `openings` then rebuilds) refreshes them. 0484: also a PLAIN roof's own
+        gable windows (`wall_window_span` resolves either), so a roof gable
+        window shows the same blue plan band a dormer face window does."""
         want = {}
-        if self.is_dormer():
-            for o in (getattr(self, "openings", None) or []):
-                oid = o.get("id")
-                if oid is not None and self.wall_window_span(o) is not None:
-                    want[oid] = o
+        for o in (getattr(self, "openings", None) or []):
+            oid = o.get("id")
+            if oid is not None and self.wall_window_span(o) is not None:
+                want[oid] = o
         have = {it.opening_id: it for it in getattr(self, "windows", [])
                 if not sip.isdeleted(it)}
         for oid, it in have.items():
@@ -4804,7 +4876,11 @@ class DormerWindowItem(QGraphicsItem):
         self._dragging = False
         self._a = self._b = None            # the band ends, scene coords
         self._fa = self._fb = None          # the face ends (for the ties)
-        self.setToolTip("Dormer face window -- drag along the face to move it; "
+        # 0484: the same item serves a dormer face window and a plain roof's own
+        # gable window -- name it for what it is.
+        what = ("Dormer face window" if roof.is_dormer()
+                else "Roof gable window")
+        self.setToolTip(f"{what} -- drag along the end to move it; "
                         "double-click to edit its size and sill")
         self.sync_geometry()
 
@@ -4840,7 +4916,7 @@ class DormerWindowItem(QGraphicsItem):
         dx, dy = fb.x() - fa.x(), fb.y() - fa.y()
         ln = math.hypot(dx, dy) or 1.0
         nx, ny = -dy / ln, dx / ln
-        cen = self.roof._dormer_centroid()
+        cen = self.roof._window_interior_point()
         mx, my = (fa.x() + fb.x()) / 2.0, (fa.y() + fb.y()) / 2.0
         if nx * (cen.x() - mx) + ny * (cen.y() - my) < 0:
             nx, ny = -nx, -ny
@@ -4920,7 +4996,7 @@ class DormerWindowItem(QGraphicsItem):
             super().mouseMoveEvent(e)
             return
         o = self.opening()
-        line = self.roof._dormer_wall_line_for(o.get("wall", "face")) if o else None
+        line = self.roof._window_wall_line(o) if o else None
         if o is None or line is None:
             e.accept()
             return

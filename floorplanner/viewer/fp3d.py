@@ -1263,6 +1263,60 @@ def _face_openings(openings, length, z_base):
     return bands
 
 
+def _roof_gable_wall_cuts(lf, openings, z_base):
+    """0484: a PLAIN roof's own gable-end windows (`gable_front`/`gable_back`)
+    as `(fa, fb, (u0, u1, sill_z, head_z))` plan segments to cut into the gable
+    WALL that climbs to the rake -- the exact twin of a dormer face's
+    `face_cuts_out` (`_wall_under_roofs` climb-band voids). A gable window lives
+    in the vertical gable plane, so in plan it is a thin band across the END at
+    the window's width, centred at the window's offset from the ridge; its
+    sill/head are absolute (the roof's floor `z_base` + the sill/head). The
+    centre frame mirrors `roofs.RoofItem._gable_opening_centre`
+    (`centre_in = apex - q`, `q` the perpendicular offset along +n). Empty for a
+    hip end, an unparseable code, or a window wholly off the gable."""
+    out = []
+    gable = list(getattr(lf, "gable", [True, True]))
+    span_l, span_r = float(lf.span_in[0]), float(lf.span_in[1])
+    width = span_l + span_r
+    if width <= 1e-6:
+        return out
+    apex = span_l - width / 2.0
+    mk = 1 if getattr(lf, "marker_end", 1) else 0
+    _ux, _uy, nx, ny = lf._axis()
+    for o in openings or ():
+        wall = o.get("wall")
+        if wall not in ("gable_front", "gable_back"):
+            continue
+        end = mk if wall == "gable_front" else (1 - mk)
+        if end > 1 or not gable[end]:
+            continue
+        try:
+            w, h = parse_wwhh(o["code"])
+        except (KeyError, ValueError):
+            continue
+        anchor = o.get("anchor", {}) or {}
+        frm = anchor.get("from", "v1")
+        off = float(anchor.get("offset_in", 0.0))
+        if frm == "v2":
+            centre = width / 2.0 - off - w / 2.0
+        elif frm == "center":
+            centre = off
+        else:
+            centre = -width / 2.0 + off + w / 2.0
+        q_c = apex - centre
+        lo, hi = max(-span_r, q_c - w / 2.0), min(span_l, q_c + w / 2.0)
+        if hi - lo <= 1e-6:
+            continue                                   # off the gable
+        end_pt = lf._clipped_end(end)
+        fa = ROOFCLIP.Pt(end_pt.x() + nx * lo, end_pt.y() + ny * lo)
+        fb = ROOFCLIP.Pt(end_pt.x() + nx * hi, end_pt.y() + ny * hi)
+        sill = float(o.get("sill_in",
+                           0.0 if o.get("kind") != "window" else DEFAULT_SILL))
+        head = float(o.get("head_in", sill + h))
+        out.append((fa, fb, (lo, hi, z_base + sill, z_base + head)))
+    return out
+
+
 def _split_by_bands(s0, s1, u_of, bands):
     """Split station `[s0, s1]` (with `u_of(s)` linear) at every band edge
     inside it: `[(sa, sb, band_or_None), ...]` in order."""
@@ -4116,6 +4170,15 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                             for ring in rings:
                                 cantilever_floor_rings.append(
                                     [(c.x(), -c.y(), fz) for c in ring])
+                    else:
+                        # 0484: a PLAIN roof's own gable-end windows climb into
+                        # the gable WALL the same way a dormer's face openings do
+                        # -- project each into `wall_face_cuts`, so the wall loop
+                        # cuts it as a climb-band void in the gable triangle.
+                        gops = opens_of.get(rid, [])
+                        if gops:
+                            wall_face_cuts.extend(
+                                _roof_gable_wall_cuts(lf, gops, base(lid)))
             if every:
                 # 0174-report.md's own honestly-measured residual, closed
                 # here rather than in roofclip.py: the joining-end

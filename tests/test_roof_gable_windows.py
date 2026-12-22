@@ -113,6 +113,32 @@ def test_an_end_with_no_window_draws_a_bare_gable(scene):
     assert out["width_in"] > 0.0 and out["ridge_in"] > 0.0   # a drawable triangle
 
 
+# -- the plan band (0484): a gable window shows the dormer-style blue band --
+
+def test_a_gable_window_gets_a_plan_band_located_on_the_end(scene):
+    """0484: adding a gable window mints a plan window item (the blue band the
+    dormer face window uses), its span across the end at the window's width and
+    centred on the ridge for a centred window."""
+    rf = _gable(scene, span=(120.0, 120.0), marker_end=1)   # ridge p1(0,100)->p2(400,100)
+    rf.openings = [_win(wall="gable_front", frm="center", off=0.0,
+                        code="6040", sill=120.0)]            # 60 wide, centred
+    rf.rebuild()                                             # sync_windows runs
+    assert len(rf.windows) == 1                              # a band was minted
+    span = rf.roof_gable_window_span(rf.openings[0])
+    assert span is not None
+    (ax, ay), (bx, by) = (span[0].x(), span[0].y()), (span[1].x(), span[1].y())
+    # front = marker end 1 = p2 at (400, 100); the band runs across the end (n is
+    # +y here), centred on the ridge: y in [70, 130], both at x = 400
+    assert ax == pytest.approx(400.0) and bx == pytest.approx(400.0)
+    assert {round(ay), round(by)} == {70, 130}
+
+
+def test_a_hip_end_gable_window_has_no_plan_band(scene):
+    rf = _gable(scene)
+    rf.gable = [False, True]                                 # end 0 (back) is a hip
+    assert rf.roof_gable_window_span(_win(wall="gable_back")) is None
+
+
 # -- persistence: the windows round-trip through the document --------------
 
 @pytest.mark.io
