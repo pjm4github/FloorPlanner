@@ -79,19 +79,22 @@ def test_grips_hidden_until_the_roof_is_selected(scene):
 
 
 def test_a_plain_gable_shows_the_dormer_coloured_set(scene):
-    """0486 (Patrick 2026-12-22): the plain gable roof carries the dormer's
-    colours -- purple gable-end (face) knobs, green side-eave-overhang knobs,
-    orange gable-end-overhang knobs, the ridge -- and NOT the blue eave/span
-    knobs (the knee-wall analog he does not want)."""
+    """0486/0489 (Patrick 2026-12-22): the plain gable roof carries the dormer's
+    controls -- purple gable-end (face) knobs, YELLOW eave-side wall knobs
+    (control C, 0489), green side-eave-overhang knobs, orange gable-end-overhang
+    knobs, the ridge -- and NOT the blue frame knobs."""
     rf = _roof(scene)
     rf.setSelected(True)
     shown = {g.kind for g in rf.grips if g.isVisible()}
-    assert shown == {"ridge", "end_0", "end_1",
+    assert shown == {"ridge", "end_0", "end_1", "wall_l", "wall_r",
                      "soffit_l", "soffit_r", "end_oh_0", "end_oh_1"}
-    purple, green, orange = (
-        QColor(147, 51, 234), QColor(0, 150, 0), QColor(230, 120, 20))
+    purple, yellow, green, orange = (
+        QColor(147, 51, 234), QColor(201, 149, 0),
+        QColor(0, 150, 0), QColor(230, 120, 20))
     assert RoofGripItem._COLORS["end_0"] == purple
     assert RoofGripItem._COLORS["end_1"] == purple
+    assert RoofGripItem._COLORS["wall_l"] == yellow      # 0489: eave-wall knobs
+    assert RoofGripItem._COLORS["wall_r"] == yellow
     assert RoofGripItem._COLORS["soffit_l"] == green
     assert RoofGripItem._COLORS["soffit_r"] == green
     assert RoofGripItem._COLORS["end_oh_0"] == orange
@@ -112,7 +115,9 @@ def test_a_hip_end_hides_its_gable_wall_and_eave_knobs(scene):
     rf = _roof(scene, gable=[True, False])          # end 1 is a hip
     rf.setSelected(True)
     shown = {g.kind for g in rf.grips if g.isVisible()}
-    assert shown == {"ridge", "end_0", "end_oh_0", "soffit_l", "soffit_r"}
+    # the eave-side wall knobs (0489) are per-SIDE, not per-end, so they stay
+    assert shown == {"ridge", "end_0", "end_oh_0",
+                     "wall_l", "wall_r", "soffit_l", "soffit_r"}
     assert "end_1" not in shown and "end_oh_1" not in shown
 
 
@@ -197,6 +202,62 @@ def test_a_gable_face_over_a_house_wall_reads_backed_at_its_width(scene):
     b1 = QPointF(e1.x() - nx * 100, e1.y() - ny * 100)
     assert rf._wall_line_backing(a1, b1) is None
     assert DORMER_WALL_MANUAL != DORMER_WALL_AUTO       # the two colours differ
+
+
+def test_dragging_the_eave_wall_knob_snaps_onto_a_parallel_house_wall(scene):
+    """0489: the yellow eave-side wall knob (wall_l/wall_r -> drag_wall) SNAPS the
+    wall onto a same-floor house wall that runs PARALLEL to the ridge under the
+    roof -- dragging near the wall at y=90 lands wall_span exactly on it; a drag
+    far from any wall keeps its plain grid snap."""
+    from floorplanner.walls import WallItem
+    rf = RoofItem(QPointF(0, 0), QPointF(240, 0), span_in=96.0, overhang_in=12.0)
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    wall = WallItem(QPointF(0, 90), QPointF(240, 90), "exterior")   # parallel, +n side
+    wall.floor = DEFAULT_FLOOR
+    scene.addItem(wall)
+    rf.drag_wall(0, QPointF(120.0, 93.0))            # near the wall at y=90
+    assert rf.wall_span_in[0] == pytest.approx(90.0, abs=1e-6)      # snapped onto it
+    rf.drag_wall(0, QPointF(120.0, 48.0))            # far from any wall
+    assert rf.wall_span_in[0] == pytest.approx(48.0, abs=1e-6)      # grid snap stands
+
+
+def test_an_eave_wall_over_a_house_wall_reads_backed(scene):
+    """0489: a plain gable's eave-side wall line reads BACKED (violet in paint)
+    when a parallel house wall sits under it, unbacked (teal) when it floats.
+    `_plain_gable_wall_lines` yields the four walls; `_wall_line_aligned` (what
+    paint calls) colours each."""
+    from floorplanner.walls import WallItem
+    rf = RoofItem(QPointF(0, 0), QPointF(240, 0), span_in=96.0, overhang_in=0.0)
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    w = WallItem(QPointF(0, 96), QPointF(240, 96), "exterior")      # under the +n eave
+    w.floor = DEFAULT_FLOOR
+    scene.addItem(w)
+    lines = rf._plain_gable_wall_lines()
+    backed = [rf._wall_line_aligned(a, b) for a, b in lines]
+    assert any(bk is w for bk in backed)             # the +n eave wall is backed
+    assert any(bk is None for bk in backed)          # the -n eave wall floats (teal)
+
+
+def test_a_fragmented_or_short_house_wall_still_backs_the_roof_wall(scene):
+    """0489 (Patrick 2026-12-22): a real house side is many wall segments broken
+    by doorways, so no single one spans the roof's eave/gable wall end-to-end.
+    The strict `_wall_line_backing` (both ends in ONE wall) misses that -- the
+    lenient `_wall_line_aligned` catches it: a wall that runs PART-WAY under the
+    line, or a touch past its end, still turns it violet. This is the bug Patrick
+    hit: a gable face that snapped to the wall below but stayed teal."""
+    from floorplanner.walls import WallItem
+    rf = RoofItem(QPointF(0, 0), QPointF(240, 0), span_in=96.0, overhang_in=0.0)
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    # a SHORT wall covering only the middle third of the +n eave line (y=96)
+    w = WallItem(QPointF(80, 96), QPointF(160, 96), "exterior")
+    w.floor = DEFAULT_FLOOR
+    scene.addItem(w)
+    eave_plus = rf._plain_gable_wall_lines()[0]      # (0,96)-(240,96)
+    assert rf._wall_line_backing(*eave_plus) is None   # strict: neither end inside
+    assert rf._wall_line_aligned(*eave_plus) is w      # lenient: overlaps -> violet
 
 
 def test_dragging_the_gable_knob_snaps_onto_a_perpendicular_house_wall(scene):

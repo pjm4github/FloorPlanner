@@ -2242,6 +2242,8 @@ class RoofItem(QGraphicsItem):
             return
         reach = self._perp_of(scene_pt)
         reach = reach if side == 0 else -reach
+        if self._is_plain_gable():
+            reach = self._snap_wall_span(reach, side)   # 0489: anchor to the wall
         walls = self.wall_span_in
         walls[side] = max(1.0, reach)
         dv = self._face_valley_perp(side)        # the roof line is the limit
@@ -2402,6 +2404,66 @@ class RoofItem(QGraphicsItem):
             if d <= tol and (best_d is None or d < best_d):
                 best, best_d = wu, d
         return best
+
+    def _snap_wall_span(self, reach, side):
+        """0489: SNAP a plain gable's dragged EAVE-side wall offset `reach` (a
+        positive distance from the ridge) onto a same-floor house WALL that runs
+        PARALLEL to the ridge under the roof's length -- so the yellow wall knob
+        clicks onto the long wall it sits on and the wall reads violet
+        (`_wall_line_backing`, `paint`). Nearest within its half-thickness + 6in
+        wins; none in range leaves `reach` untouched (the grid snap stands). A
+        plain roof never mints walls (Patrick 2026-12-22): teal just means not
+        yet on a wall. Auto `dormer` walls and other floors do not pull."""
+        sc = self.scene()
+        if sc is None:
+            return reach
+        ux, uy, nx, ny = self._axis()
+        sign = 1.0 if side == 0 else -1.0
+        target = reach * sign                       # this wall's SIGNED n-offset
+        o_n = self.p1.x() * nx + self.p1.y() * ny   # the ridge's own n (origin)
+        u0 = self.p1.x() * ux + self.p1.y() * uy
+        u1 = self.p2.x() * ux + self.p2.y() * uy
+        ulo, uhi = (u0, u1) if u0 <= u1 else (u1, u0)
+        best, best_d = reach, None
+        for w in sc.items():
+            if (not isinstance(w, WallItem) or w.floor != self.floor
+                    or getattr(w, "wall_type", None) == "dormer"):
+                continue
+            dx, dy = w.p2.x() - w.p1.x(), w.p2.y() - w.p1.y()
+            ln = math.hypot(dx, dy)
+            if ln < 1e-6 or abs((dx * nx + dy * ny) / ln) > 0.26:
+                continue                            # not within ~15deg of the ridge
+            mx, my = (w.p1.x() + w.p2.x()) / 2.0, (w.p1.y() + w.p2.y()) / 2.0
+            wu = mx * ux + my * uy
+            if not (ulo - 6.0 <= wu <= uhi + 6.0):
+                continue                            # not under the roof's length
+            wn = (mx * nx + my * ny) - o_n          # the wall's signed n-offset
+            tol = float(getattr(w, "thickness_in", EXTERIOR_T)) / 2.0 + 6.0
+            d = abs(wn - target)
+            if d <= tol and (best_d is None or d < best_d):
+                best, best_d = abs(wn), d
+        return best
+
+    def _plain_gable_wall_lines(self):
+        """0489: the plan lines of a plain gable roof's bearing WALLS, at the
+        WALL line (`wall_span_in`): the two long EAVE-side walls (parallel to the
+        ridge, end to end) and the gable-end walls (across the ridge, on each
+        UNCLIPPED gable end). `paint` colours each violet where a house wall
+        stands under it (`_wall_line_backing`) and teal where it floats; the
+        yellow wall knobs snap the eave sides onto those walls, the purple
+        gable-end knobs snap the ends."""
+        _, _, nx, ny = self._axis()
+        wsl, wsr = self.wall_span_in
+        e0, e1 = self._clipped_end(0), self._clipped_end(1)
+        lL = (QPointF(e0.x() + nx * wsl, e0.y() + ny * wsl),
+              QPointF(e1.x() + nx * wsl, e1.y() + ny * wsl))   # +n eave wall
+        rL = (QPointF(e0.x() - nx * wsr, e0.y() - ny * wsr),
+              QPointF(e1.x() - nx * wsr, e1.y() - ny * wsr))   # -n eave wall
+        lines = [lL, rL]
+        for e, pair in ((0, (lL[0], rL[0])), (1, (lL[1], rL[1]))):
+            if not self.end_clip[e] and self.gable[e]:
+                lines.append(pair)                             # the gable-end wall
+        return lines
 
     def drag_end(self, end: int, scene_pt: QPointF):
         """Gable-end grip: move that ridge endpoint ALONG the ridge axis so
@@ -2696,6 +2758,52 @@ class RoofItem(QGraphicsItem):
         can carry openings -- rather than one the dormer mints itself? Drives the
         auto (teal) vs manual (violet) colouring of a SELECTED dormer's walls."""
         return self._wall_line_backing(a, b) is not None
+
+    def _wall_line_aligned(self, a, b):
+        """0489: the house `WallItem` a PLAIN ROOF's bearing-wall line `(a, b)`
+        sits on -- parallel to it (within ~15deg), within the wall's half-thickness
+        + 3in PERPENDICULAR, and OVERLAPPING it along its length -- or `None`.
+
+        Unlike `_wall_line_backing` (both ends inside ONE wall, for a dormer's one
+        short hand-drawn wall), this reads a wall that only PARTLY underlies the
+        line and tracks what the SNAP does: a real house side is many wall
+        segments broken by doorways and rooms, and a roof's eave or gable wall
+        runs the whole side, so no single segment ever contains both ends. The
+        line turns violet wherever a house wall runs under it -- short, broken, or
+        running a little past -- and teal where none does. Same floor; auto
+        `dormer` walls skip. Returns the nearest-parallel overlapping wall (its
+        thickness sets the band width)."""
+        sc = self.scene()
+        if sc is None:
+            return None
+        ax, ay = a.x(), a.y()
+        dx, dy = b.x() - ax, b.y() - ay
+        ln = math.hypot(dx, dy)
+        if ln < 1e-6:
+            return None
+        ux, uy = dx / ln, dy / ln              # the roof line's unit direction
+        nx, ny = -uy, ux                       # and its normal
+        best, best_gap = None, None
+        for w in sc.items():
+            if (not isinstance(w, WallItem) or w.floor != self.floor
+                    or getattr(w, "wall_type", None) == "dormer"):
+                continue
+            wx1, wy1, wx2, wy2 = w.p1.x(), w.p1.y(), w.p2.x(), w.p2.y()
+            wdx, wdy = wx2 - wx1, wy2 - wy1
+            wl = math.hypot(wdx, wdy)
+            if wl < 1e-6 or abs((wdx * ux + wdy * uy) / wl) < 0.966:
+                continue                       # not parallel within ~15deg
+            gap = (abs((wx1 - ax) * nx + (wy1 - ay) * ny)
+                   + abs((wx2 - ax) * nx + (wy2 - ay) * ny)) / 2.0
+            if gap > float(getattr(w, "thickness_in", EXTERIOR_T)) / 2.0 + 3.0:
+                continue                       # not on the same line
+            t1 = (wx1 - ax) * ux + (wy1 - ay) * uy
+            t2 = (wx2 - ax) * ux + (wy2 - ay) * uy
+            if min(ln, max(t1, t2)) - max(0.0, min(t1, t2)) <= 0.0:
+                continue                       # no overlap along the line
+            if best is None or gap < best_gap:
+                best, best_gap = w, gap
+        return best
 
     def dormer_face_window_spans(self):
         """Phase C (0291): each of the dormer's own face windows as a
@@ -4194,22 +4302,15 @@ class RoofItem(QGraphicsItem):
             for p, q in trace:
                 painter.drawLine(p, q)
         if self.isSelected() and not ghost and self._is_plain_gable():
-            # 0486/0488: the gable-end FACE -- the gable WALL line the purple knob
-            # moves, across each unclipped GABLE end -- coloured LIKE A DORMER's
-            # wall (Patrick 2026-12-22): VIOLET (manual) where a house wall stands
-            # under it (it overlaps / snaps to that wall and draws at its width),
-            # TEAL (auto) where the roof mints it itself. A band, one fill each, so
-            # it reads at a glance -- the 0486 version was a thin line, always
-            # purple, which ignored the wall below.
-            _, _, nx, ny = self._axis()
-            sl, sr = self._span_in[0], self._span_in[1]
-            for e in (0, 1):
-                if self.end_clip[e] or not self.gable[e]:
-                    continue
-                w = self._clipped_end(e)
-                a = QPointF(w.x() + nx * sl, w.y() + ny * sl)
-                b = QPointF(w.x() - nx * sr, w.y() - ny * sr)
-                backing = self._wall_line_backing(a, b)
+            # 0486/0488/0489: the plain gable's bearing WALLS -- the two long
+            # EAVE-side walls and the gable-end faces, all at the WALL line
+            # (`wall_span_in`) -- coloured LIKE A DORMER (Patrick 2026-12-22):
+            # VIOLET where a same-floor house wall stands under it (the knob
+            # snapped onto that wall) and TEAL where it floats. A plain roof never
+            # mints walls, so teal just means "not yet anchored". Each a
+            # full-thickness band at the backing wall's width (else EXTERIOR_T).
+            for a, b in self._plain_gable_wall_lines():
+                backing = self._wall_line_aligned(a, b)
                 col = DORMER_WALL_MANUAL if backing is not None else DORMER_WALL_AUTO
                 half = (float(getattr(backing, "thickness_in", EXTERIOR_T)) / 2.0
                         if backing is not None else EXTERIOR_T / 2.0)
@@ -4583,6 +4684,7 @@ class RoofGripItem(QGraphicsItem):
     # gable-end-overhang knobs. NOT the blue eave/span knobs (the knee-wall
     # analog Patrick does not want) -- span stays a dialog field.
     PLAIN_GABLE_KINDS = ("ridge", "end_0", "end_1",
+                         "wall_l", "wall_r",
                          "soffit_l", "soffit_r", "end_oh_0", "end_oh_1")
     # the Build-Dormer controls -- shown only on a selected DORMER, beside the
     # five universal grips above (the two side walls, the two side eaves, the
@@ -4603,8 +4705,10 @@ class RoofGripItem(QGraphicsItem):
         "end_1": "Gable end wall -- drag along the ridge to move it (lengthen "
                  "or shorten the roof); hidden when this end is clipped",
         "ridge": "Ridge -- drag sideways between the eaves",
-        "wall_l": "Side wall -- drag to set this side's span",
-        "wall_r": "Side wall -- drag to set this side's span",
+        "wall_l": "Side wall -- drag to set this side's span; snaps onto the "
+                  "house wall below (violet when snapped, teal when floating)",
+        "wall_r": "Side wall -- drag to set this side's span; snaps onto the "
+                  "house wall below (violet when snapped, teal when floating)",
         "soffit_l": "Side eave -- drag to set this side's overhang",
         "soffit_r": "Side eave -- drag to set this side's overhang",
         "setback": "Gable face -- drag along the roof to set the setback",
@@ -4650,6 +4754,9 @@ class RoofGripItem(QGraphicsItem):
 
     def sync_position(self):
         self.prepareGeometryChange()
+        if self.kind in ("wall_l", "wall_r") and self.roof._is_plain_gable():
+            self.setPos(self._eave_wall_pos())   # 0489: plain-gable eave wall
+            return
         if self.kind in RoofGripItem.DORMER_KINDS:
             self.setPos(self._dormer_pos())
             return
@@ -4674,6 +4781,21 @@ class RoofGripItem(QGraphicsItem):
             mx += ux * GRIP_END_OFFSET_IN * sign
             my += uy * GRIP_END_OFFSET_IN * sign
         self.setPos(QPointF(mx, my))
+
+    def _eave_wall_pos(self) -> QPointF:
+        """0489: a plain gable roof's YELLOW eave-side WALL knob (control C). It
+        sits ON the wall line (`wall_span_in`) a third of the way along the ridge
+        -- clear of the green soffit knob (0.68 along) and the gable-end knobs at
+        the ridge ends. Dragging it runs `drag_wall`, which snaps the wall onto
+        the house wall below (`_snap_wall_span`)."""
+        r = self.roof
+        _, _, nx, ny = r._axis()
+        s = 0 if self.kind == "wall_l" else 1
+        sign = 1.0 if s == 0 else -1.0
+        wall = r.wall_span_in[s]
+        ax = r.p1.x() + (r.p2.x() - r.p1.x()) * 0.32
+        ay = r.p1.y() + (r.p2.y() - r.p1.y()) * 0.32
+        return QPointF(ax + sign * nx * wall, ay + sign * ny * wall)
 
     def _gable_wall_pos(self) -> QPointF:
         """0486: a plain gable roof's PURPLE gable-WALL knob. It sits ON the
