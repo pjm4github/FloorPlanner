@@ -115,6 +115,28 @@ def test_the_clip_survives_save_and_load(scene):
     assert _xmax(a2) == pytest.approx(340.0, abs=1.0)     # restored from the record
 
 
+# -- the purple gable-end knob is hidden on a clipped end (0485) -----------
+
+@pytest.mark.gui
+def test_the_gable_end_knob_is_purple_and_hidden_when_clipped(scene):
+    from PyQt6.QtGui import QColor
+    a, _b = _cross(scene)
+    a.setSelected(True)
+
+    def grip(kind):
+        return next(g for g in a.grips if g.kind == kind)
+
+    purple = QColor(147, 51, 234)
+    assert grip("end_0")._COLORS["end_0"] == purple     # the gable-end knob
+    assert grip("end_1")._COLORS["end_1"] == purple
+    assert grip("end_0").isVisible() and grip("end_1").isVisible()
+    a.set_end_clip(1, True)                              # clip the front (end 1)
+    assert grip("end_0").isVisible()                    # the unclipped end keeps it
+    assert not grip("end_1").isVisible()                # the clipped end's knob hides
+    a.set_end_clip(1, False)
+    assert grip("end_1").isVisible()                    # back when un-clipped
+
+
 # -- the Windows tab carries the toggle and previews the junction ----------
 
 @pytest.mark.gui

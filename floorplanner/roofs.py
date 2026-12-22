@@ -2068,6 +2068,8 @@ class RoofItem(QGraphicsItem):
             marker.sync_position()
         for g in getattr(self, "grips", ()):
             g.sync_position()
+        if getattr(self, "grips", None):      # 0485: a clip toggle hides/shows
+            self._refresh_grip_visibility()   # the purple gable-end knob live
         if hasattr(self, "windows"):          # P5 §2: keep the face windows in step
             self.sync_windows()
         if hasattr(self, "_wall_tips"):       # 0456: the dormer-wall hover tips
@@ -2106,6 +2108,28 @@ class RoofItem(QGraphicsItem):
         selected, since the whole rectangle shows then."""
         return [] if self.isSelected() else list(self._seams)
 
+    def _refresh_grip_visibility(self, selected=None):
+        """Show/hide this roof's grips for the current selection and state. A
+        DORMER shows its own A-G controls (the dormer kinds plus the ridge, G)
+        and NOT the universal eave/end grips -- those duplicated the frame and
+        walls as extra blue knobs; a plain roof shows the universal five. 0485:
+        a plain roof's purple gable-end knob (`end_0`/`end_1`) is hidden on a
+        CLIPPED end -- that end's position is fixed by the cut, so only an
+        UNCLIPPED end carries the control. Called on selection and from
+        `rebuild`, so a clip toggle updates the knobs live."""
+        if selected is None:
+            selected = self.isSelected()
+        dormer = self.is_dormer()
+        for g in getattr(self, "grips", ()):
+            if dormer:
+                vis = g.kind in RoofGripItem.DORMER_KINDS or g.kind == "ridge"
+            else:
+                vis = g.kind in RoofGripItem.KINDS
+                if g.kind in ("end_0", "end_1") and self.end_clip[
+                        0 if g.kind == "end_0" else 1]:
+                    vis = False
+            g.setVisible(bool(selected) and vis)
+
     def itemChange(self, change, value):
         if change == QGraphicsItem.GraphicsItemChange.ItemSelectedHasChanged:
             # the grips exist only for a selected roof. A DORMER shows its own
@@ -2113,13 +2137,7 @@ class RoofItem(QGraphicsItem):
             # NOT the universal eave/end grips -- those duplicated the frame
             # and walls as extra blue knobs; a plain roof shows the universal
             # five and none of the dormer controls.
-            dormer = self.is_dormer()
-            for g in getattr(self, "grips", ()):
-                if dormer:
-                    vis = g.kind in RoofGripItem.DORMER_KINDS or g.kind == "ridge"
-                else:
-                    vis = g.kind in RoofGripItem.KINDS
-                g.setVisible(bool(value) and vis)
+            self._refresh_grip_visibility(bool(value))
             # 0456: the dormer-wall hover tips show only while selected (as the
             # colours do) -- toggle them with the selection
             if hasattr(self, "_wall_tips"):
@@ -4435,8 +4453,10 @@ class RoofGripItem(QGraphicsItem):
     _TIPS = {
         "eave_l": "Eave edge -- drag to change this side's span",
         "eave_r": "Eave edge -- drag to change this side's span",
-        "end_0": "Roof end -- drag along the ridge to lengthen or shorten",
-        "end_1": "Roof end -- drag along the ridge to lengthen or shorten",
+        "end_0": "Gable end wall -- drag along the ridge to move it (lengthen "
+                 "or shorten the roof); hidden when this end is clipped",
+        "end_1": "Gable end wall -- drag along the ridge to move it (lengthen "
+                 "or shorten the roof); hidden when this end is clipped",
         "ridge": "Ridge -- drag sideways between the eaves",
         "wall_l": "Side wall -- drag to set this side's span",
         "wall_r": "Side wall -- drag to set this side's span",
@@ -4458,6 +4478,9 @@ class RoofGripItem(QGraphicsItem):
         "face_eave": QColor(230, 120, 20),                            # F front eave
         "box_top": QColor(0, 120, 215),                               # B frame
         "box_l": QColor(0, 120, 215), "box_r": QColor(0, 120, 215),   # B frame
+        # 0485: the gable-end-wall knob is PURPLE (like the dormer face), and
+        # shown only on an UNCLIPPED end (a clipped end's position is the cut)
+        "end_0": QColor(147, 51, 234), "end_1": QColor(147, 51, 234),
     }
 
     def __init__(self, roof, kind: str):
