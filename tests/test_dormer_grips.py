@@ -48,11 +48,18 @@ def _grip(rf, kind):
 
 
 # -- visibility -------------------------------------------------------------
-def test_a_plain_roof_never_shows_the_dormer_grips(scene):
+def test_a_plain_roof_never_shows_the_dormer_only_grips(scene):
+    # 0486: a plain GABLE roof shows the dormer-COLOURED set -- including the
+    # green side-eave-overhang knobs, which reuse the soffit grips -- but
+    # never the dormer-ONLY controls (the walls, the setback, the frame box,
+    # the single face eave), which only make sense with a host.
     host = _host(scene)
     host.setSelected(True)
     vis = {g.kind for g in host.grips if g.isVisible()}
-    assert vis == set(RoofGripItem.KINDS)
+    assert vis == set(RoofGripItem.PLAIN_GABLE_KINDS)
+    dormer_only = {"wall_l", "wall_r", "setback", "face_eave",
+                   "box_top", "box_l", "box_r"}
+    assert not (vis & dormer_only)
 
 
 def test_a_selected_dormer_shows_its_a_g_controls_only(scene):

@@ -1494,7 +1494,8 @@ class RoofItem(QGraphicsItem):
         self.marker = RoofEndMarkerItem(self)
         # R4c (0154-ruling.md sec3): five grips, shown only while selected
         self.grips = [RoofGripItem(self, kind) for kind
-                      in RoofGripItem.KINDS + RoofGripItem.DORMER_KINDS]
+                      in RoofGripItem.KINDS + RoofGripItem.DORMER_KINDS
+                      + RoofGripItem.GABLE_OVERHANG_KINDS]
         # P5 §2: a dormer's face windows as hit-testable plan items, kept in
         # step with `openings` by `sync_windows()` (called from `rebuild`).
         self.windows = []
@@ -1651,6 +1652,12 @@ class RoofItem(QGraphicsItem):
     def is_dormer(self) -> bool:
         host = self.host
         return host is not None and not sip.isdeleted(host)
+
+    def _is_plain_gable(self) -> bool:
+        """0486: a plain GABLE roof (not a dormer, not a shed) -- the one that
+        carries the dormer-coloured control set: purple gable-WALL knobs, green
+        side-eave-overhang knobs, orange gable-end-overhang knobs."""
+        return not self.is_dormer() and getattr(self, "form", "gable") != "shed"
 
     def dormers(self):
         """The dormers standing on THIS roof, live in its scene."""
@@ -2112,18 +2119,33 @@ class RoofItem(QGraphicsItem):
         """Show/hide this roof's grips for the current selection and state. A
         DORMER shows its own A-G controls (the dormer kinds plus the ridge, G)
         and NOT the universal eave/end grips -- those duplicated the frame and
-        walls as extra blue knobs; a plain roof shows the universal five. 0485:
-        a plain roof's purple gable-end knob (`end_0`/`end_1`) is hidden on a
-        CLIPPED end -- that end's position is fixed by the cut, so only an
-        UNCLIPPED end carries the control. Called on selection and from
-        `rebuild`, so a clip toggle updates the knobs live."""
+        walls as extra blue knobs. 0486: a plain GABLE roof shows the
+        dormer-coloured set Patrick asked for -- the ridge, the two PURPLE
+        gable-end (face) knobs, the two GREEN side-eave-overhang knobs (the
+        dormer soffit grips reused) and the two ORANGE gable-end-overhang knobs
+        -- and NOT the blue eave/span knobs (the knee-wall analog he does not
+        want). A plain SHED keeps the universal five. 0485: a plain roof's
+        purple gable-end knob (`end_0`/`end_1`) is hidden on a CLIPPED end --
+        that end's position is fixed by the cut, so only an UNCLIPPED end
+        carries the control. Called on selection and from `rebuild`, so a clip
+        toggle updates the knobs live."""
         if selected is None:
             selected = self.isSelected()
         dormer = self.is_dormer()
+        gable = self._is_plain_gable()
+        # the plain-gable purple (wall) and orange (eave-overhang) knobs are
+        # per-END: shown on a GABLE end that is not clipped (a hip end has no
+        # gable wall; a clipped end's position is the cut, 0485).
+        per_end = {"end_0": 0, "end_1": 1, "end_oh_0": 0, "end_oh_1": 1}
         for g in getattr(self, "grips", ()):
             if dormer:
                 vis = g.kind in RoofGripItem.DORMER_KINDS or g.kind == "ridge"
-            else:
+            elif gable:
+                vis = g.kind in RoofGripItem.PLAIN_GABLE_KINDS
+                e = per_end.get(g.kind)
+                if e is not None and (self.end_clip[e] or not self.gable[e]):
+                    vis = False
+            else:                                   # a plain shed: the old five
                 vis = g.kind in RoofGripItem.KINDS
                 if g.kind in ("end_0", "end_1") and self.end_clip[
                         0 if g.kind == "end_0" else 1]:
@@ -2306,6 +2328,47 @@ class RoofItem(QGraphicsItem):
         eos[0] = max(0.0, face_u - cursor_u)
         self.end_overhang_in = eos
         self.rebuild()
+
+    def drag_end_overhang(self, end: int, scene_pt: QPointF):
+        """0486: a plain gable roof's gable-END (rake) eave overhang (orange).
+        Set `end_overhang_in[end]` from how far the cursor projects, along the
+        ridge axis, PAST that end -- how far the roof overhangs the gable wall.
+        End 0 (`p1`) overhangs in the -u sense, end 1 (`p2`) in +u. This is the
+        two-ended twin of `drag_face_eave` (the dormer's single face overhang),
+        kept separate so the dormer's clamp rules are untouched."""
+        ux, uy, _, _ = self._axis()
+        cursor_u = wall_snap_len(scene_pt.x() * ux + scene_pt.y() * uy)
+        end_pt = self.p1 if end == 0 else self.p2
+        end_u = end_pt.x() * ux + end_pt.y() * uy
+        sign = -1.0 if end == 0 else 1.0
+        eos = list(self._end_overhang_in)
+        eos[end] = max(0.0, (cursor_u - end_u) * sign)
+        self.end_overhang_in = eos
+        self.rebuild()
+
+    def drag_gable_end(self, end: int, scene_pt: QPointF):
+        """0486: a plain gable roof's PURPLE gable-WALL grip. Move that ridge
+        endpoint (the gable WALL itself) along the ridge to the cursor; the
+        gable-end overhang (`end_overhang_in`) rides along, so the orange eave
+        knob keeps its distance and the wall can never pass its own eave. The
+        ridge keeps at least `MIN_RIDGE_LEN_IN`. Unlike `drag_end` (which lands
+        the EAVE line and lets the wall follow inboard, and which a shed still
+        uses), this moves the WALL directly -- wall and eave are two separate
+        plain-gable controls."""
+        ux, uy, _, _ = self._axis()
+        target = wall_snap_len(scene_pt.x() * ux + scene_pt.y() * uy)
+        p1u = self.p1.x() * ux + self.p1.y() * uy
+        p2u = self.p2.x() * ux + self.p2.y() * uy
+        if end == 0:
+            target = min(target, p2u - MIN_RIDGE_LEN_IN)
+            d = target - p1u
+            self.set_ridge(QPointF(self.p1.x() + ux * d, self.p1.y() + uy * d),
+                           self.p2)
+        else:
+            target = max(target, p1u + MIN_RIDGE_LEN_IN)
+            d = target - p2u
+            self.set_ridge(self.p1,
+                           QPointF(self.p2.x() + ux * d, self.p2.y() + uy * d))
 
     def drag_end(self, end: int, scene_pt: QPointF):
         """Gable-end grip: move that ridge endpoint ALONG the ridge axis so
@@ -4091,6 +4154,23 @@ class RoofItem(QGraphicsItem):
             painter.setPen(QPen(trace_ink, 1.6, Qt.PenStyle.DashLine))
             for p, q in trace:
                 painter.drawLine(p, q)
+        if self.isSelected() and not ghost and self._is_plain_gable():
+            # 0486: the PURPLE gable-end FACE -- the gable WALL line the purple
+            # knob moves -- drawn across each unclipped GABLE end (at the
+            # eaves-start, span wide; the overhang reaches past it to the orange
+            # eave). Patrick 2026-12-22: "when the purple is moved it should draw
+            # the purple gable end face when the roof is selected."
+            _, _, nx, ny = self._axis()
+            face_pen = QPen(QColor(147, 51, 234), 2.4, Qt.PenStyle.SolidLine)
+            face_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(face_pen)
+            sl, sr = self._span_in[0], self._span_in[1]
+            for e in (0, 1):
+                if self.end_clip[e] or not self.gable[e]:
+                    continue
+                w = self._clipped_end(e)
+                painter.drawLine(QPointF(w.x() + nx * sl, w.y() + ny * sl),
+                                 QPointF(w.x() - nx * sr, w.y() - ny * sr))
         if self.isSelected():
             # Patrick's own check of R4b: the selection must hug the roof
             # -- the eave rectangle, oriented with the ridge -- not the
@@ -4439,6 +4519,17 @@ class RoofGripItem(QGraphicsItem):
     every other drag. Hit region view-scaled, same as the marker."""
 
     KINDS = ("eave_l", "eave_r", "end_0", "end_1", "ridge")
+    # 0486: the two per-END rake-overhang knobs (gable-end eave overhang), orange
+    # like the dormer face eave. A plain GABLE roof shows the dormer-coloured set
+    # below instead of the blue eave/span knobs (Patrick 2026-12-22).
+    GABLE_OVERHANG_KINDS = ("end_oh_0", "end_oh_1")
+    # a plain GABLE roof's knobs: the ridge, the two purple gable-end (face)
+    # knobs, the two GREEN side-eave-overhang knobs (reusing the dormer soffit
+    # grips, whose drag/position already read span+overhang), and the two ORANGE
+    # gable-end-overhang knobs. NOT the blue eave/span knobs (the knee-wall
+    # analog Patrick does not want) -- span stays a dialog field.
+    PLAIN_GABLE_KINDS = ("ridge", "end_0", "end_1",
+                         "soffit_l", "soffit_r", "end_oh_0", "end_oh_1")
     # the Build-Dormer controls -- shown only on a selected DORMER, beside the
     # five universal grips above (the two side walls, the two side eaves, the
     # gable-face setback, the face eave, the frame box). The old "apex" knob (a
@@ -4467,6 +4558,10 @@ class RoofGripItem(QGraphicsItem):
         "box_top": "Grow the dormer up or down the roof (keeps the pitch)",
         "box_l": "Frame edge -- drag in to clip this side's roof line",
         "box_r": "Frame edge -- drag in to clip this side's roof line",
+        "end_oh_0": "Gable eave end overhang -- drag along the ridge to set how "
+                    "far the roof overhangs past this gable end",
+        "end_oh_1": "Gable eave end overhang -- drag along the ridge to set how "
+                    "far the roof overhangs past this gable end",
     }
     # the dormer controls carry the picture's colours; everything else blue
     # DORMER_CONROLS.md: C walls yellow, E eaves green, D face purple,
@@ -4481,6 +4576,9 @@ class RoofGripItem(QGraphicsItem):
         # 0485: the gable-end-wall knob is PURPLE (like the dormer face), and
         # shown only on an UNCLIPPED end (a clipped end's position is the cut)
         "end_0": QColor(147, 51, 234), "end_1": QColor(147, 51, 234),
+        # 0486: the gable-end (rake) eave-overhang knobs, ORANGE like the dormer
+        # face eave (F)
+        "end_oh_0": QColor(230, 120, 20), "end_oh_1": QColor(230, 120, 20),
     }
 
     def __init__(self, roof, kind: str):
@@ -4501,6 +4599,12 @@ class RoofGripItem(QGraphicsItem):
         if self.kind in RoofGripItem.DORMER_KINDS:
             self.setPos(self._dormer_pos())
             return
+        if self.kind in RoofGripItem.GABLE_OVERHANG_KINDS:
+            self.setPos(self._gable_overhang_pos())
+            return
+        if self.kind in ("end_0", "end_1") and self.roof._is_plain_gable():
+            self.setPos(self._gable_wall_pos())
+            return
         e1a, e1b, e2a, e2b = self.roof._eave_ends()
         a, b = {
             "eave_l": (e1a, e1b), "eave_r": (e2a, e2b),
@@ -4516,6 +4620,31 @@ class RoofGripItem(QGraphicsItem):
             mx += ux * GRIP_END_OFFSET_IN * sign
             my += uy * GRIP_END_OFFSET_IN * sign
         self.setPos(QPointF(mx, my))
+
+    def _gable_wall_pos(self) -> QPointF:
+        """0486: a plain gable roof's PURPLE gable-WALL knob. It sits ON the
+        gable WALL line (the ridge endpoint, the eaves-start -- NOT the eave,
+        which the overhang pushes further out), pushed `GRIP_END_OFFSET_IN` to
+        the +normal side so it clears the marker on the ridge axis. Because the
+        wall is always INBOARD of its own eave, the purple knob is never outside
+        the orange one (Patrick 2026-12-22)."""
+        r = self.roof
+        _, _, nx, ny = r._axis()
+        w = r._clipped_end(0 if self.kind == "end_0" else 1)
+        return QPointF(w.x() + nx * GRIP_END_OFFSET_IN, w.y() + ny * GRIP_END_OFFSET_IN)
+
+    def _gable_overhang_pos(self) -> QPointF:
+        """0486: a plain gable roof's ORANGE gable-end-overhang knob. It sits on
+        that end's rake EAVE (the eave line, which carries the overhang, so it
+        is outboard of the purple wall knob), pushed `GRIP_END_OFFSET_IN` to the
+        -normal side -- the opposite side from the purple knob, so the two never
+        overlap even when the overhang is zero."""
+        r = self.roof
+        _, _, nx, ny = r._axis()
+        e1a, e1b, e2a, e2b = r._eave_ends()
+        a, b = (e1a, e2a) if self.kind == "end_oh_0" else (e1b, e2b)
+        mx, my = (a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0
+        return QPointF(mx - nx * GRIP_END_OFFSET_IN, my - ny * GRIP_END_OFFSET_IN)
 
     def _dormer_pos(self) -> QPointF:
         """The six dormer controls' positions: the two side walls on the span
@@ -4653,9 +4782,11 @@ class RoofGripItem(QGraphicsItem):
         elif self.kind == "eave_r":
             self.roof.drag_eave(1, scene_pt)
         elif self.kind == "end_0":
-            self.roof.drag_end(0, scene_pt)
+            (self.roof.drag_gable_end if self.roof._is_plain_gable()
+             else self.roof.drag_end)(0, scene_pt)
         elif self.kind == "end_1":
-            self.roof.drag_end(1, scene_pt)
+            (self.roof.drag_gable_end if self.roof._is_plain_gable()
+             else self.roof.drag_end)(1, scene_pt)
         elif self.kind == "wall_l":
             self.roof.drag_wall(0, scene_pt)
         elif self.kind == "wall_r":
@@ -4674,6 +4805,10 @@ class RoofGripItem(QGraphicsItem):
             self.roof.drag_box_side(0, scene_pt)
         elif self.kind == "box_r":
             self.roof.drag_box_side(1, scene_pt)
+        elif self.kind == "end_oh_0":
+            self.roof.drag_end_overhang(0, scene_pt)
+        elif self.kind == "end_oh_1":
+            self.roof.drag_end_overhang(1, scene_pt)
         else:                                       # the ridge grip moves the ridge
             self.roof.drag_ridge(scene_pt)
 

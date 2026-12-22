@@ -1,5 +1,8 @@
 """R4c -- direct manipulation of a roof (0154-ruling.md sec3): a selected
-roof grows five grips -- two eave edges, two gable ends, the ridge.
+roof grows grips the user drags. The DRAG math below (eave span, gable end,
+ridge, each its own receipt) is the universal contract and holds for every
+roof; 0486 changed only which grips a plain GABLE roof SHOWS -- see
+`test_a_plain_gable_shows_the_dormer_coloured_set`.
 
 The binding receipts, each its own test: an eave-edge drag edits THAT
 side's `span_in` and nothing else, the overhang riding along (0160-ruling.md
@@ -10,12 +13,17 @@ rebalancing the spans (0140-ruling.md sec4's deferral, due here); every
 drag LANDS ON the grid rather than moving by it (0070-ruling.md sec3's
 class -- tested with an off-grid start, the one case that tells the two
 apart); and the settled gesture is one undo step.
+
+0486: a plain GABLE roof shows the dormer-coloured set (ridge, two purple
+gable-end knobs, two green side-eave-overhang knobs, two orange
+gable-end-overhang knobs), NOT the blue eave/span knobs. A plain SHED keeps
+the universal five.
 """
 import math
 
 import pytest
 from PyQt6.QtCore import QEvent, QPointF, Qt
-from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtGui import QColor, QMouseEvent
 from PyQt6.QtWidgets import QApplication
 
 from floorplanner.config import DEFAULT_FLOOR, SETTINGS
@@ -57,29 +65,182 @@ def _eaves(rf):
 # --------------------------------------------------------------------------
 # the grips themselves
 # --------------------------------------------------------------------------
-def test_five_grips_hidden_until_the_roof_is_selected(scene):
+def test_grips_hidden_until_the_roof_is_selected(scene):
     rf = _roof(scene)
-    universal = [g for g in rf.grips if g.kind in RoofGripItem.KINDS]
-    assert [g.kind for g in universal] == list(RoofGripItem.KINDS)
     assert not any(g.isVisible() for g in rf.grips)
     rf.setSelected(True)
-    # a plain roof shows the five universal grips; the six dormer controls
-    # stay hidden -- it has no host
-    assert all(g.isVisible() for g in universal)
-    assert not any(g.isVisible() for g in rf.grips
-                   if g.kind in RoofGripItem.DORMER_KINDS)
+    # 0486: a plain GABLE roof shows the dormer-coloured set, not the blue
+    # eave/span knobs
+    shown = {g.kind for g in rf.grips if g.isVisible()}
+    assert shown == set(RoofGripItem.PLAIN_GABLE_KINDS)
+    assert "eave_l" not in shown and "eave_r" not in shown
     rf.setSelected(False)
     assert not any(g.isVisible() for g in rf.grips)
 
 
-def test_grips_sit_at_the_midpoints_of_the_lines_they_drag(scene):
+def test_a_plain_gable_shows_the_dormer_coloured_set(scene):
+    """0486 (Patrick 2026-12-22): the plain gable roof carries the dormer's
+    colours -- purple gable-end (face) knobs, green side-eave-overhang knobs,
+    orange gable-end-overhang knobs, the ridge -- and NOT the blue eave/span
+    knobs (the knee-wall analog he does not want)."""
+    rf = _roof(scene)
+    rf.setSelected(True)
+    shown = {g.kind for g in rf.grips if g.isVisible()}
+    assert shown == {"ridge", "end_0", "end_1",
+                     "soffit_l", "soffit_r", "end_oh_0", "end_oh_1"}
+    purple, green, orange = (
+        QColor(147, 51, 234), QColor(0, 150, 0), QColor(230, 120, 20))
+    assert RoofGripItem._COLORS["end_0"] == purple
+    assert RoofGripItem._COLORS["end_1"] == purple
+    assert RoofGripItem._COLORS["soffit_l"] == green
+    assert RoofGripItem._COLORS["soffit_r"] == green
+    assert RoofGripItem._COLORS["end_oh_0"] == orange
+    assert RoofGripItem._COLORS["end_oh_1"] == orange
+
+
+def test_a_plain_shed_keeps_the_universal_five(scene):
+    rf = _roof(scene, form="shed")
+    rf.setSelected(True)
+    shown = {g.kind for g in rf.grips if g.isVisible()}
+    assert shown == set(RoofGripItem.KINDS)
+
+
+def test_a_hip_end_hides_its_gable_wall_and_eave_knobs(scene):
+    """0486: the purple wall + orange eave knobs are per-GABLE-end -- a HIP
+    end has no gable wall, so both are hidden there (the gable end keeps
+    them). The green side-eave + ridge stay."""
+    rf = _roof(scene, gable=[True, False])          # end 1 is a hip
+    rf.setSelected(True)
+    shown = {g.kind for g in rf.grips if g.isVisible()}
+    assert shown == {"ridge", "end_0", "end_oh_0", "soffit_l", "soffit_r"}
+    assert "end_1" not in shown and "end_oh_1" not in shown
+
+
+def test_dragging_the_purple_wall_knob_moves_the_wall_overhang_riding_along(scene):
+    """0486: the purple gable-wall knob moves the ridge endpoint (the gable
+    WALL) along the ridge; the gable-end overhang and the span ride along, so
+    the orange eave keeps its distance and the wall never passes its eave."""
+    rf = RoofItem(QPointF(0, 0), QPointF(240, 0), span_in=96.0, overhang_in=12.0,
+                  end_overhang_in=[36.0, 36.0])
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    rf.drag_gable_end(0, QPointF(-48.0, 0.0))        # pull end 0 out to x=-48
+    assert rf.p1.x() == pytest.approx(-48.0)
+    assert rf.p2.x() == pytest.approx(240.0)         # far end holds
+    assert rf.end_overhang_in == pytest.approx([36.0, 36.0])   # overhang rode along
+    assert rf.span_in == pytest.approx([96.0, 96.0])
+
+
+def test_the_purple_wall_knob_keeps_a_minimum_ridge(scene):
+    rf = _aligned(scene)
+    rf.drag_gable_end(1, QPointF(-50.0, 0.0))        # end 1 pulled past end 0
+    assert rf.length() == pytest.approx(MIN_RIDGE_LEN_IN)
+    assert rf.p2.x() > rf.p1.x()                     # direction preserved
+
+
+def test_the_purple_gable_face_draws_only_on_a_selected_plain_gable(scene):
+    """0486: a selected plain gable roof draws its gable-end WALL line in
+    purple (QColor(147,51,234)); a deselected one does not. Counted in a column
+    ON the end-1 wall line (x=300) but AWAY from the purple knob's y-band, so
+    the face line -- not the knob -- is what is measured."""
+    from PyQt6.QtGui import QImage, QPainter
+    rf = RoofItem(QPointF(60, 120), QPointF(300, 120), span_in=90.0,
+                  overhang_in=12.0, end_overhang_in=[30.0, 30.0])
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    scene.setSceneRect(-40, 0, 420, 260)
+    knob_band = range(128, 150)          # the end_1 purple knob sits near y=138
+
+    def face_pixels():
+        img = QImage(420, 260, QImage.Format.Format_ARGB32)
+        img.fill(0xFFFFFFFF)
+        p = QPainter(img)
+        scene.render(p)
+        p.end()
+        n = 0
+        for x in range(338, 343):        # scene x=300 -> image x ~340 (offset 40)
+            for y in range(0, 260):
+                if y in knob_band:
+                    continue
+                r, g, b, _ = QColor(img.pixel(x, y)).getRgb()
+                if abs(r - 147) < 45 and abs(g - 51) < 45 and abs(b - 234) < 45:
+                    n += 1
+        return n
+
+    rf.setSelected(False)
+    assert face_pixels() == 0
+    rf.setSelected(True)
+    assert face_pixels() > 10             # the end-1 gable wall line
+
+
+def _aligned(scene):
+    """A grid-aligned plain gable roof -- ridge (0,0)-(240,0), span 96,
+    overhang 12, all multiples of the 6in snap -- so a drag's snapped
+    destination is a round number."""
+    rf = RoofItem(QPointF(0, 0), QPointF(240, 0), span_in=96.0, overhang_in=12.0)
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    return rf
+
+
+def test_gable_end_overhang_drag_edits_only_that_ends_overhang(scene):
+    """0486: the orange gable-end-overhang knob sets `end_overhang_in[end]`
+    (how far the roof overhangs that gable wall) along the ridge axis, and
+    leaves the span and the other end alone. End 0 (`p1`, the low-x end)
+    overhangs in -x; the cursor 30in past it reads 30in of overhang."""
+    rf = _aligned(scene)
+    before_span = list(rf.span_in)
+    rf.drag_end_overhang(0, QPointF(rf.p1.x() - 30.0, 0.0))
+    assert rf.end_overhang_in[0] == pytest.approx(30.0)
+    assert rf.end_overhang_in[1] == pytest.approx(0.0)
+    assert rf.span_in == pytest.approx(before_span)
+    rf.drag_end_overhang(1, QPointF(rf.p2.x() + 18.0, 0.0))
+    assert rf.end_overhang_in[1] == pytest.approx(18.0)
+
+
+def test_gable_end_overhang_cannot_go_negative(scene):
+    rf = _aligned(scene)
+    rf.drag_end_overhang(0, QPointF(rf.p1.x() + 48.0, 0.0))   # inboard
+    assert rf.end_overhang_in[0] == pytest.approx(0.0)
+
+
+def test_the_green_eave_overhang_knob_sits_on_the_eave(scene):
+    """0486: the green side-eave-overhang knob reuses the dormer soffit grip;
+    on a plain roof it sits on that side's eave edge (wall span + overhang)."""
+    rf = _aligned(scene)
+    g = _grip(rf, "soffit_l")
+    rf.setSelected(True)
+    assert g.pos().y() == pytest.approx(rf.wall_span_in[0] + rf.overhang_in[0])
+
+
+def test_eave_and_ridge_grips_sit_at_the_midpoints_of_the_lines_they_drag(scene):
+    # the eave and ridge grips still position at their line midpoints; the end
+    # grips moved to the gable WALL (see the plain-gable test below), and on a
+    # shed a sloped end puts them off-axis, so they are checked separately.
     rf = _roof(scene)
     pos = {g.kind: (g.pos().x(), g.pos().y()) for g in rf.grips}
     assert pos["eave_l"] == (pytest.approx(150.0), pytest.approx(100.0 + SPAN + OH))
     assert pos["eave_r"] == (pytest.approx(150.0), pytest.approx(100.0 - SPAN - OH))
-    assert pos["end_0"] == (pytest.approx(50.0 - GRIP_END_OFFSET_IN), pytest.approx(100.0))
-    assert pos["end_1"] == (pytest.approx(250.0 + GRIP_END_OFFSET_IN), pytest.approx(100.0))
     assert pos["ridge"] == (pytest.approx(150.0), pytest.approx(100.0))
+
+
+def test_plain_gable_wall_knob_sits_on_the_wall_inboard_of_the_eave(scene):
+    """0486: the PURPLE gable-wall knob sits ON the gable wall (the ridge end,
+    span wide -- +y normal here), offset +18 off the axis to clear the marker;
+    the ORANGE eave knob sits on the eave (the overhang past the wall), on the
+    -y side. With no end overhang they share the wall's x but sit on opposite
+    sides; the purple is never OUTSIDE (further out along the ridge than) the
+    orange."""
+    rf = _roof(scene, end_overhang_in=[24.0, 24.0])
+    pos = {g.kind: g.pos() for g in rf.grips}
+    # purple end_0 on the wall at p1=(50,100), +n (=+y)
+    assert (pos["end_0"].x(), pos["end_0"].y()) == (
+        pytest.approx(50.0), pytest.approx(100.0 + GRIP_END_OFFSET_IN))
+    # orange end_oh_0 on the eave, 24 out along -x, on the -y side
+    assert (pos["end_oh_0"].x(), pos["end_oh_0"].y()) == (
+        pytest.approx(50.0 - 24.0), pytest.approx(100.0 - GRIP_END_OFFSET_IN))
+    # the wall's x (50) is inboard of the eave's x (26) at end 0 (which overhangs -x)
+    assert pos["end_0"].x() >= pos["end_oh_0"].x()
 
 
 def test_grips_follow_a_rebuild(scene):
@@ -293,12 +454,19 @@ def test_dragging_the_ridge_grip_with_the_mouse(fp, win):
 
 
 @pytest.mark.gui
-def test_dragging_an_eave_grip_with_the_mouse(fp, win):
+def test_dragging_the_green_eave_overhang_grip_with_the_mouse(fp, win):
+    """0486: a plain gable roof's side eave is the GREEN overhang knob
+    (`soffit_l`), not the blue span knob. Dragging it out edits that side's
+    overhang, the span holding."""
     win.prepare_headless()
-    rf = _roof(win.scene)
+    rf = RoofItem(QPointF(0, 0), QPointF(240, 0), span_in=96.0, overhang_in=12.0)
+    rf.floor = DEFAULT_FLOOR
+    win.scene.addItem(rf)
     rf.setSelected(True)
-    _drag(win, (150, 100 + SPAN + OH), (150, 245.3))
-    assert rf.span_in == pytest.approx([246.0 - 100.0 - OH, SPAN])
+    g = _grip(rf, "soffit_l")
+    _drag(win, (g.pos().x(), g.pos().y()), (g.pos().x(), 96.0 + 48.0))
+    assert rf.overhang_in[0] == pytest.approx(48.0)
+    assert rf.span_in == pytest.approx([96.0, 96.0])
 
 
 @pytest.mark.gui
