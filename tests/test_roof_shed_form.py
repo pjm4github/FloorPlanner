@@ -15,9 +15,11 @@ house model, 0248 sec2 items 2 and 3).
 """
 import importlib.util
 import json
+import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QPointF
 
@@ -304,6 +306,34 @@ def test_a_face_on_a_house_walls_line_is_not_generated_either(fp3d):
     assert int(hit.sum()) == 0, "the window in the climbing wall is covered"
 
 
+def _plain_gable_keep(doc, verts, t=6.0, tol=3.0):
+    """0487: a boolean KEEP mask over `verts`, False where a vertex lies on a
+    PLAIN (non-dormer, non-shed) roof's own gable-end face -- the wall the roof
+    now builds at an open or interior end. Masked out so the dormer face-yield
+    invariant below is read clear of it (that wall responds to `_on_a_wall`
+    too, but -- unlike the dormer face -- yielding builds nothing there, so it
+    is not count-neutral under the toggle)."""
+    keep = np.ones(len(verts), dtype=bool)
+    px, py = verts[:, 0], -verts[:, 1]                 # world -> plan
+    for rf in doc.get("roofs", []):
+        if rf.get("host") or rf.get("form") == "shed":
+            continue
+        (x1, y1), (x2, y2) = rf["ridge"]
+        ln = math.hypot(x2 - x1, y2 - y1) or 1.0
+        ux, uy = (x2 - x1) / ln, (y2 - y1) / ln
+        nx, ny = -uy, ux
+        sl, sr = rf.get("span_in", [0.0, 0.0])
+        gable = rf.get("gable", [True, True])
+        for e, (ex, ey) in ((0, (x1, y1)), (1, (x2, y2))):
+            if not gable[e]:
+                continue
+            along = (px - ex) * ux + (py - ey) * uy    # depth along the ridge
+            across = (px - ex) * nx + (py - ey) * ny   # offset across (+n left)
+            keep &= ~((np.abs(along) <= t + tol)
+                      & (across >= -sr - tol) & (across <= sl + tol))
+    return keep
+
+
 def test_the_promoted_dormer_fixtures_are_unchanged_by_plan_c(fp3d):
     """R2's dormer face stands past the eaves wall (6in, more than half a
     thickness) and R3's on bare roof; the dormer-gable-check fixture has
@@ -317,7 +347,13 @@ def test_the_promoted_dormer_fixtures_are_unchanged_by_plan_c(fp3d):
     longer bounded at its base). The mesh is byte-identical only where no storey
     stands above (dormer-gable-check, one level); R2/R3 (L2 present) keep the
     same vertex count -- the face-yield invariant -- but not the same positions.
-    Named per 0297 §6."""
+    Named per 0297 §6.
+
+    CHANGED ASSERTION, 0487: `_on_a_wall` now has a THIRD role -- a PLAIN roof's
+    own gable-end wall yields to a climbing exterior gable wall -- and that yield
+    is NOT count-neutral (yielding builds nothing; the climbing wall does). So
+    those gable-plane verts are masked out (`_plain_gable_keep`) before the
+    dormer-face invariant is checked."""
     for name in ("short-angle-roofR2.json", "short-angle-roofR3.json", "dormer-gable-check.json"):
         doc = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
         single_level = len({w.get("level") for w in doc.get("walls", [])}) <= 1
@@ -330,6 +366,7 @@ def test_the_promoted_dormer_fixtures_are_unchanged_by_plan_c(fp3d):
             fp3d._on_a_wall = orig
         a = next(m for m in on.meshes if m.name == "walls:exterior").verts
         b = next(m for m in off.meshes if m.name == "walls:exterior").verts
+        a, b = a[_plain_gable_keep(doc, a)], b[_plain_gable_keep(doc, b)]
         assert a.shape == b.shape, name            # the face yield adds/removes nothing
         if single_level:
             assert (a == b).all(), name            # no storey above: the bound never fires

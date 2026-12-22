@@ -94,6 +94,32 @@ def _build(fp3d, doc, **kw):
     return model
 
 
+def _not_a_gable_face(doc, verts, t=EXT_T, tol=3.0):
+    """0487: a KEEP mask over `verts`, False where a vertex lies on a PLAIN
+    (non-dormer, non-shed) roof's own gable-end face -- the wall the roof now
+    builds at an open or interior end. The wall-clip invariants below are about
+    the HOUSE walls, so that roof-owned material is masked out."""
+    keep = np.ones(len(verts), dtype=bool)
+    px, py = verts[:, 0], -verts[:, 1]                 # world -> plan
+    for rf in doc.get("roofs", []):
+        if rf.get("host") or rf.get("form") == "shed":
+            continue
+        (x1, y1), (x2, y2) = rf["ridge"]
+        ln = math.hypot(x2 - x1, y2 - y1) or 1.0
+        ux, uy = (x2 - x1) / ln, (y2 - y1) / ln
+        nx, ny = -uy, ux
+        sl, sr = rf.get("span_in", [0.0, 0.0])
+        gable = rf.get("gable", [True, True])
+        for e, (ex, ey) in ((0, (x1, y1)), (1, (x2, y2))):
+            if not gable[e]:
+                continue
+            along = (px - ex) * ux + (py - ey) * uy
+            across = (px - ex) * nx + (py - ey) * ny
+            keep &= ~((np.abs(along) <= t + tol)
+                      & (across >= -sr - tol) & (across <= sl + tol))
+    return keep
+
+
 def _surface_z(x_w, y_w):
     """The wall cap under the fixture roof at a world point (plan y = -y_w),
     written out independently of roofclip: ridge at plan y=100, minus the
@@ -165,7 +191,10 @@ def test_a_roof_that_clears_every_wall_top_leaves_the_eaves_walls_byte_identical
     walls PARALLEL to its ridge (the eaves walls, plan y=0 and y=200)
     build byte-identically to a plan with no roof. The two GABLE walls
     (x=0, x=300) are the exception since 2026-10-06: they climb to the
-    roof even when it clears them, which is the whole point of the climb."""
+    roof even when it clears them, which is the whole point of the climb.
+    0487: with the gable walls removed the roof builds its OWN gable-end
+    faces in their place, so the eaves walls are byte-identical as the
+    mesh's leading rows, with those gable faces following."""
     hi = _roof(eaves_h=WALL_H + CAP_DROP + 2.0, ridge_h=142.0)   # underside clears 96
 
     def eaves_only(doc):
@@ -174,8 +203,13 @@ def test_a_roof_that_clears_every_wall_top_leaves_the_eaves_walls_byte_identical
 
     with_roof = _wall_verts(_build(fp3d, eaves_only(_doc([hi]))))
     without = _wall_verts(_build(fp3d, eaves_only(_doc([])), roofs=False))
-    assert with_roof.shape == without.shape
-    assert np.array_equal(with_roof, without)
+    # the eaves walls build byte-identically -- they come first in the mesh.
+    # 0487: with the gable walls removed, the roof now builds its OWN gable-end
+    # faces where they stood; those follow the eaves walls and are the only
+    # difference from the no-roof plan.
+    n = len(without)
+    assert with_roof.shape[0] > n, "the roof's own gable faces are built too"
+    assert np.array_equal(with_roof[:n], without)
     # and the gable walls, with the same roof, do climb
     v = _wall_verts(_build(fp3d, _doc([hi])))
     gable = v[np.abs(v[:, 0]) <= EXT_T / 2 + 1e-6]
@@ -235,7 +269,11 @@ def test_under_a_cross_gable_the_wing_caps_the_wall_not_the_mains_phantom(fp3d):
            "vertices": [{"id": "a", "x": 100, "y": 350}, {"id": "b", "x": 300, "y": 350}],
            "walls": [{"id": "w1", "level": "L1", "v1": "a", "v2": "b", "type": "interior"}],
            "rooms": [], "furnishings": [], "roofs": [main, wing]}
+    # the subject is how w1 is capped; both roofs are plain gables and now
+    # build their own gable-end faces (0487) at the main's x=0/400 and the
+    # wing's y=250/500 -- roof-owned material, masked out of this wall check
     v = _wall_verts(_build(fp3d, doc))
+    v = v[_not_a_gable_face(doc, v)]
     wing_slope = (130.0 - 80.0) / 60.0
     for x, y, z in v:
         if 140.0 + 1e-6 < x < 260.0 - 1e-6:
@@ -274,7 +312,14 @@ def test_on_the_three_ridge_fixture_no_wall_rises_above_the_roof_owning_its_grou
     """Every wall vertex under some roof's territory sits on or under THAT
     roof's surface -- the territories being the same `compute_roof_clips`
     result the roofs themselves are built from. Positive control first:
-    built without roofs, the same walls do stand above the roof surfaces."""
+    built without roofs, the same walls do stand above the roof surfaces.
+
+    0487: this fixture has NO exterior walls, so every roof now builds its own
+    gable-end faces. Those are the gable exception (like a climbing gable wall,
+    2026-10-06) -- a roof's gable can stand above a LOWER roof it abuts -- so
+    they are masked out (`_not_a_gable_face`); this check is about the house
+    walls, which still sit under the roof capping their ground. The 120in reach
+    is read off the house (interior) walls, the gable faces being roof-owned."""
     import json
     RC = fp3d.ROOFCLIP
     assert RC is not None
@@ -293,7 +338,9 @@ def test_on_the_three_ridge_fixture_no_wall_rises_above_the_roof_owning_its_grou
 
     def above(model):
         n = 0
-        for x, y, z in _wall_verts(model):
+        v = _wall_verts(model)
+        v = v[_not_a_gable_face(doc, v)]
+        for x, y, z in v:
             h = owner_surface(x, y)
             if h is not None and z > h + 1e-6:
                 n += 1
@@ -308,4 +355,5 @@ def test_on_the_three_ridge_fixture_no_wall_rises_above_the_roof_owning_its_grou
     clipped = fp3d.build_model(doc, furnishings=False, floors=False,
                                wall_height=120.0)
     assert above(clipped) == 0
-    assert _wall_verts(clipped)[:, 2].max() == pytest.approx(120.0),         "some wall must still reach 120in where a ridge clears it"
+    interior = next(m for m in clipped.meshes if m.name == "walls:interior").verts
+    assert interior[:, 2].max() == pytest.approx(120.0),         "some wall must still reach 120in where a ridge clears it"

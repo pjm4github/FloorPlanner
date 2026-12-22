@@ -71,8 +71,11 @@ def test_a_dormer_builds_its_cheeks_on_the_host_roof_and_nothing_down_to_the_flo
     assert not model.notes, model.notes
     assert [m.name for m in model.meshes if m.name.startswith("walls:")] == ["walls:exterior"]
     v = _wall_verts(model)
-    assert len(v) > 0
+    # the dormer stands at x=200; the host rf1 is a plain gable and now walls
+    # its own gable ends (0487) at x=0 and x=400, so look only at the dormer
     t = fp3d.WALL_T.get("exterior", 6.0)
+    v = v[(v[:, 0] > 150.0) & (v[:, 0] < 250.0)]
+    assert len(v) > 0
     ys = -v[:, 1]
     # the cheeks: on the wall lines, from the face back to where the host
     # reaches the eaves; the face (`_dormer_face`, 0245): across the
@@ -115,10 +118,14 @@ def test_a_wall_under_a_dormer_climbs_into_its_roof(fp3d):
     # x=167.75; clear of that grown box the wall keeps its 96in top.
     outside = v[v[:, 0] < 167.0]
     assert outside[:, 2].max() == pytest.approx(96.0)
-    # the control: the same wall with no dormer never rises above its top
+    # the control: the same wall with no dormer never rises above its top.
+    # The interior mesh alone -- without a host the two roofs are plain
+    # gables and build their own gable-end walls (0487) into the exterior
+    # mesh; this control is about the interior wall, which must not climb.
     plain = fp3d.build_model(_doc(with_host=False, walls=[WALL]), furnishings=False,
                              floors=False)
-    assert _wall_verts(plain)[:, 2].max() <= 96.0 + 1e-6
+    pv = next(m for m in plain.meshes if m.name == "walls:interior").verts
+    assert pv[:, 2].max() <= 96.0 + 1e-6
 
 
 def test_the_wall_under_a_sill_does_not_climb(fp3d):

@@ -1033,7 +1033,10 @@ def test_a_wall_parallel_to_the_ridge_does_not_climb(fp3d):
     model = fp3d.build_model(doc, furnishings=False, floors=False)
     ext = _mesh(model, "walls:exterior")
     v = ext.verts
-    par = v[abs(v[:, 1] + 120.0) < 4.0]
+    # the par wall runs x 80..220; keep clear of the roof's own gable-end
+    # faces (0487), which stand at the ridge ends x=50 and x=250 and reach
+    # back to this y along the span
+    par = v[(abs(v[:, 1] + 120.0) < 4.0) & (v[:, 0] > 60.0) & (v[:, 0] < 240.0)]
     assert float(par[:, 2].max()) <= 96.0 + 1e-6
     perp = v[abs(v[:, 0] - 100.0) < 4.0]
     assert float(perp[:, 2].max()) == pytest.approx(132.0 - fp3d.WALL_CAP_BELOW_ROOF_IN)

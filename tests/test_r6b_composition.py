@@ -275,11 +275,16 @@ def test_a_wall_on_the_upper_level_is_capped_by_a_lower_levels_roof_rising_throu
            "walls": [{"id": "w1", "level": "L2", "v1": "a", "v2": "b", "type": "interior"}],
            "rooms": [], "furnishings": [],
            "roofs": [_rec("rf1", "L1", [[0, 200], [400, 200]], 96.0, 296.0, 200.0)]}
-    v = _wall_verts(fp3d.build_model(doc, furnishings=False, floors=False))
+    # the interior mesh alone: rf1 is a plain gable and now walls its own
+    # gable ends (0487) at x=0/400 into the exterior mesh, far from this
+    # wall; the subject here is the L2 interior wall the roof rises through
+    def _int(model):
+        return next(m for m in model.meshes if m.name == "walls:interior").verts
+    v = _int(fp3d.build_model(doc, furnishings=False, floors=False))
     assert v[:, 2].min() == pytest.approx(100.0)
     assert v[:, 2].max() == pytest.approx(143.75)
     # the control: without the roof the wall stands its full storey
-    v0 = _wall_verts(fp3d.build_model(doc, furnishings=False, floors=False, roofs=False))
+    v0 = _int(fp3d.build_model(doc, furnishings=False, floors=False, roofs=False))
     assert v0[:, 2].max() == pytest.approx(196.0)
 
 

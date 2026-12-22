@@ -443,8 +443,11 @@ def test_the_eaves_wall_under_the_overhang_keeps_the_profile_it_has_beside_it(fp
     # w1 is split at x=108 (rf1's visible cell ends there) and both pieces
     # end on that line, so the distinct heights AT x=108 are one profile
     # when the two pieces agree and two when they step: the base and the
-    # three cap heights under rf1's eave, nothing at the full 96
-    at108 = v[(abs(v[:, 1] + 120.0) < 4.0) & (abs(v[:, 0] - 108.0) < 1e-3)]
+    # three cap heights under rf1's eave, nothing at the full 96. The sub-96
+    # filter keeps to the eaves wall, clear of the roofs' own gable-end faces
+    # (0487), which stand well above it at this x (rf1/rf4 end here).
+    at108 = v[(abs(v[:, 1] + 120.0) < 4.0) & (abs(v[:, 0] - 108.0) < 1e-3)
+              & (v[:, 2] < 96.0 - 1e-6)]
     heights = {round(float(z), 1) for z in at108[:, 2]}
     assert len(heights) == 4 and 0.0 in heights, sorted(heights)
     assert 85.0 < max(heights) < 96.0, sorted(heights)

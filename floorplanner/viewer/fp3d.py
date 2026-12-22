@@ -1029,6 +1029,12 @@ def _prism_slab(corners_xyz, drop, bottom_z=None, bottom_zs=None):
 
 
 DORMER_CHEEK_STEP_IN = 3.0   # the cheek follows the host's slope in pieces this long
+# 0487: how far an EXTERIOR wall's centreline may sit from a roof's gable line
+# and still be taken as the climbing gable wall that end yields to (so the roof
+# does not also skin it). Small -- only a near-aligned wall climbs cleanly into
+# the gable; a wall further off may not reach, so the roof builds its own face
+# there instead (and the stray wall, not being on the line, does not block it).
+GABLE_FACE_WALL_TOL_IN = 2.0
 
 
 def _shed_face_wall_bands(dormer, walls, vx, base, roofclip_mod):
@@ -1263,32 +1269,30 @@ def _face_openings(openings, length, z_base):
     return bands
 
 
-def _roof_gable_wall_cuts(lf, openings, z_base):
-    """0484: a PLAIN roof's own gable-end windows (`gable_front`/`gable_back`)
-    as `(fa, fb, (u0, u1, sill_z, head_z))` plan segments to cut into the gable
-    WALL that climbs to the rake -- the exact twin of a dormer face's
-    `face_cuts_out` (`_wall_under_roofs` climb-band voids). A gable window lives
-    in the vertical gable plane, so in plan it is a thin band across the END at
-    the window's width, centred at the window's offset from the ridge; its
-    sill/head are absolute (the roof's floor `z_base` + the sill/head). The
-    centre frame mirrors `roofs.RoofItem._gable_opening_centre`
-    (`centre_in = apex - q`, `q` the perpendicular offset along +n). Empty for a
-    hip end, an unparseable code, or a window wholly off the gable."""
+def _roof_gable_bands(lf, openings, end, z_base):
+    """0484/0487: a PLAIN roof's own gable windows on `end` as `[(lo, hi,
+    sill_z, head_z)]` -- `lo`/`hi` the band's extent in the +normal offset `q`
+    from the ridge (`q` in `[-span_r, span_l]`), sill/head absolute (the roof's
+    floor `z_base` plus the sill/head). The centre frame mirrors
+    `roofs.RoofItem._gable_opening_centre` (`centre_in = apex - q`). Shared by
+    the gable-FACE builder (0487) and its climbing-wall CUTS, so plan, face and
+    cut agree. Empty for a hip or clipped end, an unparseable code, or a window
+    wholly off the gable."""
     out = []
     gable = list(getattr(lf, "gable", [True, True]))
+    if end > 1 or not gable[end] or getattr(lf, "_clip_at", [None, None])[end] is not None:
+        return out                                     # hip / clipped: no gable
     span_l, span_r = float(lf.span_in[0]), float(lf.span_in[1])
     width = span_l + span_r
     if width <= 1e-6:
         return out
     apex = span_l - width / 2.0
     mk = 1 if getattr(lf, "marker_end", 1) else 0
-    _ux, _uy, nx, ny = lf._axis()
     for o in openings or ():
         wall = o.get("wall")
         if wall not in ("gable_front", "gable_back"):
             continue
-        end = mk if wall == "gable_front" else (1 - mk)
-        if end > 1 or not gable[end]:
+        if (mk if wall == "gable_front" else (1 - mk)) != end:
             continue
         try:
             w, h = parse_wwhh(o["code"])
@@ -1307,14 +1311,88 @@ def _roof_gable_wall_cuts(lf, openings, z_base):
         lo, hi = max(-span_r, q_c - w / 2.0), min(span_l, q_c + w / 2.0)
         if hi - lo <= 1e-6:
             continue                                   # off the gable
-        end_pt = lf._clipped_end(end)
-        fa = ROOFCLIP.Pt(end_pt.x() + nx * lo, end_pt.y() + ny * lo)
-        fb = ROOFCLIP.Pt(end_pt.x() + nx * hi, end_pt.y() + ny * hi)
         sill = float(o.get("sill_in",
                            0.0 if o.get("kind") != "window" else DEFAULT_SILL))
         head = float(o.get("head_in", sill + h))
-        out.append((fa, fb, (lo, hi, z_base + sill, z_base + head)))
+        out.append((lo, hi, z_base + sill, z_base + head))
     return out
+
+
+def _roof_gable_faces(lf, walls, roofclip_mod, t, openings=(), z_base=0.0,
+                      region_cells=None):
+    """0487 (Patrick 2026-12-22): a PLAIN roof builds its OWN gable-end WALL --
+    the triangle from the eaves plate up to the rake -- UNIFORM with the dormer
+    face (`_dormer_face`); the 2026-10-06 ruling (the gable is only the climbing
+    house wall, never roof material) is lifted so a roof over an interior or
+    open end still closes its gable and shows its window.
+
+    Returns `(parts, cuts)`: `parts` the generated gable-wall pieces, `cuts` the
+    gable windows that fall on a CLIMBING house wall (recorded for the wall loop
+    as the 0484 path, so the window cuts THAT wall and the roof skins nothing
+    there -- no double wall). For each GABLE end that is not clipped, a run of
+    `t`-thick pieces stands from the eaves plate (`lf.eaves_h_in`, absolute,
+    `lf` is `Lifted`) to half an inch under the roof's own surface; each side's
+    span is walked separately so the ridge apex is a station. Where a house wall
+    stands under a sub-segment (`_on_a_wall`) the piece YIELDS and any window
+    there is recorded as a cut; elsewhere the roof's own window is a void.
+
+    `region_cells` is the roof's VISIBLE territory (`compute_roof_clips`): a
+    gable face stands only where the end is EXPOSED (a probe just inside the
+    gable line is in the region). An end joined to or covered by another roof is
+    outside the region, so the roof skins nothing there and does not poke above
+    the composed roofscape. `None` (a lone roof, whole footprint visible) builds
+    every gable end."""
+    RC = roofclip_mod
+    Pt = RC.Pt
+    if getattr(lf, "form", "gable") == "shed":
+        return [], []                               # a shed has no gable triangle
+    ux, uy, nx, ny = lf._axis()
+    gable = list(getattr(lf, "gable", [True, True]))
+    span_l, span_r = float(lf.span_in[0]), float(lf.span_in[1])
+    if span_l + span_r <= RC.EPS:
+        return [], []
+    base_z = lf.eaves_h_in                              # absolute eaves plate
+    parts, cuts = [], []
+    for end in (0, 1):
+        if not gable[end] or getattr(lf, "_clip_at", [None, None])[end] is not None:
+            continue                                    # hip / clipped: no gable
+        end_pt = lf._clipped_end(end)
+        sgn_in = 1.0 if end == 0 else -1.0              # inward along the ridge
+        ix, iy = sgn_in * ux * t, sgn_in * uy * t
+        bands = _roof_gable_bands(lf, openings, end, z_base)
+        for sgn in (1.0, -1.0):                         # the +n side, then -n
+            span = span_l if sgn > 0 else span_r
+            if span <= RC.EPS:
+                continue
+            n_seg = max(1, int(math.ceil(span / DORMER_CHEEK_STEP_IN)))
+            stations = [span * k / n_seg for k in range(n_seg + 1)]
+
+            def at(s, sgn=sgn, end_pt=end_pt):
+                return Pt(end_pt.x() + sgn * nx * s, end_pt.y() + sgn * ny * s)
+
+            def q_of(s, sgn=sgn):
+                return sgn * s                          # the +n offset (band coord)
+
+            for s0, s1 in zip(stations, stations[1:], strict=False):
+                for sa, sb, band in _split_by_bands(s0, s1, q_of, bands):
+                    a, b = at(sa), at(sb)
+                    if math.hypot(b.x() - a.x(), b.y() - a.y()) <= RC.EPS:
+                        continue
+                    if region_cells is not None:
+                        # exposed only where a probe just inside the gable line
+                        # lies in the roof's visible territory
+                        probe = Pt((a.x() + b.x()) / 2.0 + ix,
+                                   (a.y() + b.y()) / 2.0 + iy)
+                        if not any(RC._contains(c, probe) for c in region_cells):
+                            continue
+                    if _on_a_wall(a, b, walls, RC, tol=GABLE_FACE_WALL_TOL_IN):
+                        if band is not None:
+                            cuts.append((a, b, band))   # the climbing wall carries it
+                        continue
+                    ring = [a, b, Pt(b.x() + ix, b.y() + iy), Pt(a.x() + ix, a.y() + iy)]
+                    top = [RC.surface_height(lf, v) - 0.5 for v in ring]
+                    parts.extend(_face_pieces(ring, top, [base_z] * 4, band))
+    return parts, cuts
 
 
 def _split_by_bands(s0, s1, u_of, bands):
@@ -4076,15 +4154,22 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                 # plan C: the house walls of each level, in plan, with their
                 # thickness -- a generated side or face yields to one
                 plan_walls = {}
+                # 0487: EXTERIOR walls only -- the ones that climb into a gable.
+                # A plain roof's gable yields to one of these; an interior wall
+                # under the gable does NOT climb, so the roof must build its face
+                # there (what the 2026-10-06 ruling missed for an interior end).
+                ext_plan_walls = []
                 for w in walls:
                     try:
                         a, b = vx[w["v1"]], vx[w["v2"]]
                     except KeyError:
                         continue
                     wt = float(w.get("thickness_in") or WALL_T.get(w.get("type", "interior"), 4.5))
-                    plan_walls.setdefault(w.get("level"), []).append(
-                        (ROOFCLIP.Pt(float(a["x"]), float(a["y"])),
-                         ROOFCLIP.Pt(float(b["x"]), float(b["y"])), wt))
+                    pq = (ROOFCLIP.Pt(float(a["x"]), float(a["y"])),
+                          ROOFCLIP.Pt(float(b["x"]), float(b["y"])), wt)
+                    plan_walls.setdefault(w.get("level"), []).append(pq)
+                    if w.get("type") == "exterior":
+                        ext_plan_walls.append(pq)
                 opens_of = {rf.get("id"): rf.get("openings") or [] for rf in doc.get("roofs", [])}
                 face_mode_of = {rf.get("id"): rf.get("face_mode")
                                 for rf in doc.get("roofs", [])}
@@ -4171,14 +4256,20 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                                 cantilever_floor_rings.append(
                                     [(c.x(), -c.y(), fz) for c in ring])
                     else:
-                        # 0484: a PLAIN roof's own gable-end windows climb into
-                        # the gable WALL the same way a dormer's face openings do
-                        # -- project each into `wall_face_cuts`, so the wall loop
-                        # cuts it as a climb-band void in the gable triangle.
-                        gops = opens_of.get(rid, [])
-                        if gops:
-                            wall_face_cuts.extend(
-                                _roof_gable_wall_cuts(lf, gops, base(lid)))
+                        # 0487: a PLAIN roof builds its OWN gable-end wall (the
+                        # triangle from the eaves plate to the rake), uniform with
+                        # the dormer face -- so a roof over an interior or open end
+                        # still closes its gable and shows its window. Where a house
+                        # wall already climbs the gable the roof yields and records
+                        # the window as a cut into THAT wall (the 0484 path), so
+                        # there is no double wall.
+                        _reg = per[id(lf)].region
+                        gparts, gcuts = _roof_gable_faces(
+                            lf, ext_plan_walls, ROOFCLIP, cheek_t,
+                            opens_of.get(rid, []), base(lid),
+                            region_cells=(_reg.cells if _reg is not None else None))
+                        cheek_parts.extend(gparts)
+                        wall_face_cuts.extend(gcuts)
             if every:
                 # 0174-report.md's own honestly-measured residual, closed
                 # here rather than in roofclip.py: the joining-end

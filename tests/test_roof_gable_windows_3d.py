@@ -5,6 +5,12 @@ not close the end with roof material), so the roof-owned opening is projected
 into that wall as a climb-band void -- reusing the dormer `face_cuts_out`
 pipeline. A ray through the gable wall misses where the window is and hits where
 the gable is solid.
+
+0487 (Patrick 2026-12-22): the 2026-10-06 ruling is lifted -- a plain roof now
+builds its OWN gable-end wall where NO exterior wall climbs there (an interior
+or open end, as in his Wiscaway centre roof), uniform with the dormer face. The
+roof closes the end and cuts its own window into that face. Where an exterior
+wall IS aligned under the end, the roof still yields to it (the 0484 path above).
 """
 import importlib.util
 import sys
@@ -102,3 +108,35 @@ def test_the_gable_is_solid_above_the_head_and_below_the_plate(fp3d):
     with_w = _east_wall(fp3d.build_model(_doc([_GW]), furnishings=False, floors=False))
     assert _hits(with_w, *_ray(180.0)) > 0, "above the head should be solid gable"
     assert _hits(with_w, *_ray(80.0)) > 0, "below the plate should be solid wall"
+
+
+# 0487: the same plan with the EAST gable wall (w1, B-C) removed -- an OPEN
+# gable end, no exterior wall climbing there. The roof must build its own gable
+# face and cut its own window into it.
+_WALLS_OPEN_EAST = [_wall(0, "A", "B"), _wall(2, "C", "D"), _wall(3, "D", "A")]
+
+
+def _doc_open(openings):
+    return {"format": "floorplanner-design", "version": 6, "units": "inches",
+            "settings": {},
+            "levels": [{"id": "L1", "name": "default", "elevation_in": 0.0,
+                        "height_in": 96.0, "kind": "storey", "reference": False}],
+            "vertices": _V, "walls": _WALLS_OPEN_EAST, "rooms": [_ROOM],
+            "furnishings": [], "groups": [],
+            "roofs": [dict(_ROOF, openings=list(openings))]}
+
+
+def test_a_roof_over_an_open_gable_end_builds_its_own_gable_wall(fp3d):
+    # no exterior wall at x=400, yet the end is closed by the roof's own gable
+    solid = _east_wall(fp3d.build_model(_doc_open([]), furnishings=False, floors=False))
+    assert _hits(solid, *_ray(140.0)) > 0, "the roof did not close the open gable end"
+    assert _hits(solid, *_ray(180.0)) > 0, "the roof gable should be solid above the window band"
+
+
+def test_a_roof_cuts_its_own_window_into_the_gable_wall_it_builds(fp3d):
+    with_w = _east_wall(fp3d.build_model(_doc_open([_GW]), furnishings=False, floors=False))
+    without = _east_wall(fp3d.build_model(_doc_open([]), furnishings=False, floors=False))
+    # the window is a clean hole in the roof-built gable; solid without it
+    assert _hits(without, *_ray(140.0)) > 0, "the roof-built gable should be solid here"
+    assert _hits(with_w, *_ray(140.0)) == 0, "the window was not cut into the roof-built gable"
+    assert _hits(with_w, *_ray(180.0)) > 0, "above the head should stay solid gable"

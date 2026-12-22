@@ -96,9 +96,12 @@ def test_pulling_the_dormer_wall_in_moves_the_3d_cheeks(fp3d):
         if w is None:
             return 0.0
         # the dormer's own walls (face + cheeks) reach the wall span off its
-        # ridge at x=200; above the host surface (~132), below the ridge (240)
+        # ridge at x=200; above the host surface (~132), below the ridge (240).
+        # The host is a plain gable and now walls its own ends (0487) at
+        # x=-40/440 -- far outside the dormer, so bound the window to near x=200.
         return max((abs(float(x) - 200.0) for x, y, z in w.verts.tolist()
-                    if 159.0 <= -float(y) <= 241.0 and 135.0 < float(z) < 241.0),
+                    if 159.0 <= -float(y) <= 241.0 and 135.0 < float(z) < 241.0
+                    and abs(float(x) - 200.0) < 100.0),
                    default=0.0)
     on_eaves = max_wall_offset(_dormer_doc(None))        # walls on the eaves line (60)
     pulled = max_wall_offset(_dormer_doc([30.0, 30.0]))  # walls pulled in to 30
