@@ -138,20 +138,21 @@ def test_the_purple_wall_knob_keeps_a_minimum_ridge(scene):
     assert rf.p2.x() > rf.p1.x()                     # direction preserved
 
 
-def test_the_purple_gable_face_draws_only_on_a_selected_plain_gable(scene):
-    """0486: a selected plain gable roof draws its gable-end WALL line in
-    purple (QColor(147,51,234)); a deselected one does not. Counted in a column
-    ON the end-1 wall line (x=300) but AWAY from the purple knob's y-band, so
-    the face line -- not the knob -- is what is measured."""
+def test_the_gable_face_draws_teal_when_unbacked_only_on_a_selected_plain_gable(scene):
+    """0488: a selected plain gable roof draws its gable-end FACE wall coloured
+    like a dormer's -- here with NO house wall under it, so TEAL (auto,
+    DORMER_WALL_AUTO 15,157,157); a deselected one draws nothing. Counted in a
+    column ON the end-1 face line (x=300) but AWAY from the knob's y-band, so the
+    face -- not the knob -- is what is measured. (0486 drew it always purple.)"""
     from PyQt6.QtGui import QImage, QPainter
     rf = RoofItem(QPointF(60, 120), QPointF(300, 120), span_in=90.0,
                   overhang_in=12.0, end_overhang_in=[30.0, 30.0])
     rf.floor = DEFAULT_FLOOR
     scene.addItem(rf)
     scene.setSceneRect(-40, 0, 420, 260)
-    knob_band = range(128, 150)          # the end_1 purple knob sits near y=138
+    knob_band = range(128, 150)          # the end_1 knob sits near y=138
 
-    def face_pixels():
+    def teal_pixels():
         img = QImage(420, 260, QImage.Format.Format_ARGB32)
         img.fill(0xFFFFFFFF)
         p = QPainter(img)
@@ -163,14 +164,57 @@ def test_the_purple_gable_face_draws_only_on_a_selected_plain_gable(scene):
                 if y in knob_band:
                     continue
                 r, g, b, _ = QColor(img.pixel(x, y)).getRgb()
-                if abs(r - 147) < 45 and abs(g - 51) < 45 and abs(b - 234) < 45:
+                if abs(r - 15) < 45 and abs(g - 157) < 45 and abs(b - 157) < 45:
                     n += 1
         return n
 
     rf.setSelected(False)
-    assert face_pixels() == 0
+    assert teal_pixels() == 0
     rf.setSelected(True)
-    assert face_pixels() > 10             # the end-1 gable wall line
+    assert teal_pixels() > 10             # the end-1 gable face, teal (unbacked)
+
+
+def test_a_gable_face_over_a_house_wall_reads_backed_at_its_width(scene):
+    """0488: a gable-end face with a house wall drawn across it reads BACKED
+    (violet in `paint`) -- `_wall_line_backing` returns that wall, so the face
+    draws at the wall's width. A face with no wall reads unbacked (teal)."""
+    from floorplanner.roofs import DORMER_WALL_AUTO, DORMER_WALL_MANUAL
+    from floorplanner.walls import WallItem
+    rf = RoofItem(QPointF(50, 100), QPointF(250, 100), span_in=100.0, overhang_in=12.0)
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    # the end-0 face line runs along the normal at x=50, y 0..200; a wall there backs it
+    w = WallItem(QPointF(50, 0), QPointF(50, 200), "exterior")
+    w.floor = DEFAULT_FLOOR
+    scene.addItem(w)
+    _, _, nx, ny = rf._axis()
+    e0 = rf._clipped_end(0)
+    a0 = QPointF(e0.x() + nx * 100, e0.y() + ny * 100)
+    b0 = QPointF(e0.x() - nx * 100, e0.y() - ny * 100)
+    assert rf._wall_line_backing(a0, b0) is w          # end 0 backed -> violet
+    e1 = rf._clipped_end(1)                              # end 1 has no wall -> teal
+    a1 = QPointF(e1.x() + nx * 100, e1.y() + ny * 100)
+    b1 = QPointF(e1.x() - nx * 100, e1.y() - ny * 100)
+    assert rf._wall_line_backing(a1, b1) is None
+    assert DORMER_WALL_MANUAL != DORMER_WALL_AUTO       # the two colours differ
+
+
+def test_dragging_the_gable_knob_snaps_onto_a_perpendicular_house_wall(scene):
+    """0488: the purple gable-wall knob SNAPS onto a same-floor house wall that
+    runs across the ridge under the gable's span -- dragging the end NEAR x=120
+    lands it exactly on the wall at x=120; a drag far from any wall keeps its
+    plain grid snap."""
+    from floorplanner.walls import WallItem
+    rf = RoofItem(QPointF(0, 0), QPointF(240, 0), span_in=96.0, overhang_in=12.0)
+    rf.floor = DEFAULT_FLOOR
+    scene.addItem(rf)
+    wall = WallItem(QPointF(120, -96), QPointF(120, 96), "exterior")  # across the ridge
+    wall.floor = DEFAULT_FLOOR
+    scene.addItem(wall)
+    rf.drag_gable_end(0, QPointF(123.0, 0.0))            # near the wall at x=120
+    assert rf.p1.x() == pytest.approx(120.0, abs=1e-6)   # snapped onto it
+    rf.drag_gable_end(0, QPointF(48.0, 0.0))             # far from any wall
+    assert rf.p1.x() == pytest.approx(48.0, abs=1e-6)    # plain grid snap stands
 
 
 def _aligned(scene):

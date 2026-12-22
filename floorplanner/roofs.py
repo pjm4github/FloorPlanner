@@ -2355,8 +2355,9 @@ class RoofItem(QGraphicsItem):
         the EAVE line and lets the wall follow inboard, and which a shed still
         uses), this moves the WALL directly -- wall and eave are two separate
         plain-gable controls."""
-        ux, uy, _, _ = self._axis()
+        ux, uy, nx, ny = self._axis()
         target = wall_snap_len(scene_pt.x() * ux + scene_pt.y() * uy)
+        target = self._snap_gable_end_u(target, ux, uy, nx, ny)
         p1u = self.p1.x() * ux + self.p1.y() * uy
         p2u = self.p2.x() * ux + self.p2.y() * uy
         if end == 0:
@@ -2369,6 +2370,38 @@ class RoofItem(QGraphicsItem):
             d = target - p2u
             self.set_ridge(self.p1,
                            QPointF(self.p2.x() + ux * d, self.p2.y() + uy * d))
+
+    def _snap_gable_end_u(self, target, ux, uy, nx, ny):
+        """0488: SNAP a dragged gable end's along-ridge position `target` onto a
+        same-floor house WALL that runs ACROSS the ridge (along the normal) under
+        the gable's span -- so the purple gable wall clicks onto the wall it
+        overlaps, then reads violet at that wall's width (`_wall_line_backing`,
+        `paint`). The nearest such wall within its half-thickness + 6in wins; no
+        wall in range leaves `target` untouched (the usual grid snap stands).
+        An auto-synced `dormer` wall and a wall on another floor do not pull."""
+        sc = self.scene()
+        if sc is None:
+            return target
+        sl, sr = self._span_in[0], self._span_in[1]
+        best, best_d = target, None
+        for w in sc.items():
+            if (not isinstance(w, WallItem) or w.floor != self.floor
+                    or getattr(w, "wall_type", None) == "dormer"):
+                continue
+            dx, dy = w.p2.x() - w.p1.x(), w.p2.y() - w.p1.y()
+            ln = math.hypot(dx, dy)
+            if ln < 1e-6 or abs((dx * ux + dy * uy) / ln) > 0.26:
+                continue                        # not within ~15deg of the normal
+            mx, my = (w.p1.x() + w.p2.x()) / 2.0, (w.p1.y() + w.p2.y()) / 2.0
+            wu = mx * ux + my * uy
+            wn = mx * nx + my * ny
+            if not (-sr - 6.0 <= wn <= sl + 6.0):
+                continue                        # not under this gable's span
+            tol = float(getattr(w, "thickness_in", EXTERIOR_T)) / 2.0 + 6.0
+            d = abs(wu - target)
+            if d <= tol and (best_d is None or d < best_d):
+                best, best_d = wu, d
+        return best
 
     def drag_end(self, end: int, scene_pt: QPointF):
         """Gable-end grip: move that ridge endpoint ALONG the ridge axis so
@@ -2631,20 +2664,19 @@ class RoofItem(QGraphicsItem):
         self._wall_memo = (key, out)
         return out
 
-    def _dormer_wall_is_manual(self, a, b):
-        """0454: is this dormer wall line (plan `(a, b)`) backed by a house wall
-        the user DREW on this dormer's floor -- so the dormer YIELDS to it and it
-        can carry openings -- rather than one the dormer mints itself? Drives the
-        auto (teal) vs manual (violet) colouring of a SELECTED dormer's walls.
-        Mirrors `fp3d._on_a_wall`: both ends within a house wall's half-thickness
-        (plus a small tolerance) of its centreline, on the SAME floor (a wall a
-        storey below, under the dormer's plan footprint, does not count). A wall
-        of type `dormer` is one the dormer AUTO-synced itself (`sync_dormer_walls`,
-        roofs.py), so it is NOT a hand-drawn wall and does not make the side
-        manual -- otherwise every dormer with synced walls would read manual."""
+    def _wall_line_backing(self, a, b):
+        """0454/0488: the house `WallItem` a plan line `(a, b)` STANDS ON -- both
+        ends within its half-thickness (plus a small tolerance) of its centreline,
+        on the SAME floor -- or `None`. Mirrors `fp3d._on_a_wall`. A wall a storey
+        below, under the plan footprint, does not count (floor-aware). A wall of
+        type `dormer` is one a dormer AUTO-synced itself (`sync_dormer_walls`), NOT
+        hand-drawn, so it is skipped -- otherwise every dormer with synced walls
+        would read as backed. Drives the manual(violet)/auto(teal) colouring of a
+        selected dormer's or plain roof's gable walls, and gives the backing wall's
+        thickness so a backed gable face draws at its width (0488)."""
         sc = self.scene()
         if sc is None:
-            return False
+            return None
         from floorplanner.roofclip import Pt, _dist_to_segment
         pa, pb = Pt(a.x(), a.y()), Pt(b.x(), b.y())
         for w in sc.items():
@@ -2655,8 +2687,15 @@ class RoofItem(QGraphicsItem):
             p, q = Pt(w.p1.x(), w.p1.y()), Pt(w.p2.x(), w.p2.y())
             if (_dist_to_segment(pa, p, q) <= tol
                     and _dist_to_segment(pb, p, q) <= tol):
-                return True
-        return False
+                return w
+        return None
+
+    def _dormer_wall_is_manual(self, a, b):
+        """0454: is this dormer wall line (plan `(a, b)`) backed by a house wall
+        the user DREW on this dormer's floor -- so the dormer YIELDS to it and it
+        can carry openings -- rather than one the dormer mints itself? Drives the
+        auto (teal) vs manual (violet) colouring of a SELECTED dormer's walls."""
+        return self._wall_line_backing(a, b) is not None
 
     def dormer_face_window_spans(self):
         """Phase C (0291): each of the dormer's own face windows as a
@@ -4155,22 +4194,37 @@ class RoofItem(QGraphicsItem):
             for p, q in trace:
                 painter.drawLine(p, q)
         if self.isSelected() and not ghost and self._is_plain_gable():
-            # 0486: the PURPLE gable-end FACE -- the gable WALL line the purple
-            # knob moves -- drawn across each unclipped GABLE end (at the
-            # eaves-start, span wide; the overhang reaches past it to the orange
-            # eave). Patrick 2026-12-22: "when the purple is moved it should draw
-            # the purple gable end face when the roof is selected."
+            # 0486/0488: the gable-end FACE -- the gable WALL line the purple knob
+            # moves, across each unclipped GABLE end -- coloured LIKE A DORMER's
+            # wall (Patrick 2026-12-22): VIOLET (manual) where a house wall stands
+            # under it (it overlaps / snaps to that wall and draws at its width),
+            # TEAL (auto) where the roof mints it itself. A band, one fill each, so
+            # it reads at a glance -- the 0486 version was a thin line, always
+            # purple, which ignored the wall below.
             _, _, nx, ny = self._axis()
-            face_pen = QPen(QColor(147, 51, 234), 2.4, Qt.PenStyle.SolidLine)
-            face_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(face_pen)
             sl, sr = self._span_in[0], self._span_in[1]
             for e in (0, 1):
                 if self.end_clip[e] or not self.gable[e]:
                     continue
                 w = self._clipped_end(e)
-                painter.drawLine(QPointF(w.x() + nx * sl, w.y() + ny * sl),
-                                 QPointF(w.x() - nx * sr, w.y() - ny * sr))
+                a = QPointF(w.x() + nx * sl, w.y() + ny * sl)
+                b = QPointF(w.x() - nx * sr, w.y() - ny * sr)
+                backing = self._wall_line_backing(a, b)
+                col = DORMER_WALL_MANUAL if backing is not None else DORMER_WALL_AUTO
+                half = (float(getattr(backing, "thickness_in", EXTERIOR_T)) / 2.0
+                        if backing is not None else EXTERIOR_T / 2.0)
+                dx, dy = b.x() - a.x(), b.y() - a.y()
+                ln = math.hypot(dx, dy) or 1.0
+                ox, oy = -dy / ln * half, dx / ln * half
+                band = QPolygonF([
+                    QPointF(a.x() + ox, a.y() + oy), QPointF(b.x() + ox, b.y() + oy),
+                    QPointF(b.x() - ox, b.y() - oy), QPointF(a.x() - ox, a.y() - oy)])
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(col))
+                painter.drawPolygon(band)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(QPen(col.darker(135), 0))
+                painter.drawPolygon(band)
         if self.isSelected():
             # Patrick's own check of R4b: the selection must hug the roof
             # -- the eave rectangle, oriented with the ridge -- not the
