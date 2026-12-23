@@ -1389,7 +1389,18 @@ def _roof_gable_faces(lf, walls, roofclip_mod, t, openings=(), z_base=0.0,
                         if band is not None:
                             cuts.append((a, b, band))   # the climbing wall carries it
                         continue
-                    ring = [a, b, Pt(b.x() + ix, b.y() + iy), Pt(a.x() + ix, a.y() + iy)]
+                    # 0490 (Patrick 2026-12-22, his Wiscaway CENTRE roof): CENTRE
+                    # the gable slab on the gable line -- half of `t` to either side
+                    # -- instead of extruding a full `t` INWARD. The climbing house
+                    # wall under the WALLED part of the same gable straddles its
+                    # centreline, which sits on the gable line; a wholly-inward roof
+                    # slab put its outer face a half-wall PROUD of that, so where the
+                    # walled part met the open part a ~t/2 step stood up and read as a
+                    # vertical SEAM. Centred, the roof's own gable face is flush with
+                    # the wall it meets -- one continuous gable plane, no seam.
+                    hx, hy = ix / 2.0, iy / 2.0
+                    ring = [Pt(a.x() - hx, a.y() - hy), Pt(b.x() - hx, b.y() - hy),
+                            Pt(b.x() + hx, b.y() + hy), Pt(a.x() + hx, a.y() + hy)]
                     top = [RC.surface_height(lf, v) - 0.5 for v in ring]
                     parts.extend(_face_pieces(ring, top, [base_z] * 4, band))
     return parts, cuts

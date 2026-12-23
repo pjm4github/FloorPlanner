@@ -140,3 +140,56 @@ def test_a_roof_cuts_its_own_window_into_the_gable_wall_it_builds(fp3d):
     assert _hits(without, *_ray(140.0)) > 0, "the roof-built gable should be solid here"
     assert _hits(with_w, *_ray(140.0)) == 0, "the window was not cut into the roof-built gable"
     assert _hits(with_w, *_ray(180.0)) > 0, "above the head should stay solid gable"
+
+
+# 0490 (Patrick 2026-12-22, his Wiscaway CENTRE roof): a gable end PARTLY over a
+# wall. The east gable (x=400) is walled only on its SOUTH half (B->E, y 0..100);
+# its NORTH half (y 100..200) is open, so the roof builds its OWN gable there. The
+# roof's own gable face must be FLUSH with the climbing wall it meets -- centred on
+# the gable line, not extruded a full wall inward, which left a ~t/2 vertical SEAM.
+_VE = _V + [{"id": "E", "x": 400.0, "y": 100.0}]
+_WALLS_HALF_EAST = [_wall(0, "A", "B"), _wall(1, "B", "E"), _wall(2, "C", "D"), _wall(3, "D", "A")]
+
+
+def _doc_half(openings):
+    return {"format": "floorplanner-design", "version": 6, "units": "inches",
+            "settings": {},
+            "levels": [{"id": "L1", "name": "default", "elevation_in": 0.0,
+                        "height_in": 96.0, "kind": "storey", "reference": False}],
+            "vertices": _VE, "walls": _WALLS_HALF_EAST, "rooms": [_ROOM],
+            "furnishings": [], "groups": [],
+            "roofs": [dict(_ROOF, openings=list(openings))]}
+
+
+def _outer_x(mesh, y, z, x0=410.0):
+    """The outermost (largest-x) face of the east gable on a ray fired inward
+    (-x) from x0 at world (x0, -y, z); None if the ray hits nothing."""
+    verts, faces = mesh.verts, mesh.faces
+    a = np.array([x0, -y, z], float)
+    d = np.array([-1.0, 0.0, 0.0], float)
+    v0, v1, v2 = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
+    e1, e2 = v1 - v0, v2 - v0
+    pv = np.cross(d, e2)
+    det = np.einsum("ij,ij->i", e1, pv)
+    ok = np.abs(det) > 1e-12
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    tv = a - v0
+    u = np.einsum("ij,ij->i", tv, pv) * inv
+    q = np.cross(tv, e1)
+    w = np.einsum("j,ij->i", d, q) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    hit = ok & (u >= -1e-9) & (w >= -1e-9) & (u + w <= 1 + 1e-9) & (t >= 0) & (t <= 40)
+    ts = t[hit]
+    return None if ts.size == 0 else x0 - float(ts.min())
+
+
+def test_the_roof_gable_is_flush_with_the_climbing_wall_no_seam(fp3d):
+    ext = _east_wall(fp3d.build_model(_doc_half([]), furnishings=False, floors=False))
+    walled = _outer_x(ext, 50.0, 140.0)    # south half: the climbing house wall
+    opened = _outer_x(ext, 150.0, 140.0)   # north half: the roof's own gable face
+    assert walled is not None, "the climbing gable wall is missing on the walled half"
+    assert opened is not None, "the roof did not close the open half of the gable"
+    # flush: no ~t/2 (3in) step between the walled and roof-built parts of one end
+    assert abs(walled - opened) < 1.0, (
+        f"seam: walled outer x={walled} vs roof-built x={opened} "
+        f"(step {abs(walled - opened):.2f}in)")
