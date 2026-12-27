@@ -805,6 +805,13 @@ def _diagonal(poly) -> float:
     return math.hypot(max(xs) - min(xs), max(ys) - min(ys))
 
 
+def _unit(a, b):
+    """Unit vector from `a` to `b` (`(0.0, 0.0)` for a zero-length pair)."""
+    dx, dy = b.x() - a.x(), b.y() - a.y()
+    d = math.hypot(dx, dy)
+    return (dx / d, dy / d) if d > EPS else (0.0, 0.0)
+
+
 def joining_ext(rf, other_fp):
     """`(e0, e1)`: how far each of `rf`'s ends is extended for the clip --
     far enough to cross the other roof entirely when that ridge endpoint
@@ -1401,9 +1408,39 @@ def _compute_roof_clips(roofs, diag=None) -> dict:
                 # end: the front end of such a gable stays open as before.
                 continue
             swallowed[id(rf)].append((pt, min(overshoots) if overshoots else None))
-            if (not overshoots and surface_height(rf, pt)
-                    > max(surface_height(h, pt) for h in hosts) + EPS):
-                continue                      # open: a gable end in the air
+            if not overshoots:
+                h_rf = surface_height(rf, pt)
+                h_hosts = [surface_height(h, pt) for h in hosts]
+                if h_rf > max(h_hosts) + EPS:
+                    continue                  # open: a gable end in the air
+                ux, uy = _unit(pt, other)
+                converges = any(_contains(footprints[id(rf)], e)
+                                for h in hosts for e in (h.p1, h.p2))
+                parallel = all(abs(ux * hx + uy * hy) > 0.985
+                               for h in hosts
+                               for hx, hy in (_unit(h.p1, h.p2),))
+                if h_rf < min(h_hosts) - EPS and not converges and parallel:
+                    # Open the OTHER way too (Patrick 2026-12-26, "the roof
+                    # line missing between the garage and the main house"): a
+                    # ridge end swallowed by a TALLER roof that this roof only
+                    # ABUTS end-to-end -- its ridge is PARALLEL to the taller
+                    # roof's, so extending it runs its planes straight on
+                    # UNDER the taller surface with no valley to meet (the end
+                    # poked a little way in, e.g. by the overhang). It does
+                    # not converge (NONE of the taller roof's own ends sits
+                    # inside this one) and it does not cross (no ridge
+                    # overshoot), so the extension is a pure phantom: it draws
+                    # no end line, erasing the line where the two roofs meet.
+                    # Left open, the end edge draws at the host's boundary.
+                    #
+                    # The joins this must NOT touch: an equal-height L (h_rf
+                    # within EPS of a host, so the height test misses); a
+                    # PERPENDICULAR wing whose planes DO meet the host at a
+                    # valley (not parallel -- test_roof_clip_trace); and a
+                    # lower roof CONVERGING with a host whose own corner sits
+                    # inside it (converges -- the short roofs under the
+                    # second-floor roof, test_roof_joined_domain).
+                    continue
             reach = 2.0 * max(_diagonal(footprints[id(h)]) for h in hosts)
             ext[id(rf)][end] = reach
             one_end = [0.0, 0.0]

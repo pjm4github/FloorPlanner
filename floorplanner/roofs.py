@@ -3963,6 +3963,31 @@ class RoofItem(QGraphicsItem):
             return [], []
         ux, uy, nx, ny = self._axis()
         p1, p2 = self.p1, self.p2
+        if self.form == "shed":
+            # A SHED dormer's eaves follow the SHED convention, like
+            # `_dormer_wall_lines` (0469) and the `drag_soffit`/`drag_face_eave`
+            # grips (0471): the roof is ONE plane running from the HIGH back edge
+            # (`p1`->`p2`, which lies ON the host) out along `+n` by the depth
+            # (`span_in[0]`) to the low FACE. Its overhangs are the FACE overhang
+            # (`overhang_in[0]`, projecting `+n` past the face) and the two SIDE
+            # overhangs (`end_overhang_in[side]`, projecting past each end cheek
+            # along `u` -- `p1` is the side-0 cheek on the `-u` end, `p2` side 1).
+            # The back edge sits on the host, so no eave is drawn there (as a
+            # gable dormer draws none across its back). The gable branch below
+            # read `p1` as the FACE and the sides as `u`, which is the shed's
+            # layout rotated 90 degrees -- it drew the eaves wrong (stubs at one
+            # corner) and left three sides missing.
+            depth = self._span_in[0]
+            oh_f = self._overhang_in[0]
+            eos = list(self.end_overhang_in or ())
+            eo0 = eos[0] if len(eos) > 0 else 0.0
+            eo1 = eos[1] if len(eos) > 1 else 0.0
+            fd = depth + oh_f
+            hl = QPointF(p1.x() - ux * eo0, p1.y() - uy * eo0)   # high edge, p1 end
+            hr = QPointF(p2.x() + ux * eo1, p2.y() + uy * eo1)   # high edge, p2 end
+            fl = QPointF(hl.x() + nx * fd, hl.y() + ny * fd)     # face eave, p1 end
+            fr = QPointF(hr.x() + nx * fd, hr.y() + ny * fd)     # face eave, p2 end
+            return [(hl, fl), (hr, fr)], [(fl, fr)]
         eo = self.end_overhang_in[0]
         face = QPointF(p1.x() - ux * eo, p1.y() - uy * eo)   # the face eave line
         box = self.box_half_in

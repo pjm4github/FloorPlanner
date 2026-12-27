@@ -657,6 +657,49 @@ def test_a_shed_dormer_draws_a_face_and_a_cheek_at_each_end():
         assert math.hypot(b.x() - a.x(), b.y() - a.y()) == pytest.approx(depth)
 
 
+def test_a_shed_dormer_draws_its_eaves_like_its_walls_not_rotated():
+    # REGRESSION (Patrick, 2026-12-26, Wiscaway_Rev6 shed dormer): the EAVE
+    # outline (`_dormer_eave_lines`, the green side eaves + orange face eave)
+    # had no shed branch while the WALLS did (0469). It read `p1` as the face
+    # and the sides as the ridge direction -- the shed's layout rotated 90 deg
+    # -- so the dashed brown/green/orange outline came out as stubs at one
+    # corner with three sides missing. A shed's eaves must frame the dormer:
+    # two SIDE eaves running back over the depth (one at each width end), and a
+    # FACE eave across the width at the front.
+    scene = QGraphicsScene()
+    host = _host(scene)
+    p = _params("shed")
+    p.update(eave_overhang_left_in=8.0, eave_overhang_right_in=8.0,
+             face_overhang_in=10.0)
+    d = RoofItem.parametric_dormer(ANCHOR, 0.0, p, host, DEFAULT_FLOOR)
+    scene.addItem(d)
+    green, orange = d._dormer_eave_lines()
+    assert len(green) == 2, "a side eave at each width end"
+    assert len(orange) == 1, "one face eave across the front"
+    ux, uy, nx, ny = d._axis()
+
+    def _dir(a, b):
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        ln = math.hypot(dx, dy) or 1.0
+        return dx / ln, dy / ln
+
+    # each side eave runs back over the DEPTH (along +/-normal), NOT along the
+    # ridge (the old gable-convention bug drew them along the width)
+    for a, b in green:
+        dx, dy = _dir(a, b)
+        assert abs(abs(dx * nx + dy * ny) - 1.0) < 1e-6, "a side eave runs back"
+    # the two side eaves sit at opposite width ends (one each side of centre)
+    offs = sorted((((a.x() + b.x()) / 2 - d.p1.x()) * ux
+                   + ((a.y() + b.y()) / 2 - d.p1.y()) * uy) for a, b in green)
+    mid = (d.p1.x() * ux + d.p1.y() * uy + d.p2.x() * ux + d.p2.y() * uy) / 2 \
+        - (d.p1.x() * ux + d.p1.y() * uy)
+    assert offs[0] < mid < offs[1], "a side eave on each side of the centreline"
+    # the face eave spans the width (along the ridge)
+    fa, fb = orange[0]
+    fdx, fdy = _dir(fa, fb)
+    assert abs(abs(fdx * ux + fdy * uy) - 1.0) < 1e-6, "the face eave spans the width"
+
+
 # --------------------------------------------------------------------------
 # a dormer window can sit on a CHEEK wall, not only the face (Patrick 2026-12-20)
 # --------------------------------------------------------------------------

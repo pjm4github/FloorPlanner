@@ -76,6 +76,52 @@ def test_a_short_roof_joined_under_the_second_floor_roof_is_drawn_in_its_own_foo
     assert all(not c.warnings for c in clips.values())
 
 
+GARAGE_FIXTURE = (pathlib.Path(__file__).resolve().parent.parent
+                  / "fixtures" / "garage-abuts-house.json")
+
+
+def _lifted(fixture):
+    doc = json.loads(fixture.read_text(encoding="utf-8"))
+    elev = {lv["id"]: float(lv["elevation_in"]) for lv in doc["levels"]}
+    out = {}
+    for rec in doc["roofs"]:
+        g = RoofGeom.from_record(rec)
+        g.clip_name = rec["id"]
+        out[rec["id"]] = Lifted(g, elev[rec["level"]])
+    return out
+
+
+def test_a_lower_roof_abutting_a_taller_PARALLEL_roof_keeps_its_open_end():
+    """Patrick 2026-12-26, "the roof line missing between the garage and the
+    main house": the garage gable (ridge 308in) runs up alongside the taller
+    main-house gable (ridge 365in). Its inner ridge end pokes a little way
+    into the house footprint -- by the overhang -- but the house's own ends
+    are nowhere near it, the two ridges are PARALLEL, and the garage sits
+    BELOW the house there. So the garage does not join (merge) into the
+    house: it abuts it end-to-end and must keep its OPEN end, whose end line
+    draws where the two roofs meet. Joining it instead extended the garage
+    hundreds of inches under the house (clipped out of sight) and drew no end
+    line at all -- the missing line. Contrast the short roofs above, which
+    CONVERGE with their host (its own corner inside them) and so still join.
+    """
+    from floorplanner.roofclip import _contains, _unit
+    rf = _lifted(GARAGE_FIXTURE)
+    g, h = rf["garage"], rf["house"]
+    west = g.p1
+    # the geometry that makes this an abutment, not a join
+    assert _contains(footprint_polygon(h), west), "garage end pokes into the house"
+    assert surface_height(g, west) < surface_height(h, west) - 1.0, "garage is lower there"
+    assert not any(_contains(footprint_polygon(g), e) for e in (h.p1, h.p2)), \
+        "one-way: the house's own ends are not inside the garage"
+    ug, uh = _unit(g.p1, g.p2), _unit(h.p1, h.p2)
+    assert abs(ug[0] * uh[0] + ug[1] * uh[1]) > 0.985, "ridges are parallel"
+    # so the garage keeps its open end (no join extension) and nobody warns
+    clips = compute_roof_clips(list(rf.values()))
+    assert clips[id(g)].ext == (0.0, 0.0), "garage was joined away under the house"
+    assert clips[id(h)].ext == (0.0, 0.0)
+    assert all(not c.warnings for c in clips.values())
+
+
 def test_the_three_way_junction_keeps_its_ground_in_a_host_the_end_stands_over():
     """The counter-case the rule must not break (0176/0177, R4g): in the
     three-ridge fixture rf2's end stands inside rf3 above its surface AND

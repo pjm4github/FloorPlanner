@@ -1,0 +1,78 @@
+{
+  "levels": [
+    {
+      "id": "L1",
+      "elevation_in": 0.0
+    }
+  ],
+  "roofs": [
+    {
+      "ridge": [
+        [
+          389.70500000000004,
+          552.0
+        ],
+        [
+          948.0,
+          552.0
+        ]
+      ],
+      "eaves_h_in": 120.0,
+      "ridge_h_in": 365.0,
+      "overhang_in": [
+        16.0,
+        16.0
+      ],
+      "span_in": [
+        294.0,
+        284.0
+      ],
+      "eaves_bind": "manual",
+      "gable": [
+        true,
+        true
+      ],
+      "marker_end": 1,
+      "end_overhang_in": [
+        12.0,
+        24.0
+      ],
+      "id": "house",
+      "level": "L1"
+    },
+    {
+      "ridge": [
+        [
+          960.0,
+          570.0
+        ],
+        [
+          1284.0,
+          570.0
+        ]
+      ],
+      "eaves_h_in": 118.0,
+      "ridge_h_in": 308.0,
+      "overhang_in": [
+        16.0,
+        16.0
+      ],
+      "span_in": [
+        228.0,
+        224.0
+      ],
+      "eaves_bind": "manual",
+      "gable": [
+        true,
+        true
+      ],
+      "marker_end": 1,
+      "end_overhang_in": [
+        0.0,
+        12.0
+      ],
+      "id": "garage",
+      "level": "L1"
+    }
+  ]
+}
