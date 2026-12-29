@@ -25,11 +25,26 @@ from dataclasses import dataclass
 from floorplanner.design.validate import _invariant_key
 
 _WIDTH = re.compile(r"^\s*(\d{2})(\d{2})\s*$")
+_ID = re.compile(r"\b[a-z]+\d+\b")
 
 
 def subjects(message: str):
     """The ids and quoted names a message points at, in a stable order."""
     return _invariant_key(message)[1]
+
+
+def ids_in_order(message: str):
+    """The document ids a message names, in the ORDER they appear in its text
+    (duplicates dropped, first occurrence kept). `subjects()` sorts; precise
+    focus needs the order, because a message mentions the fault's own point
+    LAST -- "edge v68->v85 passes through wall endpoint v74" ends on v74, the
+    wall corner that is the actual problem."""
+    seen, out = set(), []
+    for s in _ID.findall(message):
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
 
 
 @dataclass(frozen=True)
@@ -112,10 +127,22 @@ def _points_of(subject, by):
     return None, None
 
 
-def locate(doc, message: str):
+def locate(doc, message: str, precise: bool = False):
     """The `Spot` a violation message points at in `doc`, or None when none
     of its subjects can be placed. The rectangle encloses every subject
-    that resolved; the level is the first resolved subject's."""
+    that resolved; the level is the first resolved subject's.
+
+    `precise=True` tightens the rectangle onto the SMALLEST thing the fault
+    sits on, by a strict precedence (Patrick, 2026-12): **a VERTEX if the
+    message names one; else a WALL (or opening) if it names one; else the
+    ROOM** -- and within a tier the LAST-mentioned one, because a message ends
+    on its own fault point. For "I15 room r15 edge v80->v81 passes through wall
+    endpoint v99" that is v99 ALONE -- the wall corner the edge crosses, not
+    the edge's own ends; for "I6 wall w89 sides ..." it is the wall w89, not
+    the rooms the message also names; for "I11 rooms 'Kitchen' and 'Hall'
+    overlap", which names neither a vertex nor a wall, it is the rooms, same as
+    the default box. `found`/`missing` are unchanged -- they describe what
+    resolved, not what was boxed."""
     by = _index(doc)
     pts, level, found, missing = [], None, [], []
     for s in subjects(message):
@@ -127,7 +154,16 @@ def locate(doc, message: str):
         pts.extend(p)
         if level is None and lid is not None:
             level = by["levels"].get(lid, lid)
-    if not pts:
+    if precise:
+        order = ids_in_order(message)
+        vlast = next((s for s in reversed(order) if s in by["vertices"]), None)
+        wlast = next((s for s in reversed(order)
+                      if s in by["walls"] or s in by["openings"]), None)
+        pick = vlast or wlast                  # vertex beats wall; last within tier
+        use = _points_of(pick, by)[0] if pick else pts
+    else:
+        use = pts
+    if not use:
         return None
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    xs, ys = [q[0] for q in use], [q[1] for q in use]
     return Spot(level, (min(xs), min(ys), max(xs), max(ys)), tuple(found), tuple(missing))

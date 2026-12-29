@@ -14,7 +14,7 @@ import pytest
 from PyQt6.QtCore import QPointF
 
 from floorplanner.design import validate
-from floorplanner.design.locate import Spot, locate, subjects
+from floorplanner.design.locate import Spot, ids_in_order, locate, subjects
 
 pytestmark = pytest.mark.io
 
@@ -154,6 +154,67 @@ def test_opening_a_malformed_v5_file_lists_every_violation_and_each_row_goes_the
     dlg.close()
 
 
+def test_selecting_a_problem_focuses_it_on_the_plan_and_close_clears_it(fp, win):
+    """FOCUS ON SELECT (2026-12): the open report draws the heavy BLUE focus box
+    around the place a selected row names -- the clicked one ONLY, so
+    re-selecting replaces rather than accumulates -- and closing the dialog takes
+    the box down."""
+    doc = _doc()
+    doc["walls"][0]["openings"][1]["anchor"] = {"from": "v1", "offset_in": 110.0}   # o2 overlaps o1
+    doc["vertices"].append({"id": "v7", "level": "L2", "x": 700.0, "y": 700.0})     # orphan
+    win.prepare_headless()
+    win.resize(1200, 800)
+    win.open_document(copy.deepcopy(doc), interactive=True)
+    dlg = win._problems_dialog
+
+    def markers():
+        return [it for it in win.scene.items()
+                if getattr(it, "_fp_focus_marker", False)]
+
+    assert markers() == [], "no box until a row is selected"
+    r10 = next(i for i, m in enumerate(dlg.messages) if m.startswith("I10"))
+    dlg.list.setCurrentRow(r10)
+    assert len(markers()) == 1, "the selected problem is focused"
+
+    r7 = next(i for i, m in enumerate(dlg.messages) if m.startswith("I7"))
+    dlg.list.setCurrentRow(r7)
+    assert len(markers()) == 1, "the clicked problem only -- the box is replaced"
+
+    dlg.close()
+    assert markers() == [], "closing the dialog clears the box"
+
+
+def test_precise_prefers_the_vertex_then_the_wall_then_the_room():
+    """The focus box follows a strict precedence: a VERTEX the message names,
+    else a WALL, else the ROOM -- and within a tier the LAST-mentioned one,
+    because a message ends on its own fault point."""
+    doc = _doc()
+    # VERTEX tier: an I15 names v1, v2 (the edge) and v8 (the wall endpoint it
+    # crosses) -- box v8 ALONE, the LAST mentioned, not the whole edge.
+    doc["vertices"].append({"id": "v8", "level": "L1", "x": 120.0, "y": 0.0})
+    doc["vertices"].append({"id": "v9", "level": "L1", "x": 120.0, "y": 60.0})
+    doc["walls"].append({"id": "w9", "level": "L1", "v1": "v8", "v2": "v9",
+                         "type": "interior"})
+    i15 = next((e for e in validate.check(doc, deep=True, boundary=True)
+                if e.startswith("I15")), None)
+    assert i15, "precondition: the plan carries an I15 finding"
+    assert ids_in_order(i15)[-1] == "v8", "the wall endpoint is mentioned last"
+    assert locate(doc, i15, precise=True).rect == pytest.approx(
+        (120.0, 0.0, 120.0, 0.0)), "the wall endpoint vertex alone"
+
+    # WALL tier: a message that names a wall and two rooms but NO vertex boxes
+    # the wall, not the rooms.
+    msg = "I6  wall w2 sides ['r1'] != outline users ['r1', 'r9']"
+    assert not any(s.startswith("v") for s in subjects(msg)), \
+        "precondition: names no vertex"
+    spot = locate(doc, msg, precise=True)
+    assert spot.rect == pytest.approx((240.0, 0.0, 240.0, 180.0)), "wall w2's span"
+
+    # ROOM tier: an I11 names neither -> fall back to the rooms.
+    assert locate(doc, "I11 rooms 'Den' and 'Nowhere' overlap",
+                  precise=True).rect == pytest.approx((0.0, 0.0, 240.0, 180.0))
+
+
 def test_a_clean_v5_file_opens_with_no_dialog(fp, win):
     win.prepare_headless()
     win.open_document(_doc(), interactive=True)
@@ -168,10 +229,12 @@ def test_the_real_malformed_fixture_places_its_violation(fp, win):
     assert errs and errs[0].startswith("I6  wall w90")
     spot = locate(doc, errs[0])
     assert spot is not None and "w90" in spot.found and spot.missing == ()
+    # the view focuses the PRECISE target (wall w90 here), not the broad rect
+    focus = locate(doc, errs[0], precise=True)
     win.prepare_headless()
     win.open_document(doc, interactive=True)
     dlg = win._problems_dialog
     dlg.list.setCurrentRow(0)
-    x0, y0, x1, y1 = spot.rect
+    x0, y0, x1, y1 = focus.rect
     assert _visible_rect(win).contains(QPointF((x0 + x1) / 2, (y0 + y1) / 2))
     dlg.close()

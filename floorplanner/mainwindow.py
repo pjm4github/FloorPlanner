@@ -1019,6 +1019,13 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.a_plan_show.setEnabled(False)
         self.a_plan_show.toggled.connect(self.toggle_plan_problems)
         m_edit.addAction(self.a_plan_show)
+        # 2026-12: the navigable list is its own action, not something Check
+        # plan pops every run -- the boxes are the at-a-glance half, the list
+        # is the opt-in navigator. Enabled by a scan, alongside Show and Clear.
+        self.a_plan_list = QAction("List plan problems…", self)
+        self.a_plan_list.setEnabled(False)
+        self.a_plan_list.triggered.connect(self.list_plan_problems)
+        m_edit.addAction(self.a_plan_list)
         self.a_plan_clear = QAction("Clear plan problems", self)
         self.a_plan_clear.setEnabled(False)
         self.a_plan_clear.triggered.connect(self.clear_plan_problems)
@@ -3079,21 +3086,54 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         gaps). A re-run rescans; the status line reports anything on other
         floors or that could not be placed. Enables Show/hide and Clear.
 
+        The boxes are the at-a-glance half; the navigable list is a SEPARATE
+        opt-in action (`Edit ▸ List plan problems…`, `list_plan_problems`),
+        enabled here, not a window this pops every run. The scan's spots are
+        kept on `self._plancheck_spots` so that action can open the list without
+        rescanning.
+
         Returns the ProblemSpots boxed, so a test or macro reads the result
         without a modal (`interactive` is accepted for call-site symmetry; the
         method shows nothing modal)."""
         from floorplanner.plancheck import PlanCheckOverlay, problem_spots
         if getattr(self, "_plan_overlay", None) is None:
             self._plan_overlay = PlanCheckOverlay(self.scene)
-        spots, other, unplaceable = problem_spots(self)
-        self._plan_overlay.set_visible(True)
-        self._plan_overlay.show_spots(spots)
+
+        # DEFECT 26 CLASS. This is a Qt slot, and its scan walks the LIVE
+        # scene via `design_from_scene` -- which during an edit can hold
+        # transient geometry the validator was never handed on save. An
+        # exception escaping here reaches `sys.excepthook` and then
+        # `qFatal()` -> `abort()`, and on a Windows GUI session the user
+        # loses unsaved work. Unlike `_verify_or_report`, whose job is to
+        # SURFACE a named violation (narrow catch), a crash mid-scan is not
+        # a finding -- it is a fault to report and survive. So the catch is
+        # broad, but never silent: the status line names it and
+        # `_persist_plancheck_corpse` writes the traceback and the exact
+        # plan to disk, so the fault stays diagnosable (the pattern
+        # `_persist_verify_corpse` set). The plan is untouched either way.
+        try:
+            spots, other, unplaceable, doc = problem_spots(self)
+            self._plan_overlay.set_visible(True)
+            self._plan_overlay.show_spots(spots)
+        except Exception as exc:                 # noqa: BLE001 - must not abort
+            path = self._persist_plancheck_corpse(exc)
+            tail = f" Details saved to {path}." if path else ""
+            self.status(f"Check plan could not run: {type(exc).__name__}: "
+                        f"{exc}.{tail} Your plan is unchanged.")
+            return []
 
         self.a_plan_show.blockSignals(True)      # reflect, don't re-toggle
         self.a_plan_show.setChecked(True)
         self.a_plan_show.blockSignals(False)
         self.a_plan_show.setEnabled(bool(spots))
         self.a_plan_clear.setEnabled(bool(spots))
+        # keep the scan's spots AND the doc they were placed against, so List
+        # plan problems can open the navigator (and box a problem's precise
+        # vertex/wall) without rescanning; the action enables only when there
+        # is something to list.
+        self._plancheck_spots = list(spots)
+        self._plancheck_doc = doc
+        self.a_plan_list.setEnabled(bool(spots))
 
         if spots:
             msg = (f"{len(spots)} problem(s) boxed on floor "
@@ -3110,6 +3150,49 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.status(msg + ".")
         return spots
 
+    def list_plan_problems(self):
+        """Edit ▸ List plan problems… -- open the NON-MODAL navigator for the
+        problems the last Check plan boxed: one row per boxed problem, selecting
+        it takes the view there. The boxes are already on the plan, so the list
+        draws no second box over them (`box_on_select=False`); each row carries
+        the spot's own rectangle, so it needs no re-`locate` (a gap names no id
+        and could not be placed from its message alone). Replaces any prior
+        problems window, as `_report_problems` does. Does nothing until a scan
+        has run (the action is disabled until then)."""
+        from floorplanner.design.locate import Spot
+        from floorplanner.problems import DesignProblemsDialog   # late: UI, no cycle
+        spots = getattr(self, "_plancheck_spots", None)
+        if not spots:
+            self.status("Nothing to list -- run Check plan first.")
+            return None
+        messages, lspots = [], []
+        for sp in spots:
+            label = sp.label
+            if sp.kind == "gap":                 # gaps share a message: add where
+                x0, y0 = sp.rect[0], sp.rect[1]
+                label = f"{sp.label} at ({x0:.0f}, {y0:.0f})"
+            messages.append(label)
+            lspots.append(Spot(sp.floor, tuple(sp.rect), (), ()))
+        old = getattr(self, "_problems_dialog", None)
+        if old is not None:
+            try:
+                old.close()
+            except RuntimeError:                 # already deleted on close
+                pass
+        head = (f"{len(spots)} problem(s) boxed on floor '{self.active_floor}'. "
+                "Select one to focus its vertex/wall.")
+        # the plan already carries the red at-a-glance boxes; the list adds the
+        # HEAVY BLUE focus box on the selected problem's precise point. `doc`
+        # lets it tighten onto the vertex/wall a message names (not the room);
+        # `spots` carries the gap rects, which name no id and could not be
+        # placed from their message alone.
+        dlg = DesignProblemsDialog(
+            self, "Plan problems", head, messages,
+            getattr(self, "_plancheck_doc", {}), spots=lspots)
+        self._problems_dialog = dlg
+        dlg.show()
+        return dlg
+
     def toggle_plan_problems(self, on):
         """Edit ▸ Show/hide plan problems -- toggle the boxes' visibility
         without recomputing them."""
@@ -3119,14 +3202,24 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
 
     def clear_plan_problems(self):
         """Edit ▸ Clear plan problems -- take every box down and disable the
-        Show/hide and Clear items until the next scan."""
+        Show/hide, List and Clear items until the next scan. Also closes the
+        navigator list, which has nothing left to point at."""
         ov = getattr(self, "_plan_overlay", None)
         if ov is not None:
             ov.clear()
+        dlg = getattr(self, "_problems_dialog", None)
+        if dlg is not None:
+            try:
+                dlg.close()
+            except RuntimeError:                 # already deleted on close
+                pass
+            self._problems_dialog = None
+        self._plancheck_spots = []
         self.a_plan_show.blockSignals(True)
         self.a_plan_show.setChecked(False)
         self.a_plan_show.blockSignals(False)
         self.a_plan_show.setEnabled(False)
+        self.a_plan_list.setEnabled(False)
         self.a_plan_clear.setEnabled(False)
         self.status("Cleared the plan-check problems.")
 
@@ -3299,6 +3392,47 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                 json.dump(payload, fh, indent=1, default=str)
         except Exception:                     # evidence must never break the app
             pass
+
+    def _persist_plancheck_corpse(self, exc):
+        """Write a caught Check-plan failure to disk, then carry on. Returns
+        the file path, or None if even the dump failed.
+
+        SAME CONTRACT AS `_persist_verify_corpse` (defect 26). `check_plan`'s
+        guard turns a mid-scan crash into a report; this keeps the fault
+        diagnosable afterwards -- the exact traceback plus a snapshot of the
+        plan that produced it, since the scan runs off the LIVE scene and the
+        crashing state is otherwise lost the moment the user edits on.
+        `snapshot()` is itself guarded: the scene may be exactly what is
+        broken. Never raises -- evidence-gathering that could fail the
+        operation would be a second defect 26."""
+        import datetime
+        import json
+        import os
+        import tempfile
+        import traceback
+        try:
+            root = os.environ.get("FP_VERIFY_DUMP") or os.path.join(
+                tempfile.gettempdir(), "floorplanner-verify")
+            os.makedirs(root, exist_ok=True)
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            try:
+                doc = self.snapshot()
+            except Exception:                # the scene itself may be broken
+                doc = None
+            payload = {
+                "when": stamp,
+                "where": "check_plan",
+                "error": f"{type(exc).__name__}: {exc}",
+                "traceback": traceback.format_exc(),
+                "active_floor": getattr(self, "active_floor", None),
+                "document": doc,
+            }
+            path = os.path.join(root, f"plancheck-{stamp}.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=1, default=str)
+            return path
+        except Exception:                    # evidence must never break the app
+            return None
 
     def _commit_if_changed(self):
         """Snapshot the plan as one undo step if it differs from the last

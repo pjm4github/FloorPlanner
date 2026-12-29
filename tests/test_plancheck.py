@@ -38,17 +38,18 @@ def test_problem_spots_find_the_gaps_a_known_plan_carries(fp, win):
     count). The scan lists them as gap spots on the floor being edited, each
     with a four-number plan rectangle."""
     _load(win, "planc1.json")
-    spots, other, unplaceable = problem_spots(win)
+    spots, other, unplaceable, doc = problem_spots(win)
     gaps = [s for s in spots if s.kind == "gap"]
     assert len(gaps) >= 4, "the plan's own divider gaps must be found"
     assert all(s.floor == win.active_floor for s in gaps)
     assert all(len(s.rect) == 4 for s in gaps)
     assert isinstance(other, int) and isinstance(unplaceable, int)
+    assert doc.get("rooms"), "the scan returns the doc it ran against"
 
 
 def test_a_fresh_plan_has_nothing_to_box(fp, win):
     """An empty, valid plan yields no spots and leaves the overlay empty."""
-    spots, other, unplaceable = problem_spots(win)
+    spots, other, unplaceable, doc = problem_spots(win)
     assert spots == []
     assert (other, unplaceable) == (0, 0)
 
@@ -80,11 +81,12 @@ def test_check_plan_boxes_then_toggles_then_clears(fp, win):
     win.a_plan_show.setChecked(True)
     assert all(b.isVisible() for b in boxes)
 
-    # Clear removes them and disables both items
+    # Clear removes them and disables the three items
     win.clear_plan_problems()
     assert _markers(scene) == []
     assert not win.a_plan_show.isEnabled() and not win.a_plan_show.isChecked()
     assert not win.a_plan_clear.isEnabled()
+    assert not win.a_plan_list.isEnabled()
 
 
 def test_a_rescan_replaces_the_previous_boxes(fp, win):
@@ -93,6 +95,98 @@ def test_a_rescan_replaces_the_previous_boxes(fp, win):
     first = win.check_plan()
     again = win.check_plan()
     assert len(_markers(win.scene)) == len(again) == len(first)
+
+
+def test_check_plan_boxes_but_does_not_auto_open_the_list(fp, win):
+    """The boxes are Check plan's at-a-glance half; the navigable list is a
+    SEPARATE opt-in action, not a window every scan pops. A scan boxes and
+    enables List, but opens no window on its own."""
+    _load(win, "planc1.json")
+    win._problems_dialog = None
+    spots = win.check_plan()
+    assert spots, "the loaded plan has problems"
+    assert getattr(win, "_problems_dialog", None) is None, "no auto-popped list"
+    assert win.a_plan_list.isEnabled(), "but List is now available"
+
+
+def _focus_markers(scene):
+    return [it for it in scene.items() if getattr(it, "_fp_focus_marker", False)]
+
+
+def test_list_plan_problems_opens_the_navigable_list(fp, win):
+    """Edit ▸ List plan problems… opens the non-modal navigator for the boxed
+    problems -- one row each. Selecting a row adds the HEAVY BLUE focus box on
+    that problem's precise point (distinct from the red at-a-glance boxes, whose
+    count is unchanged). It needs a prior scan: with none, it opens nothing."""
+    _load(win, "planc1.json")
+    win._plancheck_spots = []
+    assert win.list_plan_problems() is None, "nothing to list without a scan"
+
+    spots = win.check_plan()
+    dlg = win.list_plan_problems()
+    assert dlg is not None and dlg.isVisible() and not dlg.isModal()
+    assert dlg is win._problems_dialog
+    assert len(dlg.messages) == len(spots), "one row per boxed problem"
+
+    red_before = len(_markers(win.scene))
+    dlg.list.setCurrentRow(0)                    # navigate to the first
+    assert len(_markers(win.scene)) == red_before, "the red boxes are untouched"
+    assert len(_focus_markers(win.scene)) == 1, "the selected problem is focused"
+    dlg.close()
+    assert _focus_markers(win.scene) == [], "closing clears the focus box"
+
+
+def test_clear_closes_the_open_list(fp, win):
+    """Clear plan problems closes the navigator too -- it has nothing left to
+    point at -- and drops the kept spots so List disables."""
+    _load(win, "planc1.json")
+    win.check_plan()
+    dlg = win.list_plan_problems()
+    assert dlg is not None
+    win.clear_plan_problems()
+    assert getattr(win, "_problems_dialog", None) is None
+    assert not win.a_plan_list.isEnabled()
+    assert win.list_plan_problems() is None
+
+
+def test_check_plan_reports_a_scan_crash_instead_of_aborting(
+        fp, win, monkeypatch, tmp_path):
+    """DEFECT 26 CLASS: `check_plan` is a Qt slot, and its scan walks the live
+    scene, which during an edit can hold transient geometry the scan was never
+    handed on save. An exception there used to escape the slot and `abort()`
+    the app, losing the user's work. The guard turns it into a reported,
+    survivable failure: no raise, no boxes, the plan untouched, and the fault
+    persisted to disk for diagnosis."""
+    import json as _json
+
+    import floorplanner.plancheck as plancheck
+
+    _load(win, "planc1.json")
+    before = win.snapshot()
+
+    def boom(_win):
+        raise RuntimeError("transient half-built wall")
+
+    # check_plan imports problem_spots from the module at call time, so
+    # patching it on the module is what the slot will see.
+    monkeypatch.setattr(plancheck, "problem_spots", boom)
+    monkeypatch.setenv("FP_VERIFY_DUMP", str(tmp_path))
+
+    result = win.check_plan()                    # must NOT raise
+
+    assert result == [], "a failed scan boxes nothing"
+    assert _markers(win.scene) == [], "a failed scan leaves no boxes"
+    assert win.snapshot() == before, "a failed scan does not touch the plan"
+    # the Clear action is not left enabled as if a live scan had boxed anything
+    assert not win.a_plan_clear.isEnabled()
+
+    # the fault is persisted: traceback + the plan that produced it
+    dumps = list(tmp_path.glob("plancheck-*.json"))
+    assert len(dumps) == 1, "the crash is written to disk for diagnosis"
+    payload = _json.loads(dumps[0].read_text(encoding="utf-8"))
+    assert payload["where"] == "check_plan"
+    assert "transient half-built wall" in payload["traceback"]
+    assert payload["document"] is not None
 
 
 # -- the boxes are presentation, never document ------------------------------

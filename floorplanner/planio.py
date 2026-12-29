@@ -158,56 +158,32 @@ class PlanIOMixin:
     # call site beside `_write_plan`.
     BOUNDARY_ASK_CODES = ("I15",)
 
-    def _boundary_ask(self, doc, interactive=True):
-        """THE SAVE BOUNDARY: ask, do not refuse. Returns True to go on writing.
+    def _i15_findings(self, doc):
+        """The SAVE-boundary (I15, outline-completeness) findings for `doc`,
+        recorded on `self._boundary_findings` so headless callers can read them.
 
-        D49's amended shape, applied to I15. **SAVE ASKS, IT DOES NOT REFUSE** --
-        a deform-to-follow drag can transiently produce geometry the user has
-        not finished with, and a hard refusal traps them with unsaveable work.
-        The existing refusal in `_write_plan` above is a different and older
-        decision about a different fault class, and this deliberately does not
-        touch it.
-
-        **AND THE REPORT MUST BE ACTIONABLE**, so it names the ROOM and the
-        POINT rather than an id: `r15` and `v80` tell a user nothing, while
-        "OFFICE at (1273.5, 315.0)" is somewhere they can look.
-
-        WHY I15 IS ASKED HERE AT ALL, given the load check. Measured: the app
+        WHY I15 IS ASKED AT SAVE AT ALL, given the load check. Measured: the app
         produces violations itself -- `normalize_walls` writes seven across two
         corpus plans, attributed to `weld_scene` -- so a load-only check would
-        miss exactly the files this application creates. Both boundaries, and
-        the reason is a measurement rather than symmetry.
-
-        Headless callers pass `interactive=False`: the findings land on
-        `self._boundary_findings` and the save proceeds, the `_import_rooms`
-        convention.
-        """
+        miss exactly the files this application creates."""
         errs = [e for e in check(doc, deep=True, boundary=True)
                 if e.startswith(self.BOUNDARY_ASK_CODES)]
         self._boundary_findings = errs
-        if not errs:
-            return True
-        V = {v["id"]: v for v in doc.get("vertices", ())}
-        R = {r["id"]: r for r in doc.get("rooms", ())}
-        lines = []
-        for e in errs[:6]:
-            room = next((R[t]["name"] for t in e.split() if t in R), "?")
-            pt = next((V[t] for t in e.split() if t in V), None)
-            where = f"({pt['x']:.1f}, {pt['y']:.1f})" if pt else "?"
-            lines.append(f"  • {room} at {where}")
-        more = "" if len(errs) <= 6 else f"\n  … and {len(errs) - 6} more"
-        text = (f"{len(errs)} room edge(s) run through a wall corner without "
-                f"naming it:\n\n" + "\n".join(lines) + more +
-                "\n\nThe plan can still be saved. Save anyway?")
-        self.status(f"Outline completeness: {len(errs)} finding(s).")
-        if not interactive:
-            return True
-        return QMessageBox.question(
-            self, "Outline completeness", text,
-            QMessageBox.StandardButton.Save
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save
-        ) == QMessageBox.StandardButton.Save
+        return errs
+
+    def _boundary_ask(self, doc, interactive=True):
+        """THE SAVE BOUNDARY, non-interactive half: record the I15 findings and
+        report the count. Returns True -- **SAVE ASKS, IT DOES NOT REFUSE**
+        (D49): a deform-to-follow drag can transiently produce geometry the user
+        has not finished with, and a hard refusal traps them with unsaveable
+        work. The INTERACTIVE ask is now the non-modal problems dialog driven
+        from `_write_plan` (Phase 2); this is the headless path (`save_path`),
+        the `_import_rooms` convention -- findings land on
+        `self._boundary_findings` and the save proceeds."""
+        errs = self._i15_findings(doc)
+        if errs:
+            self.status(f"Outline completeness: {len(errs)} finding(s).")
+        return True
 
     def _report(self, text, interactive, title):
         """Tell the user. A modal hangs headless, so scripted/test callers pass
@@ -676,38 +652,96 @@ class PlanIOMixin:
             "Floor plan JSON (*.json);;All files (*)")
         if not path:
             return
-        self._write_plan(path)
-        if self.current_path == path:    # _write_plan sets it ONLY on success
+        # the write can finish LATER (the non-modal boundary dialog, below), so
+        # the Save-As macro token is fired from the completion callback rather
+        # than inline -- otherwise it would record a save that had not happened.
+        def done(ok):
+            if not ok:
+                return
             rec = getattr(self, "_recorder", None)
             if rec is not None:          # macro recorder: Save As with its
                 rec.on_save_as(path)     # chosen file, as one ^+S token
+        self._write_plan(path, on_done=done)
 
-    def _write_plan(self, path: str):
-        # guarded: reached from the Save menu action, a Qt callback, where a
-        # raise becomes abort() (defect 26). The REFUSAL TO WRITE IS UNCHANGED
-        # -- "don't write a corrupt plan" is a deliberate decision this fix has
-        # no business overruling. Only the fatality was the bug, and a refusal
-        # the user can SEE was always the intent (defect 17's lesson).
+    def _write_plan(self, path: str, on_done=None):
+        """Save to `path`, calling `on_done(ok: bool)` when the write finishes
+        (or is declined). The I15 outline-completeness boundary is a NON-MODAL
+        dialog (Phase 2): it may still be open when this returns, and the write
+        then runs from its Save button -- so completion is a callback, not a
+        return value.
+
+        Guarded against defect 26 (this is reached from a Qt callback, where a
+        raise becomes abort()). THE REFUSAL TO WRITE A CORRUPT PLAN IS
+        UNCHANGED: invariant violations still refuse the write (a different,
+        older decision than the I15 boundary, which only asks)."""
         if not self._verify_or_report("save", deep=True):   # all fifteen
             self.status("Not saved: the plan has invariant violations "
                         "(see the message above).")
+            if on_done is not None:
+                on_done(False)
             return
         state = self.snapshot()
         on_disk = self.design_document()     # P2.2: the FILE is v5 now
-        if not self._boundary_ask(on_disk, interactive=True):
-            self.status("Not saved: cancelled at the outline-completeness "
-                        "report.")
+        errs = self._i15_findings(on_disk)
+        if not errs:                         # nothing to ask: write now
+            ok = self._commit_write(path, on_disk, state)
+            if on_done is not None:
+                on_done(ok)
             return
+        self._open_boundary_dialog(path, on_disk, state, errs, on_done)
+
+    def _commit_write(self, path, on_disk, state):
+        """Write `on_disk` to `path` and record the save. Returns True on
+        success. The one place the save file is actually written -- both the
+        clean path and the boundary dialog's Save button end here."""
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(on_disk, f, indent=1)
         except OSError as ex:
             QMessageBox.critical(self, "Save failed", str(ex))
-            return
+            return False
         self.current_path = path
         self._saved_state = state            # plan now matches what's on disk
         self._update_title()
         self.status(f"Saved {path}")
+        return True
+
+    def _open_boundary_dialog(self, path, on_disk, state, errs, on_done):
+        """The outline-completeness boundary as a NON-MODAL, click-through
+        dialog (Phase 2): the plan stays usable so each finding can be inspected
+        -- selecting a row focuses the wall corner it names -- and the Save
+        button drives the write. Exactly one of Save/Cancel takes effect,
+        whichever way the window is dismissed. Replaces any prior problems
+        window, as `_report_problems` does."""
+        from floorplanner.problems import DesignProblemsDialog   # late: UI, no cycle
+        self.status(f"Outline completeness: {len(errs)} finding(s).")
+
+        def on_save():
+            ok = self._commit_write(path, on_disk, state)
+            if on_done is not None:
+                on_done(ok)
+
+        def on_cancel():
+            self.status("Not saved: cancelled at the outline-completeness "
+                        "report.")
+            if on_done is not None:
+                on_done(False)
+
+        old = getattr(self, "_problems_dialog", None)
+        if old is not None:
+            try:
+                old.close()
+            except RuntimeError:                 # already deleted on close
+                pass
+        head = (f"{len(errs)} room edge(s) run through a wall corner without "
+                "naming it. Select one to focus the wall corner on the plan. "
+                "The plan can still be saved.")
+        dlg = DesignProblemsDialog(self, "Outline completeness", head, errs,
+                                   on_disk, accept_text="Save",
+                                   on_accept=on_save, on_reject=on_cancel)
+        self._problems_dialog = dlg
+        dlg.show()
+        return dlg
 
     def export_legacy_v4(self):
         """File ▸ Export legacy v4… -- kept for ONE release so nobody is

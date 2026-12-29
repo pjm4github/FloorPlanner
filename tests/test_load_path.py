@@ -491,6 +491,61 @@ def test_i15_save_asks_and_still_writes(fp, win, tmp_path):
         "the written file must be a real plan, not a stub"
 
 
+def _plan_with_i15(win):
+    """Load a plan and provoke the I15 save boundary, as the measured producer
+    `normalize_walls` does on `roundedMultifloor` -- returns nothing, leaves the
+    live scene carrying findings `design_document()` will report at save."""
+    from floorplanner.walls import normalize_walls
+    win.load_path(str(EXAMPLES / "roundedMultifloor.json"))
+    normalize_walls(win.scene)
+
+
+def test_save_boundary_is_non_modal_and_save_writes(fp, win, tmp_path):
+    """PHASE 2: the outline-completeness boundary is a NON-MODAL dialog, not a
+    blocking message box. `_write_plan` returns with nothing written and the
+    plan still clickable; the dialog's Save button drives the write, and the
+    completion callback fires then, not before."""
+    _plan_with_i15(win)
+    out = tmp_path / "boundary.json"
+    done = []
+    win._write_plan(str(out), on_done=done.append)
+
+    dlg = win._problems_dialog
+    assert dlg is not None and dlg.isVisible() and not dlg.isModal()
+    assert not out.exists(), "nothing is written until the user clicks Save"
+    assert done == [], "no completion until the user decides"
+
+    dlg._accept()                                # click Save
+    assert out.exists() and done == [True]
+    assert json.loads(out.read_text(encoding="utf-8"))["rooms"]
+    assert win.current_path == str(out)
+
+
+def test_save_boundary_cancel_does_not_write(fp, win, tmp_path):
+    """Cancelling (or closing the window) does not write and reports a declined
+    save -- exactly once."""
+    _plan_with_i15(win)
+    out = tmp_path / "boundary.json"
+    done = []
+    win._write_plan(str(out), on_done=done.append)
+
+    dlg = win._problems_dialog
+    dlg.close()                                  # Cancel / window close box
+    assert not out.exists(), "a cancelled boundary writes nothing"
+    assert done == [False], "reject fires exactly once"
+
+
+def test_a_clean_save_writes_without_a_boundary_dialog(fp, win, tmp_path):
+    """No I15 findings -> no dialog, the write happens inline as before."""
+    win.load_path(str(EXAMPLES / "roundedMultifloor.json"))
+    win._problems_dialog = None
+    out = tmp_path / "clean.json"
+    done = []
+    win._write_plan(str(out), on_done=done.append)
+    assert getattr(win, "_problems_dialog", None) is None, "no boundary dialog"
+    assert out.exists() and done == [True]
+
+
 def test_i15_load_reports_and_opens_the_file_unchanged(fp, win):
     """CHECK YES, FIX NO. The dirty fixture opens, is reported, and is not
     repaired on the way in -- `fixtures/wiscaway2026-08-09R.json` is retained

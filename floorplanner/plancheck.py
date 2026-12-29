@@ -89,11 +89,14 @@ def _unwelded_ends(scene):
 def problem_spots(win):
     """Every placeable design problem, split for the active floor.
 
-    Returns `(spots, other_floors, unplaceable)`:
+    Returns `(spots, other_floors, unplaceable, doc)`:
       * `spots`        -- ProblemSpots ON the active floor (what gets boxed),
       * `other_floors` -- how many problems sit on other floors,
       * `unplaceable`  -- how many messages named nothing the document holds
-                          (so `locate` could not place them).
+                          (so `locate` could not place them),
+      * `doc`          -- the design dict the scan ran against, so a caller can
+                          re-`locate` a message precisely (the problems dialog's
+                          focus box) without rebuilding it.
     """
     from floorplanner.design.bridge import design_from_scene
     from floorplanner.design.locate import locate
@@ -127,7 +130,7 @@ def problem_spots(win):
             floor, (x, y, x, y),
             'unwelded wall end within 9" of a neighbour', "gap"))
 
-    return spots, other, unplaceable
+    return spots, other, unplaceable, doc
 
 
 class PlanCheckOverlay:
@@ -141,10 +144,22 @@ class PlanCheckOverlay:
     #: above walls, rooms, roofs -- the GapReviewDialog marker's own band
     ZVALUE = 10_000
 
-    def __init__(self, scene):
+    def __init__(self, scene, *, color=(220, 30, 30), width=2.0, pad=None,
+                 tag="_fp_plan_marker", z=None):
+        """`color`/`width`/`pad` style the boxes (default: the thin red
+        at-a-glance box Check plan draws). `tag` is the attribute stamped on
+        every rect so the rest of the app can find (and tests count) one KIND
+        of marker without catching another -- the blue FOCUS box the problems
+        dialog draws carries a different tag from the red plan boxes. `z` lifts
+        one overlay above another drawn at the same default band."""
         self.scene = scene
         self.items = []
         self._visible = True
+        self._color = color
+        self._width = width
+        self._pad = self.PAD_IN if pad is None else pad
+        self._tag = tag
+        self._z = self.ZVALUE if z is None else z
 
     @property
     def active(self) -> bool:
@@ -162,7 +177,7 @@ class PlanCheckOverlay:
     def _box(self, rect) -> QRectF:
         x0, y0, x1, y1 = rect
         r = QRectF(QPointF(x0, y0), QPointF(x1, y1)).normalized().adjusted(
-            -self.PAD_IN, -self.PAD_IN, self.PAD_IN, self.PAD_IN)
+            -self._pad, -self._pad, self._pad, self._pad)
         if r.width() < self.MIN_BOX_IN:
             grow = (self.MIN_BOX_IN - r.width()) / 2.0
             r.adjust(-grow, 0, grow, 0)
@@ -176,10 +191,10 @@ class PlanCheckOverlay:
         show/hide state."""
         self.clear()
         for sp in spots:
-            pen = QPen(QColor(220, 30, 30), 2.0)
-            pen.setCosmetic(True)              # 2px at any zoom
+            pen = QPen(QColor(*self._color), self._width)
+            pen.setCosmetic(True)              # the chosen width at any zoom
             it = self.scene.addRect(self._box(sp.rect), pen)
-            it.setZValue(self.ZVALUE)
+            it.setZValue(self._z)
             it.setToolTip(sp.label)
             it.setAcceptedMouseButtons(Qt.MouseButton.NoButton)   # click-through
             it.setVisible(self._visible)
@@ -188,7 +203,7 @@ class PlanCheckOverlay:
             # tag the rest of the app can read but never mistakes for a model.
             if sp.floor is not None:
                 it.floor = sp.floor
-            it._fp_plan_marker = True
+            setattr(it, self._tag, True)
             self.items.append(it)
 
     def set_visible(self, on: bool):

@@ -12,6 +12,20 @@ names something the document does not hold, what was not.
 
 `MainWindow.zoom_to_spot` is the navigation itself, on the window so a macro
 or a test can call it without the dialog.
+
+FOCUS ON SELECT (2026-12, Patrick): selecting a row does not only take the
+view there -- it draws a HEAVY BLUE box tight around the SPECIFIC vertex/wall
+the message names (`locate(..., precise=True)`), not the whole room, and the
+view zooms to that same area. So "where exactly is the problem" is answered on
+the plan, not just by the viewport moving. The box is the CLICKED one only (one
+at a time) and closing the dialog takes it down. It is distinct from the thin
+red at-a-glance boxes `Check plan` paints over every problem: red is the
+overview, blue is the one you are looking at.
+
+DECISION MODE (Phase 2): with `accept_text`/`on_accept`/`on_reject` the dialog
+is non-modal but gates a decision -- the Save boundary. The plan stays
+clickable so each finding can be inspected; the accept button runs the write,
+and exactly one of accept/reject fires however the window is dismissed.
 """
 from __future__ import annotations
 
@@ -25,6 +39,7 @@ from PyQt6.QtWidgets import (
 
 from floorplanner.annotations import set_report_open   # 0265
 from floorplanner.design.locate import locate
+from floorplanner.plancheck import PlanCheckOverlay, ProblemSpot
 
 #: the least the view shows around a problem, in inches, so a single vertex
 #: or a 3ft door is not fitted to the whole window
@@ -34,10 +49,34 @@ MARGIN_IN = 3 * 12.0
 
 
 class DesignProblemsDialog(QDialog):
-    def __init__(self, win, title: str, head: str, messages, doc):
+    def __init__(self, win, title: str, head: str, messages, doc,
+                 *, spots=None, accept_text=None, on_accept=None,
+                 on_reject=None):
         super().__init__(win)
         self.win = win
         self.doc = doc
+        # When given, `spots[i]` is the pre-resolved room-level `locate.Spot`
+        # for row i (Check plan already has the geometry, and a gap names no id
+        # to re-`locate`). Otherwise each row resolves its message on demand.
+        self._spots = list(spots) if spots is not None else None
+        # The HEAVY BLUE focus box drawn around the selected problem's precise
+        # vertex/wall (one at a time), distinct from the thin red plan boxes:
+        # a different colour, a heavier pen, a tighter pad, its own marker tag,
+        # and a band just above the plan boxes so it reads on top of them.
+        self._focus = None
+        if getattr(win, "scene", None) is not None:
+            self._focus = PlanCheckOverlay(
+                win.scene, color=(20, 90, 230), width=4.0, pad=4.0,
+                tag="_fp_focus_marker", z=PlanCheckOverlay.ZVALUE + 1)
+        # Phase 2: when `accept_text` is set this is a DECISION dialog (Save
+        # boundary) -- the button box carries that accept action plus Cancel,
+        # and exactly one of `on_accept`/`on_reject` fires, whether the user
+        # clicks a button or the window's close box. Otherwise it is a plain
+        # report with a Close button.
+        self._on_accept = on_accept
+        self._on_reject = on_reject
+        self._accept_text = accept_text
+        self._decided = False
         self.setWindowTitle(title)
         self.setModal(False)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
@@ -67,14 +106,34 @@ class DesignProblemsDialog(QDialog):
         self.b_zoom.setEnabled(False)
         row.addWidget(self.b_zoom)
         row.addStretch(1)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        bb.rejected.connect(self.close)
+        if accept_text:
+            bb = QDialogButtonBox()
+            self.b_accept = bb.addButton(
+                accept_text, QDialogButtonBox.ButtonRole.AcceptRole)
+            self.b_cancel = bb.addButton(
+                QDialogButtonBox.StandardButton.Cancel)
+            bb.accepted.connect(self._accept)
+            bb.rejected.connect(self.close)      # Cancel -> close -> on_reject
+        else:
+            bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+            bb.rejected.connect(self.close)
         row.addWidget(bb)
         lay.addLayout(row)
 
         self.list.currentRowChanged.connect(self._on_row)
         self.list.itemActivated.connect(lambda _it: self.zoom_to_current())
         self.b_zoom.clicked.connect(self.zoom_to_current)
+
+    def _accept(self):
+        """The accept button (e.g. Save): run `on_accept` ONCE, then close.
+        Marking the decision first stops `closeEvent` also firing
+        `on_reject` -- a Save is not a Cancel."""
+        if self._decided:
+            return
+        self._decided = True
+        if self._on_accept is not None:
+            self._on_accept()
+        self.close()
 
     @property
     def messages(self):
@@ -97,6 +156,13 @@ class DesignProblemsDialog(QDialog):
 
     def closeEvent(self, e):
         set_report_open(False)
+        if self._focus is not None:
+            self._focus.clear()                    # take the focus box down
+        # a decision dialog that is closing undecided (Cancel, or the window's
+        # close box) counts as reject -- fire it once.
+        if not self._decided and self._on_reject is not None:
+            self._decided = True
+            self._on_reject()
         sc = getattr(self.win, "scene", None)
         if sc is not None:
             sc.update()
@@ -107,22 +173,46 @@ class DesignProblemsDialog(QDialog):
         if row >= 0:
             self.zoom_to_current()
 
+    def _row_spots(self, row: int, message: str):
+        """`(room_spot, focus_spot)` for a row: the room-level place the message
+        covers, and the PRECISE vertex/wall within it. `focus_spot` is what the
+        view and the blue box land on; it falls back to the room spot when a
+        message has no finer point (a room overlap, a gap)."""
+        if self._spots is not None:
+            room = self._spots[row] if 0 <= row < len(self._spots) else None
+        else:
+            room = locate(self.doc, message)
+        focus = locate(self.doc, message, precise=True) if self.doc else None
+        return room, (focus or room)
+
     def zoom_to_current(self):
         item = self.list.currentItem()
         if item is None:
             return None
-        spot = locate(self.doc, item.data(Qt.ItemDataRole.UserRole) or item.text())
-        if spot is None:
+        row = self.list.currentRow()
+        message = item.data(Qt.ItemDataRole.UserRole) or item.text()
+        room, focus = self._row_spots(row, message)
+        if focus is None:
+            if self._focus is not None:
+                self._focus.clear()
             self.where.setText("Nothing in this message can be placed on the design.")
             return None
-        self.win.zoom_to_spot(spot)
-        text = f"At {', '.join(spot.found)}"
-        if spot.level:
-            text += f" on level '{spot.level}'"
-        if spot.missing:
-            text += f"; not in the document: {', '.join(spot.missing)}"
+        self.win.zoom_to_spot(focus)               # focus on the specific area
+        # the heavy blue box on the clicked problem only -- show_spots replaces
+        # any prior box
+        if self._focus is not None and focus.rect:
+            self._focus.show_spots([ProblemSpot(
+                floor=focus.level, rect=tuple(focus.rect),
+                label=message, kind="invariant")])
+        src = room or focus
+        text = (f"At {', '.join(src.found)}" if src.found
+                else "At the highlighted location")
+        if src.level:
+            text += f" on level '{src.level}'"
+        if src.missing:
+            text += f"; not in the document: {', '.join(src.missing)}"
         self.where.setText(text + ".")
-        return spot
+        return focus
 
 
 def _session_labels_of(scene) -> dict:
