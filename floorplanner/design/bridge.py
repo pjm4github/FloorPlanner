@@ -1957,6 +1957,15 @@ def apply_design_to_scene(target, design, report=None, strict=False,
                      if isinstance(it, ReferenceImageItem)]
         for b in backdrops:
             scene.removeItem(b)
+    # a reload frees every scene item: take the plan-check overlay and its
+    # navigator down FIRST, while their rect items are still live. The overlay's
+    # red boxes are QGraphicsRectItems the scene owns; once scene.clear() deletes
+    # them the overlay's Python wrappers dangle (a QGraphicsRectItem is not a
+    # QObject, so sip cannot invalidate a freed one), and the next Check plan's
+    # removeItem touches freed memory and corrupts the heap (0xC0000374, his
+    # crash on Check plan after reopening a design file without saving).
+    if win is not None and hasattr(win, "_reset_plan_problems"):
+        win._reset_plan_problems()
     scene.clear()
     for b in backdrops:
         scene.addItem(b)

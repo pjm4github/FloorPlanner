@@ -249,6 +249,12 @@ class PlanIOMixin:
                          if isinstance(it, ReferenceImageItem)]
             for b in backdrops:
                 self.scene.removeItem(b)
+        # a load frees every scene item: take the plan-check overlay and its
+        # navigator down FIRST, while their rect items are still live -- see
+        # MainWindow._reset_plan_problems (dangling QGraphicsRectItem wrappers
+        # corrupt the heap on the next Check plan).
+        if hasattr(self, "_reset_plan_problems"):
+            self._reset_plan_problems()
         self.scene.clear()
         for b in backdrops:
             self.scene.addItem(b)
@@ -920,6 +926,8 @@ class PlanIOMixin:
 
     def clear_plan(self):
         """Non-interactive New (no confirm dialog)."""
+        if hasattr(self, "_reset_plan_problems"):
+            self._reset_plan_problems()          # before scene.clear() frees its items
         self.scene.clear()
         self.current_path = None
         SETTINGS.update(DEFAULT_SETTINGS)
@@ -940,6 +948,8 @@ class PlanIOMixin:
     def new_plan(self):
         if not self._confirm_discard_changes("New plan"):
             return
+        if hasattr(self, "_reset_plan_problems"):
+            self._reset_plan_problems()          # before scene.clear() frees its items
         self.scene.clear()
         self.current_path = None
         SETTINGS.update(DEFAULT_SETTINGS)

@@ -1,4 +1,5 @@
 """Application entry point."""
+import faulthandler
 import os
 import sys
 
@@ -41,6 +42,14 @@ def set_3d_surface_format() -> bool:
 
 
 def main():
+    # Capture the Python stack on a NATIVE crash -- a Windows access violation
+    # (exit 0xC0000005) or the like -- which aborts the process BELOW Python's
+    # excepthook, so no `try/except` and no sys.excepthook ever sees it. The
+    # Check-plan crash on a live-edited scene is one of these: it only reproduces
+    # in the running GUI, not headless, so faulthandler's dump of which Python
+    # frame was calling into Qt when it fell over is the one lead we can get. It
+    # writes to stderr, which the run console already shows.
+    faulthandler.enable()
     # P1.6 shadow mode.  The flag just sets the env var the verifier reads, so
     # there is ONE switch however it was thrown -- and the test suite (which
     # cannot pass argv) turns it on the same way CI does.

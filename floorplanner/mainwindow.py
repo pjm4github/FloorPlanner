@@ -1011,7 +1011,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # and Clear start disabled; a scan enables them (plancheck.py).
         m_edit.addSeparator()
         a_check = QAction("Check plan for problems", self)
-        a_check.triggered.connect(self.check_plan)
+        a_check.triggered.connect(lambda: self.check_plan_and_list())
         m_edit.addAction(a_check)
         self.a_plan_show = QAction("Show/hide plan problems", self)
         self.a_plan_show.setCheckable(True)
@@ -1019,9 +1019,9 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.a_plan_show.setEnabled(False)
         self.a_plan_show.toggled.connect(self.toggle_plan_problems)
         m_edit.addAction(self.a_plan_show)
-        # 2026-12: the navigable list is its own action, not something Check
-        # plan pops every run -- the boxes are the at-a-glance half, the list
-        # is the opt-in navigator. Enabled by a scan, alongside Show and Clear.
+        # 2026-12: Check plan opens the navigable list (check_plan_and_list);
+        # this action REOPENS it without rescanning after it has been closed.
+        # Enabled by a scan, alongside Show and Clear.
         self.a_plan_list = QAction("List plan problems…", self)
         self.a_plan_list.setEnabled(False)
         self.a_plan_list.triggered.connect(self.list_plan_problems)
@@ -3086,11 +3086,12 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         gaps). A re-run rescans; the status line reports anything on other
         floors or that could not be placed. Enables Show/hide and Clear.
 
-        The boxes are the at-a-glance half; the navigable list is a SEPARATE
-        opt-in action (`Edit ▸ List plan problems…`, `list_plan_problems`),
-        enabled here, not a window this pops every run. The scan's spots are
-        kept on `self._plancheck_spots` so that action can open the list without
-        rescanning.
+        The boxes are the at-a-glance half; the navigable list opens alongside
+        them. The MENU action is `check_plan_and_list`, which runs this scan and
+        then `list_plan_problems`; `Edit ▸ List plan problems…` reopens that list
+        without rescanning. This method ITSELF only scans and boxes -- it pops no
+        window -- so a macro or test drives it headless. The scan's spots are
+        kept on `self._plancheck_spots` so the list opens without rescanning.
 
         Returns the ProblemSpots boxed, so a test or macro reads the result
         without a modal (`interactive` is accepted for call-site symmetry; the
@@ -3150,6 +3151,21 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.status(msg + ".")
         return spots
 
+    def check_plan_and_list(self):
+        """Edit ▸ Check plan for problems (the menu action). Scan and box as
+        `check_plan` does, then -- when the scan found anything -- open the
+        NON-MODAL navigator so the problems are a CLICKABLE LIST, not only boxes
+        and a status line. Selecting a row takes the view there and draws the
+        heavy blue focus box on that problem's precise vertex/wall.
+
+        The scan itself stays `check_plan` (box-only, headless-safe, returns the
+        spots) so a macro or test drives it without a window; this thin slot is
+        the interactive pairing the menu wants. Returns the boxed spots."""
+        spots = self.check_plan()
+        if spots:
+            self.list_plan_problems()
+        return spots
+
     def list_plan_problems(self):
         """Edit ▸ List plan problems… -- open the NON-MODAL navigator for the
         problems the last Check plan boxed: one row per boxed problem, selecting
@@ -3200,27 +3216,48 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         if ov is not None:
             ov.set_visible(bool(on))
 
-    def clear_plan_problems(self):
-        """Edit ▸ Clear plan problems -- take every box down and disable the
-        Show/hide, List and Clear items until the next scan. Also closes the
-        navigator list, which has nothing left to point at."""
+    def _reset_plan_problems(self):
+        """Take the plan-check overlay and its navigator down and disable
+        Show/List/Clear. Used by `clear_plan_problems` (the Edit action) AND,
+        crucially, by New / Open / undo BEFORE they call `scene.clear()`.
+
+        THE ORDER MATTERS. The overlay's red boxes are `QGraphicsRectItem`s the
+        scene OWNS; once `scene.clear()` deletes them the overlay's Python
+        wrappers dangle -- and because a `QGraphicsRectItem` is not a `QObject`,
+        sip cannot mark a deleted one invalid, so the `try/except RuntimeError`
+        in `PlanCheckOverlay.clear` never fires and a later `removeItem` touches
+        freed memory and CORRUPTS THE HEAP (0xC0000374, seen on Check plan after
+        reopening a file without saving). Clearing the overlay while its items
+        are still live is the only safe order, so this runs before every scene
+        clear, never after. Tolerant of early construction (guards each action),
+        so a load during startup -- before the Edit menu exists -- is safe."""
         ov = getattr(self, "_plan_overlay", None)
         if ov is not None:
-            ov.clear()
+            ov.clear()                           # remove the boxes WHILE live
         dlg = getattr(self, "_problems_dialog", None)
         if dlg is not None:
             try:
-                dlg.close()
+                dlg.close()                      # its focus box clears here too
             except RuntimeError:                 # already deleted on close
                 pass
             self._problems_dialog = None
         self._plancheck_spots = []
-        self.a_plan_show.blockSignals(True)
-        self.a_plan_show.setChecked(False)
-        self.a_plan_show.blockSignals(False)
-        self.a_plan_show.setEnabled(False)
-        self.a_plan_list.setEnabled(False)
-        self.a_plan_clear.setEnabled(False)
+        show = getattr(self, "a_plan_show", None)
+        if show is not None:
+            show.blockSignals(True)
+            show.setChecked(False)
+            show.blockSignals(False)
+            show.setEnabled(False)
+        for name in ("a_plan_list", "a_plan_clear"):
+            act = getattr(self, name, None)
+            if act is not None:
+                act.setEnabled(False)
+
+    def clear_plan_problems(self):
+        """Edit ▸ Clear plan problems -- take every box down and disable the
+        Show/hide, List and Clear items until the next scan. Also closes the
+        navigator list, which has nothing left to point at."""
+        self._reset_plan_problems()
         self.status("Cleared the plan-check problems.")
 
     def _selection_spec(self):

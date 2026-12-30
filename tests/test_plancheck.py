@@ -97,16 +97,25 @@ def test_a_rescan_replaces_the_previous_boxes(fp, win):
     assert len(_markers(win.scene)) == len(again) == len(first)
 
 
-def test_check_plan_boxes_but_does_not_auto_open_the_list(fp, win):
-    """The boxes are Check plan's at-a-glance half; the navigable list is a
-    SEPARATE opt-in action, not a window every scan pops. A scan boxes and
-    enables List, but opens no window on its own."""
+def test_check_plan_and_list_opens_the_navigable_list(fp, win):
+    """The Edit ▸ Check plan menu action (`check_plan_and_list`) scans, boxes,
+    AND opens the non-modal navigator, so the problems are a CLICKABLE LIST --
+    one row per boxed problem -- not only boxes and a status line. The bare
+    `check_plan` scan stays box-only (for macros and tests), popping no window."""
     _load(win, "planc1.json")
     win._problems_dialog = None
+    # the bare scan boxes and enables List, but pops no window on its own
     spots = win.check_plan()
     assert spots, "the loaded plan has problems"
-    assert getattr(win, "_problems_dialog", None) is None, "no auto-popped list"
+    assert getattr(win, "_problems_dialog", None) is None, "the scan alone pops nothing"
     assert win.a_plan_list.isEnabled(), "but List is now available"
+
+    # the menu action pairs the scan with the navigator
+    again = win.check_plan_and_list()
+    assert len(again) == len(spots)
+    dlg = win._problems_dialog
+    assert dlg is not None and dlg.isVisible() and not dlg.isModal()
+    assert len(dlg.messages) == len(spots), "one row per boxed problem"
 
 
 def _focus_markers(scene):
@@ -147,6 +156,53 @@ def test_clear_closes_the_open_list(fp, win):
     assert getattr(win, "_problems_dialog", None) is None
     assert not win.a_plan_list.isEnabled()
     assert win.list_plan_problems() is None
+
+
+def test_reopening_a_plan_resets_the_overlay_so_a_rescan_is_safe(fp, win):
+    """REGRESSION (0xC0000374 heap corruption, his crash on Check plan after
+    reopening a file WITHOUT saving). Check plan's overlay is made once and
+    reused; its red boxes are QGraphicsRectItems the scene OWNS. A reopen calls
+    scene.clear(), freeing those items -- but the overlay kept Python wrappers
+    to them, and a QGraphicsRectItem is not a QObject, so sip cannot invalidate
+    a freed one and the next show_spots -> clear called removeItem on freed
+    memory. The fix tears the overlay down (while its items are live) before
+    every scene clear, so after a reopen the overlay holds no stale items and a
+    rescan is safe. This is the project (`floorplanner-json`) load path."""
+    _load(win, "planc1.json")
+    first = win.check_plan_and_list()
+    assert first and win._plan_overlay.items, "the first scan boxed problems"
+    assert win.a_plan_list.isEnabled() and win._problems_dialog is not None
+
+    _load(win, "planc1.json")                    # reopen, no save -- the trigger
+    assert win._plan_overlay.items == [], "the overlay forgot the freed boxes"
+    assert _markers(win.scene) == [], "no boxes survive the reopen"
+    assert not win.a_plan_list.isEnabled(), "List disabled until the next scan"
+    assert not win.a_plan_clear.isEnabled()
+    assert getattr(win, "_problems_dialog", None) is None, "the navigator closed"
+
+    again = win.check_plan()                     # must not corrupt the heap
+    assert again and len(_markers(win.scene)) == len(again)
+
+
+def test_reopening_a_design_file_resets_the_overlay(fp, win):
+    """The same teardown on the DESIGN (`floorplanner-design`) load path, which
+    is a different sink (`apply_design_to_scene`) and the one his Wiscaway file
+    takes. The frozen design fixture boxes nothing on its own active floor, so
+    the overlay is driven to the crash precondition directly -- it holding a
+    scene-owned rect when the reopen's scene.clear() frees it."""
+    from floorplanner.plancheck import ProblemSpot
+    doc = json.loads(
+        (Path(__file__).resolve().parent.parent / "fixtures"
+         / "wiscaway-2level-stacked-floor.json").read_text(encoding="utf-8"))
+    win.load_data(doc)
+    win.check_plan()                             # makes _plan_overlay
+    win._plan_overlay.show_spots(
+        [ProblemSpot(win.active_floor, (0, 0, 24, 24), "x", "invariant")])
+    assert win._plan_overlay.items, "the overlay now holds a scene-owned rect"
+
+    win.load_data(doc)                           # reopen -> apply_design_to_scene
+    assert win._plan_overlay.items == [], "the design reopen forgot the freed box"
+    assert _markers(win.scene) == []
 
 
 def test_check_plan_reports_a_scan_crash_instead_of_aborting(
