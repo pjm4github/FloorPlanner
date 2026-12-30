@@ -158,6 +158,32 @@ class PlanIOMixin:
     # call site beside `_write_plan`.
     BOUNDARY_ASK_CODES = ("I15",)
 
+    # why a HARD (non-I15) invariant blocks the save, and what breaks downstream
+    # if it is written anyway -- shown in the blocking row's tooltip and the
+    # "where" line so the blocker is identifiable and its stakes are clear
+    # (Patrick, 2026-12). Keyed by the message's leading code; a code without an
+    # entry falls back to the generic text.
+    _HARD_WHY = {
+        "I11": "Two rooms claim the same floor area. Saved as-is, their areas "
+               "double-count, the square-footage schedule is wrong, and 3D and "
+               "exports draw overlapping geometry. Move or resize one room so "
+               "they no longer overlap to unblock Save.",
+        "I14": "A wall junction is not welded, so the walls do not actually "
+               "meet there. Saved as-is the outline may not close and openings "
+               "can land in the gap. Edit > Coalesce all walls welds it, then "
+               "Save is unblocked.",
+    }
+
+    def _hard_reason(self, msg: str) -> str:
+        """The why-and-downstream text for a hard-invariant message (its row's
+        blocking tooltip). Falls back to a generic structural-integrity note."""
+        code = msg.split()[0] if msg.split() else ""
+        return self._HARD_WHY.get(
+            code,
+            "This is a structural invariant: the saved plan would be internally "
+            "inconsistent, and tools that read it (area takeoffs, 3D, exports) "
+            "can misbehave. Fix it to unblock Save.")
+
     def _i15_findings(self, doc):
         """The SAVE-boundary (I15, outline-completeness) findings for `doc`,
         recorded on `self._boundary_findings` so headless callers can read them.
@@ -722,17 +748,19 @@ class PlanIOMixin:
         the window is dismissed.
 
         The I15 outline findings are the ASK -- normal rows, Save enabled, it
-        writes. Any HARD invariant (non-I15) is a BLOCK: shown GREYED with a
-        reason, and while one exists the Save button is disabled, so the old
-        "refuse to write a corrupt plan" rule holds, just inside this one dialog
-        rather than a separate refusal box. Replaces any prior problems window."""
+        writes. Any HARD invariant (non-I15) is a BLOCK: shown in WARNING RED and
+        bold (so the thing to clean up stands OUT, not greyed), its tooltip and
+        the "where" line saying why it is hard and what breaks downstream. While
+        one exists the Save button is disabled -- but a "Save anyway" button lets
+        the user write regardless, so they are never trapped (Patrick's call).
+        Replaces any prior problems window."""
         from floorplanner.problems import DesignProblemsDialog   # late: UI, no cycle
         hard = [e for e in allm if not e.startswith(self.BOUNDARY_ASK_CODES)]
         i15 = [e for e in allm if e.startswith(self.BOUNDARY_ASK_CODES)]
-        dim = [None if e.startswith(self.BOUNDARY_ASK_CODES)
-               else "must be fixed before saving -- a plan with this cannot be "
-                    "written"
-               for e in allm]
+        # a hard row is BLOCKING (red, bold, with the why-and-downstream); an I15
+        # row is a normal "ask" row.
+        block = [None if e.startswith(self.BOUNDARY_ASK_CODES)
+                 else self._hard_reason(e) for e in allm]
         can_accept = not hard
 
         def on_save():
@@ -753,12 +781,14 @@ class PlanIOMixin:
                 pass
         if hard:
             self.status(f"Cannot save: {len(hard)} blocking problem(s); "
-                        f"{len(i15)} outline finding(s).")
+                        f"{len(i15)} outline finding(s). Fix them, or Save anyway.")
             title = "Cannot save yet -- plan problems"
-            head = (f"{len(hard)} problem(s) must be fixed before this plan can "
-                    "be saved (greyed below -- select one to go to it). The "
-                    f"{len(i15)} outline finding(s) are listed too; Save is "
-                    "disabled until the blocking problems are resolved.")
+            head = (f"{len(hard)} problem(s) (shown in RED) must be fixed before "
+                    "this plan can be saved -- select one to go to it and hover "
+                    "it for why it matters. The "
+                    f"{len(i15)} outline finding(s) are listed too and do not "
+                    "block saving. Fix the red ones, or use \u201cSave anyway\u201d "
+                    "to write the plan despite them.")
         else:
             self.status(f"Outline completeness: {len(i15)} finding(s).")
             title = "Outline completeness"
@@ -766,7 +796,8 @@ class PlanIOMixin:
                     "naming it. Select one to focus the wall corner on the plan. "
                     "The plan can still be saved.")
         dlg = DesignProblemsDialog(self, title, head, allm, on_disk,
-                                   dim=dim, can_accept=can_accept,
+                                   block=block, can_accept=can_accept,
+                                   allow_override=bool(hard),
                                    accept_text="Save",
                                    on_accept=on_save, on_reject=on_cancel)
         self._problems_dialog = dlg

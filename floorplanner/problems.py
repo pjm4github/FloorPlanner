@@ -29,7 +29,10 @@ and exactly one of accept/reject fires however the window is dismissed.
 """
 from __future__ import annotations
 
+import html
+import math
 import re
+import textwrap
 
 from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QBrush, QColor
@@ -47,26 +50,52 @@ from floorplanner.plancheck import PlanCheckOverlay, ProblemSpot
 MIN_VIEW_IN = 10 * 12.0
 #: breathing room around the problem's own rectangle
 MARGIN_IN = 3 * 12.0
-#: the grey a dimmed row's text is painted, and the data role its reason rides on
+#: the grey a dimmed row's text is painted, and the warning red a BLOCKING
+#: (hard-invariant) row is painted, plus the data role each row's reason rides on
 DIM_INK = QColor(150, 150, 150)
+BLOCK_INK = QColor(200, 50, 30)
 _REASON_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+def _square_tooltip(text: str) -> str:
+    """Wrap a long tooltip into a roughly SQUARE block, so it takes the least
+    screen it can instead of stretching into one wide strip (Patrick). Qt sizes
+    a RICH-text tooltip (one carrying tags) to its own content, so we hand it
+    `<br>`-separated lines whose width is ~the square root of the length -- a
+    square minimises the bounding box for fixed text. Short text is left plain."""
+    text = " ".join(text.split())
+    if len(text) <= 40:
+        return text
+    width = max(30, min(50, int(math.sqrt(len(text)) * 1.8)))
+    lines = textwrap.wrap(text, width)
+    return "<div>" + "<br>".join(html.escape(ln) for ln in lines) + "</div>"
 
 
 class DesignProblemsDialog(QDialog):
     def __init__(self, win, title: str, head: str, messages, doc,
-                 *, spots=None, dim=None, can_accept=True, accept_text=None,
+                 *, spots=None, dim=None, block=None, can_accept=True,
+                 allow_override=False, accept_text=None,
                  on_accept=None, on_reject=None):
         super().__init__(win)
         self.win = win
         self.doc = doc
-        # UNIFY + DIM (2026-12, Patrick): every surface lists ALL the plan's
-        # problems; the ones a given surface cannot act on are shown GREYED with
-        # a reason, never filtered away, so nothing seems to vanish. `dim[i]` is
-        # None for a normal (primary) row or a short reason string for a dimmed
-        # one. `can_accept=False` keeps the accept button (e.g. Save) present but
-        # DISABLED -- the save boundary blocking on a hard invariant, shown in
-        # the one dialog instead of a separate refusal (decision A).
-        self._dim = list(dim) if dim is not None else [None] * len(list(messages))
+        n = len(list(messages))
+        # UNIFY + ROW STYLES (2026-12, Patrick): every surface lists ALL the
+        # plan's problems; a row a surface cannot act on is marked, never
+        # filtered away, so nothing seems to vanish. Two per-row marks, each a
+        # list parallel to `messages`:
+        #   * `dim[i]`   -- a reason: this row is GREYED, shown for awareness
+        #                   (off-floor / unplaceable). It is not the thing to do
+        #                   here.
+        #   * `block[i]` -- a reason: this row BLOCKS the accept action (a hard
+        #                   invariant at Save). It is drawn in WARNING RED, bold,
+        #                   so it stands OUT as the thing to clean up, with the
+        #                   why-and-downstream in its tooltip (Patrick's ask: the
+        #                   blocker must not look dismissible).
+        # `can_accept=False` disables the accept button (Save); `allow_override`
+        # then adds a "Save anyway" button so the user is never trapped.
+        self._dim = list(dim) if dim is not None else [None] * n
+        self._block = list(block) if block is not None else [None] * n
         # When given, `spots[i]` is the pre-resolved room-level `locate.Spot`
         # for row i (Check plan already has the geometry, and a gap names no id
         # to re-`locate`). Otherwise each row resolves its message on demand.
@@ -89,6 +118,7 @@ class DesignProblemsDialog(QDialog):
         self._on_reject = on_reject
         self._accept_text = accept_text
         self._can_accept = can_accept
+        self._allow_override = allow_override
         self._decided = False
         self.setWindowTitle(title)
         self.setModal(False)
@@ -107,10 +137,18 @@ class DesignProblemsDialog(QDialog):
         for i, m in enumerate(messages):
             it = QListWidgetItem(_with_session_labels(m, self._label_of), self.list)
             it.setData(Qt.ItemDataRole.UserRole, m)
+            blk = self._block[i] if i < len(self._block) else None
             reason = self._dim[i] if i < len(self._dim) else None
-            if reason:                             # a dimmed row: grey + why
+            if blk:                                # a BLOCKING row: red, bold, why
+                it.setForeground(QBrush(BLOCK_INK))
+                f = it.font()
+                f.setBold(True)
+                it.setFont(f)
+                it.setToolTip(_square_tooltip(blk))
+                it.setData(_REASON_ROLE, blk)
+            elif reason:                           # a dimmed row: grey + why
                 it.setForeground(QBrush(DIM_INK))
-                it.setToolTip(reason)
+                it.setToolTip(_square_tooltip(reason))
                 it.setData(_REASON_ROLE, reason)
         self.list.setToolTip("Select a problem to go to it; double-click or "
                              "Zoom to fits the view to the place it names. Greyed "
@@ -125,15 +163,25 @@ class DesignProblemsDialog(QDialog):
         self.b_zoom.setEnabled(False)
         row.addWidget(self.b_zoom)
         row.addStretch(1)
+        self.b_override = None
         if accept_text:
             bb = QDialogButtonBox()
             self.b_accept = bb.addButton(
                 accept_text, QDialogButtonBox.ButtonRole.AcceptRole)
-            if not can_accept:                     # decision A: blocked, shown here
+            if not can_accept:                     # blocked by a hard invariant
                 self.b_accept.setEnabled(False)
-                self.b_accept.setToolTip(
-                    "Fix the greyed blocking problem(s) first -- a plan with "
-                    "these cannot be saved.")
+                self.b_accept.setToolTip(_square_tooltip(
+                    "Fix the red blocking problem(s) first -- select one to go "
+                    "to it. Or use \u201cSave anyway\u201d to write despite them."))
+                if allow_override:                 # the escape hatch (Patrick)
+                    self.b_override = bb.addButton(
+                        "Save anyway",
+                        QDialogButtonBox.ButtonRole.ActionRole)
+                    self.b_override.setToolTip(_square_tooltip(
+                        "Write the plan despite the red blocking problem(s). The "
+                        "saved file will be internally inconsistent until they "
+                        "are fixed."))
+                    self.b_override.clicked.connect(self._accept_anyway)
             self.b_cancel = bb.addButton(
                 QDialogButtonBox.StandardButton.Cancel)
             bb.accepted.connect(self._accept)
@@ -150,12 +198,25 @@ class DesignProblemsDialog(QDialog):
 
     def _accept(self):
         """The accept button (e.g. Save): run `on_accept` ONCE, then close.
-        Marking the decision first stops `closeEvent` also firing
-        `on_reject` -- a Save is not a Cancel. Refuses when `can_accept` is
-        False (a hard invariant blocks the write, decision A) -- the button is
-        disabled in the UI, and this makes a programmatic call honour it too."""
+        Marking the decision first stops `closeEvent` also firing `on_reject` --
+        a Save is not a Cancel. Refuses when `can_accept` is False (a hard
+        invariant blocks the write) -- the button is disabled in the UI, and
+        this makes a programmatic call honour it too. The override is a separate,
+        explicit path (`_accept_anyway`)."""
         if self._decided or not self._can_accept:
             return
+        self._fire_accept()
+
+    def _accept_anyway(self):
+        """The "Save anyway" button: an EXPLICIT override of the hard-invariant
+        block (Patrick: never trap the user with unsaveable work). Only wired
+        when `allow_override` and the plan is blocked, so reaching it is itself
+        the deliberate choice; it runs the same `on_accept` the write uses."""
+        if self._decided:
+            return
+        self._fire_accept()
+
+    def _fire_accept(self):
         self._decided = True
         if self._on_accept is not None:
             self._on_accept()
@@ -217,10 +278,13 @@ class DesignProblemsDialog(QDialog):
             return None
         row = self.list.currentRow()
         message = item.data(Qt.ItemDataRole.UserRole) or item.text()
-        # a dimmed row explains itself first, so a greyed problem never looks
-        # like one that vanished -- the reason leads the "where" line.
+        # a marked row explains itself first, so a blocker never looks
+        # dismissible and a greyed one never looks like it vanished -- the
+        # reason leads the "where" line, worded for which kind of mark it is.
         reason = item.data(_REASON_ROLE)
-        lead = f"Shown for awareness -- {reason}. " if reason else ""
+        blocking = bool(0 <= row < len(self._block) and self._block[row])
+        lead = (f"BLOCKS SAVING -- {reason}. " if blocking and reason
+                else f"Shown for awareness -- {reason}. " if reason else "")
         room, focus = self._row_spots(row, message)
         if focus is None:
             if self._focus is not None:

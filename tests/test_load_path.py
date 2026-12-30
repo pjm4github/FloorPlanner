@@ -535,13 +535,13 @@ def test_save_boundary_cancel_does_not_write(fp, win, tmp_path):
     assert done == [False], "reject fires exactly once"
 
 
-def test_save_dialog_lists_all_and_blocks_on_a_hard_invariant(fp, win, tmp_path):
-    """DECISION A: the save dialog lists EVERY problem, like file-open and Check
-    plan. The I15 outline findings are the normal ASK (Save enabled, writes).
-    A HARD invariant (any non-I15, e.g. a room overlap) is shown GREYED and
-    DISABLES Save -- the plan cannot be written, as before, but shown in the one
-    dialog instead of a separate refusal. _accept refuses while blocked, so
-    nothing lands."""
+def test_save_dialog_lists_all_blocks_and_offers_save_anyway(fp, win, tmp_path):
+    """The save dialog lists EVERY problem. The I15 outline findings are the
+    normal ASK; a HARD invariant (non-I15, e.g. a room overlap) is BLOCKING --
+    shown as its own marked row (red/bold, not greyed) with a why-and-downstream
+    reason -- and DISABLES the Save button. The normal `_accept` refuses while
+    blocked, but a "Save anyway" override writes regardless, so the user is
+    never trapped (Patrick, decision A + override)."""
     out = tmp_path / "blocked.json"
     done = []
     state = win.snapshot()
@@ -553,12 +553,19 @@ def test_save_dialog_lists_all_and_blocks_on_a_hard_invariant(fp, win, tmp_path)
     assert dlg is win._problems_dialog and dlg.isVisible()
     assert len(dlg.messages) == 2, "every problem is listed, none filtered out"
     assert not dlg._can_accept and not dlg.b_accept.isEnabled(), \
-        "a hard invariant disables Save"
-    assert dlg._dim[0] and "must be fixed" in dlg._dim[0], "the hard row is dimmed"
-    assert dlg._dim[1] is None, "the I15 row stays a primary (ask) row"
-    dlg._accept()                                # must refuse while blocked
-    assert not out.exists() and done == [], "a blocked save writes nothing"
-    dlg.close()
+        "a hard invariant disables the normal Save"
+    # the hard row is BLOCKING (its own mark), not merely greyed; I15 is normal
+    assert dlg._block[0] and "unblock Save" in dlg._block[0], "hard row is blocking"
+    assert dlg._dim[0] is None, "the blocker is not a greyed/dismissible row"
+    assert dlg._block[1] is None, "the I15 row is a normal ask row"
+    # the escape hatch exists and is enabled
+    assert dlg.b_override is not None and dlg.b_override.isEnabled()
+
+    dlg._accept()                                # the normal Save refuses
+    assert not out.exists() and done == [], "the normal Save writes nothing"
+    dlg._accept_anyway()                         # Save anyway overrides the block
+    assert out.exists() and done == [True], "Save anyway writes the plan"
+    assert json.loads(out.read_text(encoding="utf-8")) is not None
 
 
 def test_a_clean_save_writes_without_a_boundary_dialog(fp, win, tmp_path):

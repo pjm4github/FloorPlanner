@@ -238,3 +238,20 @@ def test_the_real_malformed_fixture_places_its_violation(fp, win):
     x0, y0, x1, y1 = focus.rect
     assert _visible_rect(win).contains(QPointF((x0 + x1) / 2, (y0 + y1) / 2))
     dlg.close()
+
+
+def test_square_tooltip_wraps_a_long_reason_into_a_compact_block():
+    """A long blocking reason must not stretch the tooltip into one wide strip
+    (Patrick): _square_tooltip leaves short text plain but wraps a long reason
+    into a roughly SQUARE rich-text block -- several `<br>` lines, none wide."""
+    from floorplanner.problems import _square_tooltip
+    assert _square_tooltip("short reason") == "short reason", "short left plain"
+    long = ("Two rooms claim the same floor area. Saved as-is, their areas "
+            "double-count, the square-footage schedule is wrong, and 3D and "
+            "exports draw overlapping geometry. Move or resize one room to "
+            "unblock Save.")
+    out = _square_tooltip(long)
+    assert out.startswith("<div>") and out.endswith("</div>") and "<br>" in out
+    lines = out[len("<div>"):-len("</div>")].split("<br>")
+    assert len(lines) >= 3, "a long reason wraps into a block, not a strip"
+    assert max(len(line) for line in lines) <= 50, "no line is a wide strip"
