@@ -535,6 +535,32 @@ def test_save_boundary_cancel_does_not_write(fp, win, tmp_path):
     assert done == [False], "reject fires exactly once"
 
 
+def test_save_dialog_lists_all_and_blocks_on_a_hard_invariant(fp, win, tmp_path):
+    """DECISION A: the save dialog lists EVERY problem, like file-open and Check
+    plan. The I15 outline findings are the normal ASK (Save enabled, writes).
+    A HARD invariant (any non-I15, e.g. a room overlap) is shown GREYED and
+    DISABLES Save -- the plan cannot be written, as before, but shown in the one
+    dialog instead of a separate refusal. _accept refuses while blocked, so
+    nothing lands."""
+    out = tmp_path / "blocked.json"
+    done = []
+    state = win.snapshot()
+    on_disk = win.design_document()
+    allm = ["I11 rooms 'A' and 'B' overlap",
+            "I15 room r1 edge v1->v2 passes through wall endpoint v3 "
+            "without naming it"]
+    dlg = win._open_boundary_dialog(str(out), on_disk, state, allm, done.append)
+    assert dlg is win._problems_dialog and dlg.isVisible()
+    assert len(dlg.messages) == 2, "every problem is listed, none filtered out"
+    assert not dlg._can_accept and not dlg.b_accept.isEnabled(), \
+        "a hard invariant disables Save"
+    assert dlg._dim[0] and "must be fixed" in dlg._dim[0], "the hard row is dimmed"
+    assert dlg._dim[1] is None, "the I15 row stays a primary (ask) row"
+    dlg._accept()                                # must refuse while blocked
+    assert not out.exists() and done == [], "a blocked save writes nothing"
+    dlg.close()
+
+
 def test_a_clean_save_writes_without_a_boundary_dialog(fp, win, tmp_path):
     """No I15 findings -> no dialog, the write happens inline as before."""
     win.load_path(str(EXAMPLES / "roundedMultifloor.json"))

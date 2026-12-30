@@ -3130,11 +3130,15 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         self.a_plan_clear.setEnabled(bool(spots))
         # keep the scan's spots AND the doc they were placed against, so List
         # plan problems can open the navigator (and box a problem's precise
-        # vertex/wall) without rescanning; the action enables only when there
-        # is something to list.
+        # vertex/wall) without rescanning. The boxes are only the active-floor
+        # spots; the LIST also shows the off-floor and unplaceable ones, DIMMED,
+        # so nothing the scan found disappears -- so List enables when there is
+        # ANYTHING to list, Show/Clear only when something was boxed.
         self._plancheck_spots = list(spots)
+        self._plancheck_other = list(other)
+        self._plancheck_unplaceable = list(unplaceable)
         self._plancheck_doc = doc
-        self.a_plan_list.setEnabled(bool(spots))
+        self.a_plan_list.setEnabled(bool(spots or other or unplaceable))
 
         if spots:
             msg = (f"{len(spots)} problem(s) boxed on floor "
@@ -3143,9 +3147,9 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
             msg = f"No problems to box on floor '{self.active_floor}'"
         tail = []
         if other:
-            tail.append(f"{other} on other floor(s)")
+            tail.append(f"{len(other)} on other floor(s)")
         if unplaceable:
-            tail.append(f"{unplaceable} could not be placed on the design")
+            tail.append(f"{len(unplaceable)} could not be placed on the design")
         if tail:
             msg += " (" + "; ".join(tail) + ")"
         self.status(msg + ".")
@@ -3167,36 +3171,54 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         return spots
 
     def list_plan_problems(self):
-        """Edit ▸ List plan problems… -- open the NON-MODAL navigator for the
-        problems the last Check plan boxed: one row per boxed problem, selecting
-        it takes the view there. The boxes are already on the plan, so the list
-        draws no second box over them (`box_on_select=False`); each row carries
-        the spot's own rectangle, so it needs no re-`locate` (a gap names no id
-        and could not be placed from its message alone). Replaces any prior
-        problems window, as `_report_problems` does. Does nothing until a scan
-        has run (the action is disabled until then)."""
+        """Edit ▸ List plan problems… -- open the NON-MODAL navigator for EVERY
+        problem the last Check plan found, selecting one takes the view there.
+        The active-floor problems are the boxed ones (primary rows); the
+        off-floor and unplaceable ones are listed too but GREYED, each with the
+        reason it is not boxed here, so nothing the scan found disappears
+        (Patrick, 2026-12). Each row carries the spot's own rectangle, so it
+        needs no re-`locate` (a gap names no id and could not be placed from its
+        message alone). Replaces any prior problems window, as `_report_problems`
+        does. Does nothing until a scan has found something to list."""
         from floorplanner.design.locate import Spot
         from floorplanner.problems import DesignProblemsDialog   # late: UI, no cycle
-        spots = getattr(self, "_plancheck_spots", None)
-        if not spots:
+        spots = getattr(self, "_plancheck_spots", None) or []
+        other = getattr(self, "_plancheck_other", None) or []
+        unplaceable = getattr(self, "_plancheck_unplaceable", None) or []
+        if not (spots or other or unplaceable):
             self.status("Nothing to list -- run Check plan first.")
             return None
-        messages, lspots = [], []
-        for sp in spots:
-            label = sp.label
-            if sp.kind == "gap":                 # gaps share a message: add where
-                x0, y0 = sp.rect[0], sp.rect[1]
-                label = f"{sp.label} at ({x0:.0f}, {y0:.0f})"
-            messages.append(label)
+
+        def label_of(sp):
+            if sp.kind == "gap" and sp.rect:     # gaps share a message: add where
+                return f"{sp.label} at ({sp.rect[0]:.0f}, {sp.rect[1]:.0f})"
+            return sp.label
+
+        messages, lspots, dim = [], [], []
+        for sp in spots:                         # primary: boxed, active floor
+            messages.append(label_of(sp))
             lspots.append(Spot(sp.floor, tuple(sp.rect), (), ()))
+            dim.append(None)
+        for sp in other:                         # dimmed: on another floor
+            messages.append(label_of(sp))
+            lspots.append(Spot(sp.floor, tuple(sp.rect), (), ()))
+            dim.append(f"on floor '{sp.floor}' -- switch to that floor to box it")
+        for sp in unplaceable:                   # dimmed: nothing to place
+            messages.append(label_of(sp))
+            lspots.append(Spot(sp.floor, tuple(sp.rect), (), ()))
+            dim.append("names nothing on the plan, so it cannot be located")
+
         old = getattr(self, "_problems_dialog", None)
         if old is not None:
             try:
                 old.close()
             except RuntimeError:                 # already deleted on close
                 pass
-        head = (f"{len(spots)} problem(s) boxed on floor '{self.active_floor}'. "
-                "Select one to focus its vertex/wall.")
+        boxed = len(spots)
+        extra = len(other) + len(unplaceable)
+        head = (f"{boxed} problem(s) boxed on floor '{self.active_floor}'"
+                + (f"; {extra} more shown greyed (not on this floor)." if extra
+                   else ". Select one to focus its vertex/wall."))
         # the plan already carries the red at-a-glance boxes; the list adds the
         # HEAVY BLUE focus box on the selected problem's precise point. `doc`
         # lets it tighten onto the vertex/wall a message names (not the room);
@@ -3204,7 +3226,7 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
         # placed from their message alone.
         dlg = DesignProblemsDialog(
             self, "Plan problems", head, messages,
-            getattr(self, "_plancheck_doc", {}), spots=lspots)
+            getattr(self, "_plancheck_doc", {}), spots=lspots, dim=dim)
         self._problems_dialog = dlg
         dlg.show()
         return dlg
@@ -3242,6 +3264,8 @@ class MainWindow(QMainWindow, PlanIOMixin, CsvIOMixin,
                 pass
             self._problems_dialog = None
         self._plancheck_spots = []
+        self._plancheck_other = []
+        self._plancheck_unplaceable = []
         show = getattr(self, "a_plan_show", None)
         if show is not None:
             show.blockSignals(True)

@@ -677,24 +677,26 @@ class PlanIOMixin:
         return value.
 
         Guarded against defect 26 (this is reached from a Qt callback, where a
-        raise becomes abort()). THE REFUSAL TO WRITE A CORRUPT PLAN IS
-        UNCHANGED: invariant violations still refuse the write (a different,
-        older decision than the I15 boundary, which only asks)."""
-        if not self._verify_or_report("save", deep=True):   # all fifteen
-            self.status("Not saved: the plan has invariant violations "
-                        "(see the message above).")
-            if on_done is not None:
-                on_done(False)
-            return
+        raise becomes abort()).
+
+        UNIFY + decision A (2026-12, Patrick). The save surface now lists EVERY
+        problem, like file-open and Check plan -- nothing is filtered to a
+        different subset. The I15 outline-completeness findings only ASK (Save
+        still writes). Any HARD invariant (a room overlap, an unwelded junction)
+        still BLOCKS the write -- "don't write a corrupt plan" is unchanged --
+        but it is shown in the SAME dialog (greyed, Save disabled) instead of a
+        separate refusal message box, so no finding seems to vanish."""
+        from floorplanner.design.validate import check
         state = self.snapshot()
         on_disk = self.design_document()     # P2.2: the FILE is v5 now
-        errs = self._i15_findings(on_disk)
-        if not errs:                         # nothing to ask: write now
+        self._i15_findings(on_disk)          # record _boundary_findings (headless reads)
+        allm = check(on_disk, deep=True, boundary=True)   # EVERY problem
+        if not allm:                         # clean: write now
             ok = self._commit_write(path, on_disk, state)
             if on_done is not None:
                 on_done(ok)
             return
-        self._open_boundary_dialog(path, on_disk, state, errs, on_done)
+        self._open_boundary_dialog(path, on_disk, state, allm, on_done)
 
     def _commit_write(self, path, on_disk, state):
         """Write `on_disk` to `path` and record the save. Returns True on
@@ -712,15 +714,26 @@ class PlanIOMixin:
         self.status(f"Saved {path}")
         return True
 
-    def _open_boundary_dialog(self, path, on_disk, state, errs, on_done):
-        """The outline-completeness boundary as a NON-MODAL, click-through
-        dialog (Phase 2): the plan stays usable so each finding can be inspected
-        -- selecting a row focuses the wall corner it names -- and the Save
-        button drives the write. Exactly one of Save/Cancel takes effect,
-        whichever way the window is dismissed. Replaces any prior problems
-        window, as `_report_problems` does."""
+    def _open_boundary_dialog(self, path, on_disk, state, allm, on_done):
+        """The save surface as a NON-MODAL, click-through dialog listing EVERY
+        problem (decision A): the plan stays usable so each finding can be
+        inspected -- selecting a row focuses what it names -- and the Save button
+        drives the write. Exactly one of Save/Cancel takes effect, whichever way
+        the window is dismissed.
+
+        The I15 outline findings are the ASK -- normal rows, Save enabled, it
+        writes. Any HARD invariant (non-I15) is a BLOCK: shown GREYED with a
+        reason, and while one exists the Save button is disabled, so the old
+        "refuse to write a corrupt plan" rule holds, just inside this one dialog
+        rather than a separate refusal box. Replaces any prior problems window."""
         from floorplanner.problems import DesignProblemsDialog   # late: UI, no cycle
-        self.status(f"Outline completeness: {len(errs)} finding(s).")
+        hard = [e for e in allm if not e.startswith(self.BOUNDARY_ASK_CODES)]
+        i15 = [e for e in allm if e.startswith(self.BOUNDARY_ASK_CODES)]
+        dim = [None if e.startswith(self.BOUNDARY_ASK_CODES)
+               else "must be fixed before saving -- a plan with this cannot be "
+                    "written"
+               for e in allm]
+        can_accept = not hard
 
         def on_save():
             ok = self._commit_write(path, on_disk, state)
@@ -728,8 +741,7 @@ class PlanIOMixin:
                 on_done(ok)
 
         def on_cancel():
-            self.status("Not saved: cancelled at the outline-completeness "
-                        "report.")
+            self.status("Not saved: cancelled at the plan-problems report.")
             if on_done is not None:
                 on_done(False)
 
@@ -739,11 +751,23 @@ class PlanIOMixin:
                 old.close()
             except RuntimeError:                 # already deleted on close
                 pass
-        head = (f"{len(errs)} room edge(s) run through a wall corner without "
-                "naming it. Select one to focus the wall corner on the plan. "
-                "The plan can still be saved.")
-        dlg = DesignProblemsDialog(self, "Outline completeness", head, errs,
-                                   on_disk, accept_text="Save",
+        if hard:
+            self.status(f"Cannot save: {len(hard)} blocking problem(s); "
+                        f"{len(i15)} outline finding(s).")
+            title = "Cannot save yet -- plan problems"
+            head = (f"{len(hard)} problem(s) must be fixed before this plan can "
+                    "be saved (greyed below -- select one to go to it). The "
+                    f"{len(i15)} outline finding(s) are listed too; Save is "
+                    "disabled until the blocking problems are resolved.")
+        else:
+            self.status(f"Outline completeness: {len(i15)} finding(s).")
+            title = "Outline completeness"
+            head = (f"{len(i15)} room edge(s) run through a wall corner without "
+                    "naming it. Select one to focus the wall corner on the plan. "
+                    "The plan can still be saved.")
+        dlg = DesignProblemsDialog(self, title, head, allm, on_disk,
+                                   dim=dim, can_accept=can_accept,
+                                   accept_text="Save",
                                    on_accept=on_save, on_reject=on_cancel)
         self._problems_dialog = dlg
         dlg.show()

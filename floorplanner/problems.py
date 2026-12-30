@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 
 from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
     QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QPushButton, QVBoxLayout,
@@ -46,15 +47,26 @@ from floorplanner.plancheck import PlanCheckOverlay, ProblemSpot
 MIN_VIEW_IN = 10 * 12.0
 #: breathing room around the problem's own rectangle
 MARGIN_IN = 3 * 12.0
+#: the grey a dimmed row's text is painted, and the data role its reason rides on
+DIM_INK = QColor(150, 150, 150)
+_REASON_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 class DesignProblemsDialog(QDialog):
     def __init__(self, win, title: str, head: str, messages, doc,
-                 *, spots=None, accept_text=None, on_accept=None,
-                 on_reject=None):
+                 *, spots=None, dim=None, can_accept=True, accept_text=None,
+                 on_accept=None, on_reject=None):
         super().__init__(win)
         self.win = win
         self.doc = doc
+        # UNIFY + DIM (2026-12, Patrick): every surface lists ALL the plan's
+        # problems; the ones a given surface cannot act on are shown GREYED with
+        # a reason, never filtered away, so nothing seems to vanish. `dim[i]` is
+        # None for a normal (primary) row or a short reason string for a dimmed
+        # one. `can_accept=False` keeps the accept button (e.g. Save) present but
+        # DISABLED -- the save boundary blocking on a hard invariant, shown in
+        # the one dialog instead of a separate refusal (decision A).
+        self._dim = list(dim) if dim is not None else [None] * len(list(messages))
         # When given, `spots[i]` is the pre-resolved room-level `locate.Spot`
         # for row i (Check plan already has the geometry, and a gap names no id
         # to re-`locate`). Otherwise each row resolves its message on demand.
@@ -76,6 +88,7 @@ class DesignProblemsDialog(QDialog):
         self._on_accept = on_accept
         self._on_reject = on_reject
         self._accept_text = accept_text
+        self._can_accept = can_accept
         self._decided = False
         self.setWindowTitle(title)
         self.setModal(False)
@@ -91,11 +104,17 @@ class DesignProblemsDialog(QDialog):
         # translated from the document ids the validator names; the original
         # message rides as data for the zoom, which resolves document ids
         self._label_of = _session_labels_of(getattr(win, "scene", None))
-        for m in messages:
+        for i, m in enumerate(messages):
             it = QListWidgetItem(_with_session_labels(m, self._label_of), self.list)
             it.setData(Qt.ItemDataRole.UserRole, m)
+            reason = self._dim[i] if i < len(self._dim) else None
+            if reason:                             # a dimmed row: grey + why
+                it.setForeground(QBrush(DIM_INK))
+                it.setToolTip(reason)
+                it.setData(_REASON_ROLE, reason)
         self.list.setToolTip("Select a problem to go to it; double-click or "
-                             "Zoom to fits the view to the place it names.")
+                             "Zoom to fits the view to the place it names. Greyed "
+                             "rows are shown for awareness -- select one for why.")
         lay.addWidget(self.list, 1)
         self.where = QLabel("")
         self.where.setWordWrap(True)
@@ -110,6 +129,11 @@ class DesignProblemsDialog(QDialog):
             bb = QDialogButtonBox()
             self.b_accept = bb.addButton(
                 accept_text, QDialogButtonBox.ButtonRole.AcceptRole)
+            if not can_accept:                     # decision A: blocked, shown here
+                self.b_accept.setEnabled(False)
+                self.b_accept.setToolTip(
+                    "Fix the greyed blocking problem(s) first -- a plan with "
+                    "these cannot be saved.")
             self.b_cancel = bb.addButton(
                 QDialogButtonBox.StandardButton.Cancel)
             bb.accepted.connect(self._accept)
@@ -127,8 +151,10 @@ class DesignProblemsDialog(QDialog):
     def _accept(self):
         """The accept button (e.g. Save): run `on_accept` ONCE, then close.
         Marking the decision first stops `closeEvent` also firing
-        `on_reject` -- a Save is not a Cancel."""
-        if self._decided:
+        `on_reject` -- a Save is not a Cancel. Refuses when `can_accept` is
+        False (a hard invariant blocks the write, decision A) -- the button is
+        disabled in the UI, and this makes a programmatic call honour it too."""
+        if self._decided or not self._can_accept:
             return
         self._decided = True
         if self._on_accept is not None:
@@ -191,11 +217,16 @@ class DesignProblemsDialog(QDialog):
             return None
         row = self.list.currentRow()
         message = item.data(Qt.ItemDataRole.UserRole) or item.text()
+        # a dimmed row explains itself first, so a greyed problem never looks
+        # like one that vanished -- the reason leads the "where" line.
+        reason = item.data(_REASON_ROLE)
+        lead = f"Shown for awareness -- {reason}. " if reason else ""
         room, focus = self._row_spots(row, message)
         if focus is None:
             if self._focus is not None:
                 self._focus.clear()
-            self.where.setText("Nothing in this message can be placed on the design.")
+            self.where.setText(
+                lead + "Nothing in this message can be placed on the design.")
             return None
         self.win.zoom_to_spot(focus)               # focus on the specific area
         # the heavy blue box on the clicked problem only -- show_spots replaces
@@ -211,7 +242,7 @@ class DesignProblemsDialog(QDialog):
             text += f" on level '{src.level}'"
         if src.missing:
             text += f"; not in the document: {', '.join(src.missing)}"
-        self.where.setText(text + ".")
+        self.where.setText(lead + text + ".")
         return focus
 
 

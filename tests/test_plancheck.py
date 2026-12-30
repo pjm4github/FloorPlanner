@@ -43,7 +43,8 @@ def test_problem_spots_find_the_gaps_a_known_plan_carries(fp, win):
     assert len(gaps) >= 4, "the plan's own divider gaps must be found"
     assert all(s.floor == win.active_floor for s in gaps)
     assert all(len(s.rect) == 4 for s in gaps)
-    assert isinstance(other, int) and isinstance(unplaceable, int)
+    # other/unplaceable are now LISTS of ProblemSpot (shown dimmed), not counts
+    assert isinstance(other, list) and isinstance(unplaceable, list)
     assert doc.get("rooms"), "the scan returns the doc it ran against"
 
 
@@ -51,7 +52,7 @@ def test_a_fresh_plan_has_nothing_to_box(fp, win):
     """An empty, valid plan yields no spots and leaves the overlay empty."""
     spots, other, unplaceable, doc = problem_spots(win)
     assert spots == []
-    assert (other, unplaceable) == (0, 0)
+    assert other == [] and unplaceable == []
 
 
 # -- the overlay and the three actions ---------------------------------------
@@ -156,6 +157,45 @@ def test_clear_closes_the_open_list(fp, win):
     assert getattr(win, "_problems_dialog", None) is None
     assert not win.a_plan_list.isEnabled()
     assert win.list_plan_problems() is None
+
+
+def test_check_plan_scan_matches_the_unified_validator_set(fp, win):
+    """UNIFY (2026-12): the three surfaces share ONE basis. Check plan's scan
+    used to run check() without boundary=True and so dropped the I15 outline
+    findings that file-open and Save both report -- three surfaces, three
+    different lists. Its invariant messages now equal exactly
+    check(doc, deep=True, boundary=True)."""
+    from floorplanner.design.validate import check
+    from floorplanner.walls import normalize_walls
+    win.load_path(str(EXAMPLES / "roundedMultifloor.json"))
+    normalize_walls(win.scene)                   # the measured I15 producer
+    spots, other, unplaceable, doc = problem_spots(win)
+    scan = {s.label for s in spots + other + unplaceable if s.kind == "invariant"}
+    assert scan == set(check(doc, deep=True, boundary=True))
+    assert any(m.startswith("I15") for m in scan), "I15 is now surfaced"
+
+
+def test_list_shows_off_floor_and_unplaceable_rows_dimmed(fp, win):
+    """Nothing the scan finds disappears from the list: active-floor problems are
+    the primary (boxed) rows, while off-floor and unplaceable ones are listed
+    too, GREYED, each with the reason it is not boxed here."""
+    from floorplanner.plancheck import ProblemSpot
+    _load(win, "planc1.json")
+    win.check_plan()                             # makes the overlay + doc
+    win._plancheck_spots = [
+        ProblemSpot(win.active_floor, (0, 0, 24, 24), "I11 rooms 'A','B' overlap",
+                    "invariant")]
+    win._plancheck_other = [
+        ProblemSpot("Upper", (0, 0, 24, 24), "I11 rooms 'C','D' overlap",
+                    "invariant")]
+    win._plancheck_unplaceable = [
+        ProblemSpot(None, (), "I99 something that cannot be placed", "invariant")]
+    dlg = win.list_plan_problems()
+    assert len(dlg.messages) == 3, "every problem is listed, none dropped"
+    assert dlg._dim[0] is None, "the active-floor problem is a primary row"
+    assert dlg._dim[1] and "on floor 'Upper'" in dlg._dim[1], "off-floor dimmed"
+    assert dlg._dim[2] and "cannot be located" in dlg._dim[2], "unplaceable dimmed"
+    dlg.close()
 
 
 def test_reopening_a_plan_resets_the_overlay_so_a_rescan_is_safe(fp, win):

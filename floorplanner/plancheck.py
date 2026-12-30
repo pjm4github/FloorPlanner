@@ -13,11 +13,12 @@ being welded to it, which catches the end-to-body T-junction gaps that the
 vertex-pair `near_vertex_gaps` behind "Edit > Review wall gaps..." does not).
 "Clear" takes the boxes down; "Show/hide" toggles them without recomputing.
 
-SCOPE: the active floor only (Patrick). `check`/`near_vertex_gaps` see the
-WHOLE document, so the scan still knows about other floors -- their count
-rides the status line -- but a box is drawn only for a problem on the floor
-being edited, because that is the floor whose geometry is visible. Switch
-floor and run it again to box the next floor's problems.
+SCOPE: a BOX is drawn only for a problem on the floor being edited, because
+that is the floor whose geometry is visible. `check` sees the WHOLE document,
+so the scan still knows about other floors -- those (and any problem that
+cannot be placed) are LISTED in the problems navigator, greyed with a reason,
+and counted on the status line, so nothing the scan finds disappears (Patrick,
+2026-12). Switch floor and run it again to box the next floor's problems.
 
 The markers are plain `QGraphicsRectItem`s and nothing else:
 
@@ -89,14 +90,21 @@ def _unwelded_ends(scene):
 def problem_spots(win):
     """Every placeable design problem, split for the active floor.
 
-    Returns `(spots, other_floors, unplaceable, doc)`:
-      * `spots`        -- ProblemSpots ON the active floor (what gets boxed),
-      * `other_floors` -- how many problems sit on other floors,
-      * `unplaceable`  -- how many messages named nothing the document holds
-                          (so `locate` could not place them),
-      * `doc`          -- the design dict the scan ran against, so a caller can
-                          re-`locate` a message precisely (the problems dialog's
-                          focus box) without rebuilding it.
+    Returns `(spots, other, unplaceable, doc)`:
+      * `spots`       -- ProblemSpots ON the active floor (what gets boxed),
+      * `other`       -- ProblemSpots on OTHER floors (listed, DIMMED, not boxed),
+      * `unplaceable` -- ProblemSpots for messages `locate` could not place
+                         (floor None, empty rect; listed, DIMMED, no focus),
+      * `doc`         -- the design dict the scan ran against, so a caller can
+                         re-`locate` a message precisely (the problems dialog's
+                         focus box) without rebuilding it.
+
+    UNIFY (2026-12, Patrick): the scan now runs with `boundary=True`, so it
+    finds the SAME set the file-open ("Malformed design file") and Save checks
+    do -- the I15 outline-completeness findings included, which it used to drop.
+    And nothing is silently dropped on the floor/placeable axis either: off-floor
+    and unplaceable problems come back as their own lists so the list dialog can
+    show them greyed with a reason, rather than only counting them.
     """
     from floorplanner.design.bridge import design_from_scene
     from floorplanner.design.locate import locate
@@ -108,27 +116,25 @@ def problem_spots(win):
         doc = design_from_scene(win, report=rep).to_dict()
 
     active = getattr(win, "active_floor", None)
-    spots, other, unplaceable = [], 0, 0
+    spots, other, unplaceable = [], [], []
 
-    # -- the fifteen referential invariants, placed by the shared resolver ----
-    for msg in check(doc, deep=True):
+    # -- every referential invariant INCLUDING the I15 boundary, placed by the
+    #    shared resolver -- the same call the open and save surfaces make -------
+    for msg in check(doc, deep=True, boundary=True):
         sp = locate(doc, msg)
         if sp is None or not sp.rect:
-            unplaceable += 1
+            unplaceable.append(ProblemSpot(None, (), msg, "invariant"))
             continue
-        if sp.level is not None and sp.level != active:
-            other += 1
-            continue
-        spots.append(ProblemSpot(sp.level, tuple(sp.rect), msg, "invariant"))
+        pspot = ProblemSpot(sp.level, tuple(sp.rect), msg, "invariant")
+        on_other = sp.level is not None and sp.level != active
+        (other if on_other else spots).append(pspot)
 
     # -- the unwelded wall ends: EXACTLY what the console warning counts -------
     for (x, y), floor in _unwelded_ends(getattr(win, "scene", None)):
-        if floor is not None and floor != active:
-            other += 1
-            continue
-        spots.append(ProblemSpot(
-            floor, (x, y, x, y),
-            'unwelded wall end within 9" of a neighbour', "gap"))
+        g = ProblemSpot(floor, (x, y, x, y),
+                        'unwelded wall end within 9" of a neighbour', "gap")
+        on_other = floor is not None and floor != active
+        (other if on_other else spots).append(g)
 
     return spots, other, unplaceable, doc
 
