@@ -599,5 +599,6 @@ this table is not a second copy of it.
 | [`0431-ruling.md`](./0431-ruling.md) | ruling: exterior "art mode". Split into four phases — A1 the data layer (GREEN), A2 the art-mode view (AMBER), A3 patterns/glass + A4 Blender export (RED until ruled). |
 | [`0432-report.md`](./0432-report.md) | soundscape S1: the app makes sound. Spatial loops on the walk camera, generated placeholders, on/off with capture. Ear-check PASSED 2026-12-06 — landing via PR from branch soundscape-s1. |
 | [`0433-report.md`](./0433-report.md) | exterior art A1: the palette/material data layer. The plan file can carry an `exterior` block (palettes → roles → materials, per-kind defaults, per-item overrides); nothing draws it yet. AMBER — landing via a PR from branch `exterior-a1`. |
+| [`0492-report.md`](./0492-report.md) | furnishing fixes: corner-base cabinet plan, a parametric post, gate opening-types, fence/railing 3D. Four independent slices, ONE branch `furnishing-fixes`. AMBER — awaiting Patrick's check before any `main` merge. |
 
 <!-- PAIRS:END -->
