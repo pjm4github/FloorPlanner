@@ -600,5 +600,6 @@ this table is not a second copy of it.
 | [`0432-report.md`](./0432-report.md) | soundscape S1: the app makes sound. Spatial loops on the walk camera, generated placeholders, on/off with capture. Ear-check PASSED 2026-12-06 — landing via PR from branch soundscape-s1. |
 | [`0433-report.md`](./0433-report.md) | exterior art A1: the palette/material data layer. The plan file can carry an `exterior` block (palettes → roles → materials, per-kind defaults, per-item overrides); nothing draws it yet. AMBER — landing via a PR from branch `exterior-a1`. |
 | [`0492-report.md`](./0492-report.md) | furnishing fixes: corner-base cabinet plan, a parametric post, gate opening-types, fence/railing 3D. Four independent slices, ONE branch `furnishing-fixes`. AMBER — awaiting Patrick's check before any `main` merge. |
+| [`0493-report.md`](./0493-report.md) | the SAUNA rebuilt as a parametric furnishing: wooden box + horizontal teak boards, a raised backless L-bench, a stone stove with glowing rocks, a door cut as a plain wall OPENING, left/right layout + door-side swaps. LANDED on `main` (his word "run the full gate then land it … delete all the remote and local branches"). |
 
 <!-- PAIRS:END -->

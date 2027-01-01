@@ -484,10 +484,15 @@ def test_every_catalog_symbol_either_extrudes_or_is_reported(fp3d, manifest):
     # catalog form is still `vessel`, the fallback if the calculator is missing
     parted = set(model.stats["cabinet_kinds"]) & pending
     assert parted <= {i["id"] for i in manifest if i.get("cabinet")}
+    # 0493: the sauna is built from parts too (a teak-lined box, an L-bench, a
+    # stove) -- its own list, not counted as a cabinet it is not
+    sauna_built = set(model.stats["sauna_kinds"]) & pending
+    assert sauna_built <= {i["id"] for i in manifest if i["id"] == "sauna"}
     got = set(model.stats["prism_kinds"]) | set(model.stats["box_fallback_kinds"])
-    assert not (got & (lofted | parted)), f"counted twice: {got & (lofted | parted)}"
-    assert got == pending - lofted - parted, \
-        f"unaccounted: {(pending - lofted - parted) ^ got}"
+    assert not (got & (lofted | parted | sauna_built)), \
+        f"counted twice: {got & (lofted | parted | sauna_built)}"
+    assert got == pending - lofted - parted - sauna_built, \
+        f"unaccounted: {(pending - lofted - parted - sauna_built) ^ got}"
     assert model.stats["furnishings"] == len(manifest)
 
 
@@ -591,19 +596,21 @@ def test_a_sofa_is_a_SEAT_WITH_A_BACK_not_a_slab(fp3d, manifest):
 
 def test_an_unannotated_nested_shape_is_still_DROPPED(fp3d):
     """Decoration that states no height would extrude to the body's own height
-    and z-fight the face it sits on. `sauna`'s inner unfilled shapes (the two
-    bench outlines, the heater circle, the door-sill line) carry no fill and no
-    `data-h`, so they stay dropped -- the body plus its one filled, `data-h`
-    box is two plain boxes, not more: 12 triangles each, not one more per piece
-    of decoration that would z-fight if it were not dropped.
+    and z-fight the face it sits on. `swim_spa`'s inner unfilled shapes (the
+    three swim jets, the swim lane, the bench-seat outline) carry no fill and no
+    `data-h`, so they stay dropped -- the solid is the body plus its one filled,
+    `data-h` water region ONLY, not one extra box per piece of decoration that
+    would z-fight if it were not dropped.
 
-    (0435: `shower` used to be this example; it became a parametric fixture,
-    whose 3D is built from parts rather than extruded from this SVG, so `sauna`
-    -- still an SVG-extruded enclosure -- carries the invariant now.)"""
-    model = fp3d.build_model(_doc("sauna"))
+    (The example keeps migrating as enclosures become parametric: `shower` (0435)
+    then `sauna` (0493) each became a parts-built fixture; `swim_spa` -- still an
+    SVG-extruded VESSEL with unfilled decoration -- carries the invariant now.)"""
+    model = fp3d.build_model(_doc("swim_spa"))
     tris = sum(len(m.faces) for m in model.meshes
                if m.name.startswith("furnishings:"))
-    assert tris == 24, f"expected the body plus its annotated box, got {tris} triangles"
+    assert tris == 28, (
+        f"expected the body plus its one annotated water region only, got "
+        f"{tris} triangles -- a dropped decoration would add more")
 
 
 def test_the_annotation_carries_A_HEIGHT_AND_NOTHING_ELSE(manifest):

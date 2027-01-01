@@ -2799,6 +2799,76 @@ CABGEO = _load_parametric("cabinet_geometry.py", "_fp_cabinet_geometry")
 # box it always was.
 POSTGEO = _load_parametric("post_geometry.py", "_fp_post_geometry")
 
+# 0493: the sauna calculator. None -> a sauna draws as the catalog enclosure
+# block it always was.
+SAUNAGEO = _load_parametric("sauna_geometry.py", "_fp_sauna_geometry")
+
+# 0493: sauna part -> the base material, tinted with a "#rrggbb" suffix
+# (`_colour` resolves a sheen + a chosen colour). The glowing rocks reuse the
+# warm `lamp` sheen; a renderer that honours lights also gets a point light.
+_SAUNA_MATS = {
+    "walls": "wood",
+    "boards_light": "wood#c89a6b",
+    "boards_dark": "wood#8a5a2b",
+    "bench": "wood#b07d4a",
+    "stove": "metal#3a3a3e",
+    "stones": "stone",
+    "rocks": "lamp#ff6a2a",
+}
+
+
+def build_sauna(state, place, z0):
+    """({material: [(verts, faces), ...]}, light) for a parametric sauna whose
+    floor is at `z0`, or ({}, None) when the calculator is missing. `light` is a
+    warm point light at the glowing rocks (world coords, no id yet) for a
+    renderer that uses `Model.lights`."""
+    if SAUNAGEO is None:
+        return {}, None
+    g = SAUNAGEO.parts_3d(state or {})
+    out = {}
+
+    # The geometry is in the PLAN frame (y = depth, front at -d/2). A furnishing's
+    # 3D local y is the NEGATION of that (the plan symbol is drawn y-DOWN, the
+    # world is y-UP -- the flip `build_prism`/`build_cabinet` document as
+    # `depth/2 - f`). Negate y here so the 3D matches the plan symbol instead of
+    # mirroring it; `_box` re-winds, so the swap of y0/y1 is only to keep the
+    # rectangle's min/max order.
+    def add(mat, x0, x1, y0, y1, za, zb):
+        if zb - za <= 1e-6 or x1 - x0 <= 1e-6 or y1 - y0 <= 1e-6:
+            return
+        out.setdefault(mat, []).append(
+            _box(_plan_quad(place, x0, x1, -y1, -y0), z0 + za, z0 + zb))
+
+    for box in g["walls"]:
+        add(_SAUNA_MATS["walls"], *box)
+    for box, tone in g["boards"]:
+        add(_SAUNA_MATS["boards_%s" % tone], *box)
+    for box in g["bench"]:
+        add(_SAUNA_MATS["bench"], *box)
+    for box in g["stove"]:
+        add(_SAUNA_MATS["stove"], *box)
+
+    def lump(mat, cx, cy, cz, r):
+        ring = [place(cx + r * math.cos(2.0 * math.pi * (i + 0.5) / 8),
+                      -cy + r * math.sin(2.0 * math.pi * (i + 0.5) / 8))
+                for i in range(8)]
+        solid = _extrude(ring, z0 + cz - r * 0.5, z0 + cz + r * 0.5)
+        if solid is not None:
+            out.setdefault(mat, []).append(solid)
+
+    for rock in g["stones"]:
+        lump(_SAUNA_MATS["stones"], *rock)
+    for rock in g["rocks"]:
+        lump(_SAUNA_MATS["rocks"], *rock)
+
+    light = None
+    if g.get("glow"):
+        gx, gy, gz = g["glow"]
+        wx, wy = place(gx, -gy)
+        light = {"pos": (wx, wy, z0 + gz), "colour": (1.0, 0.45, 0.16),
+                 "lumens": 300.0, "kind": "point", "cone_deg": 0.0}
+    return out, light
+
 
 def build_post(state, place, w, height, z0):
     """[(verts, faces), ...] for a styled post of total `height`, standing on
@@ -5102,6 +5172,7 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
         _SIDE_CACHE.clear()
         by_side, side_failed = set(), set()
         by_parts = set()
+        by_sauna = set()                  # 0493: saunas built from parts
         by_dormer = set()                 # 0352: furnishing dormers (3D in phase 3)
         room_style_of = {r.get("id"): (r.get("properties") or {}).get("style")
                          for r in rooms}
@@ -5219,6 +5290,24 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                     parts.setdefault(mat, []).append(solid)
                 n_furn += 1
                 continue
+            if kind == "sauna":
+                # 0493: a sauna is a wooden box lined with horizontal teak
+                # boards, a raised backless L-bench, a stone stove with a
+                # cluster of GLOWING rocks (a warm point light), and a real
+                # door cut-out -- instead of the catalog enclosure block.
+                built, light = build_sauna(fu.get("state"), place,
+                                           base(fu.get("level")))
+                if built:
+                    if light is not None:
+                        model.lights.append(dict(light, id=fu.get("id")))
+                    for part_mat, solids in built.items():
+                        if _colour(materials, part_mat) is None:
+                            unknown_mat.add(part_mat)
+                            part_mat = "unknown"
+                        parts.setdefault(part_mat, []).extend(solids)
+                    by_sauna.add(kind)
+                    n_furn += 1
+                    continue
             if spec.get("cabinet"):
                 # 0329: a cabinet or an appliance is built from PARTS -- doors,
                 # drawers, toe kick, countertop -- in the materials its own
@@ -5316,6 +5405,11 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
             model.info.append(
                 f"{len(by_parts)} cabinet / appliance kind(s) BUILT FROM PARTS "
                 f"in their room's style: " + ", ".join(sorted(by_parts)))
+        if by_sauna:
+            model.info.append(
+                f"{len(by_sauna)} sauna(s) BUILT FROM PARTS (a teak-lined box, "
+                f"an L-bench, a stone stove with glowing rocks, a door cut-out): "
+                + ", ".join(sorted(by_sauna)))
         if by_side:
             model.info.append(
                 f"{len(by_side)} vehicle kind(s) LOFTED FROM THEIR SIDE "
@@ -5389,6 +5483,9 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                    "side_profile_kinds": sorted(by_side) if furnishings else [],
                    # 0329: the kinds built from cabinet PARTS
                    "cabinet_kinds": sorted(by_parts) if furnishings else [],
+                   # 0493: the sauna(s) built from parts (their own list, so a
+                   # sauna is not counted as a cabinet it is not)
+                   "sauna_kinds": sorted(by_sauna) if furnishings else [],
                    # 0352: furnishing dormers, counted but not yet meshed
                    # (their 3D roof is phase 3, via to_roof_record)
                    "dormer_kinds": sorted(by_dormer) if furnishings else [],
