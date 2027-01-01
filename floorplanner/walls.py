@@ -3254,6 +3254,10 @@ class OpeningItem(QGraphicsItem):
             return
         if self.kind == "window":            # 0255: the sill is the sheet's too
             self.set_sill(dlg.sill_in())
+        if self.kind == "gate":              # 0492: single / double / opening
+            gdt = dlg.gate_door_type()
+            if gdt is not None:
+                self.set_door_type(gdt)
 
     def contextMenuEvent(self, e):
         menu = QMenu()
@@ -3266,6 +3270,18 @@ class OpeningItem(QGraphicsItem):
                 a.setChecked(name == self.door_type)
                 type_actions[a] = name
             a_flip = menu.addAction("Flip swing side")
+        elif self.kind == "gate":
+            # 0492: a gate opens three ways; each sets the door_type it paints
+            gmenu = menu.addMenu("Gate")
+            cur = gate_type_of(self.door_type)
+            for key, label in GATE_TYPES:
+                a = gmenu.addAction(label)
+                a.setCheckable(True)
+                a.setChecked(key == cur)
+                type_actions[a] = GATE_TO_DOOR[key]
+            # flipping the hinge side only means something with a leaf
+            a_flip = (menu.addAction("Flip swing side")
+                      if cur != "opening" else None)
         else:
             a_flip = None
         # renamed with D74: the sheet behind it now names the KIND as well as

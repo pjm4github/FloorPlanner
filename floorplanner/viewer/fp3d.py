@@ -836,6 +836,92 @@ def _box(corners_xy, z0, z1):
     return v, np.array(f, dtype=int)
 
 
+def _free_segments(length, gaps):
+    """The sub-intervals of [0, length] NOT covered by any (s0, s1) gap --
+    where a fence/railing has pickets and rails; a gate opening is a gap."""
+    out, s = [], 0.0
+    for a, b in sorted((max(0.0, a), min(length, b)) for a, b in gaps if b > a):
+        if a > s + 1e-6:
+            out.append((s, a))
+        s = max(s, b)
+    if length > s + 1e-6:
+        out.append((s, length))
+    return out
+
+
+def _fence_mesh(p1, ux, uy, nx, ny, t, z0, length, height, gaps, kind):
+    """0492: a fence or a railing as POSTS + RAILS + pickets/balusters, instead
+    of a solid box, so it reads as a fence/railing in 3D. A FENCE is tall with
+    close vertical pickets between a top and bottom rail; a RAILING is lower
+    with thinner, more widely spaced balusters under a handrail. Posts stand at
+    the ends, at each gate-opening edge, and at a regular interval between. A
+    gate opening is a GAP: no pickets and the rails break across it.
+
+    All boxes are built in this file's world frame (y already flipped), the
+    same convention `_box` and the wall quads use. `p1` is the run's start,
+    (ux, uy) its unit direction, (nx, ny) the left normal. Returns a list of
+    `(verts, faces)`."""
+    boxes = []
+
+    def box(sa, sb, na, nb, za, zb):
+        if sb - sa <= 1e-6 or nb - na <= 1e-6 or zb - za <= 1e-6:
+            return
+
+        def P(s, n):
+            return (p1[0] + ux * s + nx * n, p1[1] + uy * s + ny * n)
+        boxes.append(_box([P(sa, na), P(sb, na), P(sb, nb), P(sa, nb)], za, zb))
+
+    railing = kind == "railing"
+    post_w = max(t * (1.4 if railing else 1.7), 3.0 if railing else 3.5)
+    rail_t = max(t * 0.9, 1.5)                     # rail depth across the run
+    rail_h = 2.0 if railing else 3.0               # rail height
+    bal_w = (max(t * 0.6, 0.9) if railing else 3.0)  # baluster / picket width
+    clear = 3.5 if railing else 2.25               # space between them
+    # posts stand to the full height (a balcony railing must rise only to
+    # railing height -- DORMER_CONTROL_SPEC sec 8.3), the rails just under it
+    post_h = height
+    top_z = z0 + height
+    bot_z0 = z0 + (3.0 if railing else 3.0)        # bottom rail underside
+    hp, hr = post_w / 2.0, rail_t / 2.0
+
+    segs = _free_segments(length, gaps)
+
+    # posts: at every segment boundary (run ends + each gate edge), plus a
+    # regular interval within a long segment, seeded off the centreline
+    posts = set()
+    for a, b in segs:
+        posts.add(round(a, 3))
+        posts.add(round(b, 3))
+        span = b - a
+        n = int(span // 72.0)                      # a post about every 6 ft
+        for i in range(1, n + 1):
+            posts.add(round(a + span * i / (n + 1), 3))
+    for sc in posts:
+        s = min(max(sc, hp), length - hp)
+        box(s - hp, s + hp, -hp, hp, z0, post_h)
+
+    for a, b in segs:
+        # top and bottom rails break across the gaps, inset past the posts
+        ia, ib = a + (hp if a > 1e-6 else 0.0), b - (hp if b < length - 1e-6 else 0.0)
+        box(ia, ib, -hr, hr, top_z - rail_h, top_z)
+        box(ia, ib, -hr, hr, bot_z0, bot_z0 + rail_h)
+        # pickets / balusters between the rails
+        pz0, pz1 = bot_z0 + rail_h, top_z - rail_h
+        hb = bal_w / 2.0
+        inner = ib - ia
+        pitch = bal_w + clear
+        count = max(1, int((inner - bal_w) // pitch) + 1)
+        if count == 1 and inner < bal_w:
+            continue
+        gap = (inner - count * bal_w) / (count + 1) if count else 0.0
+        s = ia + gap
+        for _i in range(count):
+            c = s + hb
+            box(c - hb, c + hb, -hb, hb, pz0, pz1)
+            s += bal_w + gap
+    return boxes
+
+
 def _riser_quad(p, q, lo_p, lo_q, hi_p, hi_q):
     """A flat, DOUBLE-SIDED vertical(-ish) quad closing the step between two
     adjacent roofs' skirts where their clipped regions meet at a boundary
@@ -2709,6 +2795,36 @@ def _load_parametric(filename, name):
 # cabinet then draws as the catalog box it always was, and the report says so.
 CABGEO = _load_parametric("cabinet_geometry.py", "_fp_cabinet_geometry")
 
+# 0492: the post / column calculator. None -> a post draws as the plain column
+# box it always was.
+POSTGEO = _load_parametric("post_geometry.py", "_fp_post_geometry")
+
+
+def build_post(state, place, w, height, z0):
+    """[(verts, faces), ...] for a styled post of total `height`, standing on
+    `z0`. `place(lx, ly) -> (x, y)` carries the item's rotation and position.
+    Falls back to a plain square column when the calculator is missing."""
+    if POSTGEO is None:
+        return [_box(_plan_quad(place, -w / 2, w / 2, -w / 2, w / 2),
+                     z0, z0 + height)]
+    out = []
+    for seg in POSTGEO.profile(state or {}, height):
+        za, zb = z0 + seg["z0"], z0 + seg["z1"]
+        if zb - za <= 1e-6:
+            continue
+        r = seg["r"]
+        if seg["shape"] == "ngon" and seg["n"] >= 3:
+            n = int(seg["n"])
+            ring = [place(r * math.cos(2.0 * math.pi * (i + 0.5) / n),
+                          r * math.sin(2.0 * math.pi * (i + 0.5) / n))
+                    for i in range(n)]
+            solid = _extrude(ring, za, zb)
+            if solid is not None:
+                out.append(solid)
+        else:                                   # a square box
+            out.append(_box(_plan_quad(place, -r, r, -r, r), za, zb))
+    return out
+
 
 def build_cabinet(preset, state, room_style, place, floor_z, ceiling_in=96.0):
     """({material: [(verts, faces), ...]}, light) for a cabinet, an
@@ -4503,6 +4619,28 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                     k += 1
             n_wall += 1
             continue
+        # 0492: a FENCE or a RAILING is built as posts + rails + pickets /
+        # balusters, so it reads as a fence/railing instead of a solid slab. A
+        # gate opening is a GAP: the rails break across it and no pickets stand
+        # there. Openings are resolved to (s0, s1) spans the same way the solid
+        # wall below resolves its cuts.
+        if wtype in ("fence", "railing"):
+            fh = WALL_H.get(wtype, 36.0)
+            gaps = []
+            if openings:
+                for o in w.get("openings", []):
+                    try:
+                        ow, _oh = parse_wwhh(o["code"])
+                    except (KeyError, ValueError):
+                        continue
+                    s0, s1 = opening_span(o.get("anchor", {}), ow, L)
+                    if s1 > 0.01 and s0 < L - 0.01:
+                        gaps.append((max(0.0, s0), min(L, s1)))
+                        n_open += 1
+            for vf in _fence_mesh(p1, ux, uy, nx, ny, t, z0, L, fh, gaps, wtype):
+                by_type.setdefault(wtype, []).append(vf)
+            n_wall += 1
+            continue
         cap = WALL_H.get(wtype)
         if cap is not None:
             z1 = min(z1, z0 + cap)
@@ -5067,6 +5205,20 @@ def build_model(doc, levels=None, furnishings=True, wall_height=None,
                     no_roof_posts.add(kind)
                 else:
                     fh = top - z
+            if kind == "post":
+                # 0492: a post is built in its chosen STYLE (square timber,
+                # newel, fluted or round) up to the roof underside above it, or
+                # -- with no roof -- its own stand-alone `height_in`, instead of
+                # a plain column box at the catalog height.
+                pst = fu.get("state") or {}
+                roof_over = catalog_form == "column" and top is not None
+                ph = fh if roof_over else (
+                    POSTGEO.normalize_state(pst)["height_in"]
+                    if POSTGEO is not None else fh)
+                for solid in build_post(pst, place, fw, ph, z):
+                    parts.setdefault(mat, []).append(solid)
+                n_furn += 1
+                continue
             if spec.get("cabinet"):
                 # 0329: a cabinet or an appliance is built from PARTS -- doors,
                 # drawers, toe kick, countertop -- in the materials its own

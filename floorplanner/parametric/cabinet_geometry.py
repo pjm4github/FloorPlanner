@@ -1645,6 +1645,56 @@ def corner_wall_plan(st):
     return prims
 
 
+def corner_base_plan(st):
+    """The plan symbol for a corner BASE cabinet, drawn FROM its parameters so
+    the footprint on the plan matches the unit -- an L (`l_shape`), a cut
+    corner (`diagonal`) or a straight box with a blind half (`blind`) -- with
+    the door(s), a knob on each, and the counter nosing a base cabinet draws.
+    SOLID (it stands on the floor), unlike the overhead `corner_wall` symbol;
+    its back corner sits at the symbol's top-left (top-right for a right
+    hand), the same frame `_corner` builds the 3D in."""
+    w = st["width_in"]
+    sign = 1.0 if st["hand"] == "left" else -1.0
+
+    def at(u, f):
+        return sign * (u - w / 2.0), f
+
+    def line(u0, f0, u1, f1):
+        return ("line", *at(u0, f0), *at(u1, f1))
+
+    if st["corner_type"] == "blind":
+        d = st["depth_in"]
+        ring = [(0.0, 0.0), (w, 0.0), (w, d), (0.0, d)]
+        prims = [("poly", "solid", [at(u, f) for u, f in ring])]
+        # the near half is a blank panel; the door is the far half, the break
+        # between them a line (mirrors `_corner`'s blind-panel / door split)
+        prims.append(line(w / 2.0, 0.0, w / 2.0, d))
+        prims.append(line(w / 2.0 + 0.75, d - 1.3, w - 0.75, d - 1.3))  # nosing
+        prims.append(("dot", *at(3.0 * w / 4.0, d - 3.5), 0.8))
+        return prims
+
+    leg = min(CORNER_LEG, w - 6.0)
+    prims = []
+    if st["corner_type"] == "l_shape":
+        ring = [(0.0, 0.0), (w, 0.0), (w, leg), (leg, leg), (leg, w), (0.0, w)]
+        # the two inside faces each carry a door: the back wing's at f=leg
+        # (u from leg to w) and the side wing's at u=leg (f from leg to w)
+        prims.append(line(leg + 0.75, leg - 1.3, w - 0.75, leg - 1.3))
+        prims.append(line(leg - 1.3, leg + 0.75, leg - 1.3, w - 0.75))
+        knobs = [((w + leg) / 2.0, leg - 2.2), (leg - 2.2, (w + leg) / 2.0)]
+    else:                                    # diagonal: the door is the cut face
+        ring = [(0.0, 0.0), (w, 0.0), (w, leg), (leg, w), (0.0, w)]
+        a, b = w - leg, w - leg
+        run = math.hypot(a, b) or 1.0
+        # a leaf line just inside the cut, and a knob proud of its middle
+        prims.append(line(w - 1.6, leg - 1.6, leg - 1.6, w - 1.6))
+        knobs = [((w + leg) / 2.0 - 2.2 * b / run, (leg + w) / 2.0 - 2.2 * a / run)]
+    prims.insert(0, ("poly", "solid", [at(u, f) for u, f in ring]))
+    for u, f in knobs:
+        prims.append(("dot", *at(u, f), 0.8))
+    return prims
+
+
 def _suspended(parts, st, style, ceiling_in):
     """0368: a cabinet hung from the ceiling over an island or a peninsula.
     Its top is `drop_in` below the ceiling -- 0 is tight to it, more hangs it

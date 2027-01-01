@@ -954,6 +954,25 @@ class OpeningPropertiesDialog(QDialog):
         hint.setWordWrap(True)
         form.addRow("", hint)
 
+        # -- 0492: a GATE opens three ways -- a single swinging leaf, a double
+        # (two leaves meeting), or a plain gap. Offered only for a gate, which
+        # is a door in a fence / railing (I7); each is painted with the
+        # door_type the opening already draws, so this adds no new field.
+        self.cb_gate = None
+        if kind == "gate":
+            self.cb_gate = QComboBox()
+            for key, label in GATE_TYPES:
+                self.cb_gate.addItem(label, key)
+            cur = gate_type_of(getattr(opening, "door_type", "LH"))
+            self.cb_gate.setCurrentIndex(
+                max(0, self.cb_gate.findData(cur)))
+            form.addRow("Gate", self.cb_gate)
+            ghint = QLabel("A single gate swings on one hinge; a double gate "
+                           "has two leaves; an opening is a gap with no leaf.")
+            ghint.setStyleSheet("color: #666;")
+            ghint.setWordWrap(True)
+            form.addRow("", ghint)
+
         # -- 0255: the window's elevation. The sill over this level's floor,
         # a property of the window; a record that never said sits at the
         # plan's default, which seeds the field, and OK writes the value.
@@ -989,6 +1008,17 @@ class OpeningPropertiesDialog(QDialog):
         """The sill as typed, inches over the level; None on a sheet with no
         sill row (a door, a gate)."""
         return None if self.sp_sill is None else float(self.sp_sill.value())
+
+    def gate_door_type(self):
+        """0492: the door_type to set from the chosen gate type, or None when
+        this is not a gate sheet or the choice is unchanged (so a single gate
+        keeps whichever hand -- LH/RH -- it already has)."""
+        if self.cb_gate is None:
+            return None
+        chosen = self.cb_gate.currentData()
+        if chosen == gate_type_of(getattr(self.opening, "door_type", "LH")):
+            return None
+        return GATE_TO_DOOR[chosen]
 
 
 class ConceptRoomDialog(QDialog):

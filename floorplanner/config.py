@@ -30,7 +30,8 @@ __all__ = [
     "TOOL_WINDOW", "TOOL_ROOM", "TOOL_ROOF_RIDGE", "TOOL_ROOF_DORMER",
     "TOOL_TEXT", "TOOL_MEASURE", "TOOL_DATUM", "TOOL_LEADER", "TOOL_CAMERA",
     "TOOL_PAVING",
-    "DOOR_TYPES", "GARAGE_DEFAULTS", "ROOM_CELL",
+    "DOOR_TYPES", "GARAGE_DEFAULTS", "GATE_TYPES", "GATE_TO_DOOR",
+    "gate_type_of", "ROOM_CELL",
     "ROOM_TYPES", "CEILING_TYPES", "FLOOR_FINISHES", "WALL_FINISHES",
     "HVAC_TYPES", "DEFAULT_ROOM_PROPS", "APP_NAME", "APP_VERSION", "APP_URL",
     "CODE_VERSION", "code_version",
@@ -201,6 +202,24 @@ DOOR_TYPES = ["LH", "RH", "BIFOLD", "POCKET", "SLIDER", "FRENCH", "DOORWAY",
 # picking a garage type auto-sizes undersized openings to these defaults
 GARAGE_DEFAULTS = {"GARAGE-1": ("10884", 96.0),    # single 9'-0" x 7'-0"
                    "GARAGE-2": ("19284", 144.0)}   # double 16'-0" x 7'-0"
+
+# A GATE is a door in a landscape wall (invariant I7) and paints with the
+# door machinery, so its three opening types are not a new field -- each is
+# the `door_type` the opening already draws: a single swinging leaf, a double
+# (two leaves meeting in the middle), or a plain gap with no leaf.
+GATE_TYPES = [("single", "Single gate"), ("double", "Double gate"),
+              ("opening", "Opening")]
+#: gate type -> the door_type `set_door_type` is given. A single gate keeps
+#: whichever hand (LH/RH) it already has, so this is the value used only when
+#: the gate type is actually CHANGED to single.
+GATE_TO_DOOR = {"single": "LH", "double": "FRENCH", "opening": "DOORWAY"}
+
+
+def gate_type_of(door_type):
+    """Which of the three GATE_TYPES a gate's `door_type` reads as. LH/RH are
+    both a single gate; an unrecognised type falls back to single."""
+    return {"LH": "single", "RH": "single", "FRENCH": "double",
+            "DOORWAY": "opening"}.get(door_type, "single")
 
 ROOM_CELL = 3.0           # flood-fill cell size for room detection (inches)
 

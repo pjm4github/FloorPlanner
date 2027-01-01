@@ -400,6 +400,52 @@ def test_a_door_in_a_railing_would_fail_I7(fp, win):
     rebase(win)
 
 
+def test_a_gate_opens_single_double_or_opening(fp, win):
+    """0492: the property sheet lets a gate open three ways, each painted with
+    the door_type it already draws -- a single leaf (LH/RH), a double (FRENCH)
+    or a plain gap (DOORWAY). The choice round-trips through the dialog's
+    classifier, and a single gate keeps whichever hand it already had."""
+    from PyQt6.QtCore import QPointF
+
+    from floorplanner.config import GATE_TO_DOOR, gate_type_of
+    from floorplanner.dialogs import OpeningPropertiesDialog
+
+    sc = win.scene
+    rail = fp.WallItem(QPointF(0, 0), QPointF(240, 0), "fence")
+    sc.addItem(rail)
+    op = fp.OpeningItem(rail, "gate", "4868", 120)
+    rail.openings.append(op)
+    fp.rebuild_all_walls(sc)
+
+    # a fresh gate reads as a single gate (the LH default)
+    assert gate_type_of(op.door_type) == "single"
+
+    dlg = OpeningPropertiesDialog(op)
+    assert dlg.cb_gate is not None                       # the row is offered
+    # unchanged -> leave the hand alone
+    assert dlg.gate_door_type() is None
+    # pick each type and check it maps to the painting door_type
+    for key, dt in GATE_TO_DOOR.items():
+        dlg.cb_gate.setCurrentIndex(dlg.cb_gate.findData(key))
+        got = dlg.gate_door_type()
+        if key == "single":
+            assert got is None                           # LH already == single
+        else:
+            assert got == dt and gate_type_of(got) == key
+
+    # a double gate keeps reading as double after it is applied
+    op.set_door_type(GATE_TO_DOOR["double"])
+    assert gate_type_of(op.door_type) == "double"
+    dlg2 = OpeningPropertiesDialog(op)
+    assert dlg2.cb_gate.currentData() == "double"
+
+    # a window sheet offers no gate row
+    wall = fp.WallItem(QPointF(0, 120), QPointF(240, 120), "exterior")
+    sc.addItem(wall)
+    winop = fp.OpeningItem(wall, "window", "3030", 120)
+    assert OpeningPropertiesDialog(winop).cb_gate is None
+
+
 # --------------------------------------------------------------------------
 # D74 — decoration along the run, and the gate's symbol
 # --------------------------------------------------------------------------

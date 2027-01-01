@@ -265,6 +265,33 @@ def test_parametric_plan_symbols_route_through_the_registry():
 
 
 @pytest.mark.parametrize("corner", ["diagonal", "l_shape", "blind"])
+def test_the_corner_base_plan_symbol_matches_the_footprint(corner):
+    """0492: a corner BASE cabinet draws its own plan footprint (the L, the cut
+    corner, or the blind box) with a door and knob -- not the catalog symbol
+    stretched to the bounding box. The outline is SOLID (it is on the floor)
+    and every point lies within the parametric footprint, so it aligns to the
+    neighbouring base units."""
+    st = _st("corner_base_36", corner_type=corner, depth_in=24.0)
+    sym = registry.get("corner_base_36").plan_symbol(st)
+    assert sym is not None and "prims" in sym
+    prims = sym["prims"]
+    polys = [p for p in prims if p[0] == "poly"]
+    assert len(polys) == 1 and polys[0][1] == "solid"        # on the floor, solid
+    w, d = cg.footprint(st)
+    for x, f in polys[0][2]:
+        assert -w / 2.0 - 1e-6 <= x <= w / 2.0 + 1e-6
+        assert -1e-6 <= f <= d + 1e-6
+    # a non-blind corner is an L / cut corner (>4 ring points), not a rectangle
+    assert len(polys[0][2]) == (4 if corner == "blind" else 5 + (corner == "l_shape"))
+    assert any(p[0] == "dot" for p in prims)                 # a door knob
+    # the right hand mirrors the left about the symbol centre
+    right = registry.get("corner_base_36").plan_symbol(
+        _st("corner_base_36", corner_type=corner, depth_in=24.0, hand="right"))
+    assert sorted(-x for x, _f in polys[0][2]) == pytest.approx(
+        sorted(x for pr in right["prims"] if pr[0] == "poly" for x, _f in pr[2]))
+
+
+@pytest.mark.parametrize("corner", ["diagonal", "l_shape", "blind"])
 def test_corner_types_build_and_stay_in_their_footprint(corner):
     st = _st("corner_base_36", corner_type=corner, depth_in=24.0)
     parts = cg.cabinet_parts(st)

@@ -901,6 +901,8 @@ class CabinetKind(ParametricKind):
             return {"prims": cg.kitchen_desk_plan(st)}
         if self.type == "corner_wall":
             return {"prims": cg.corner_wall_plan(st)}
+        if self.type == "corner_base":
+            return {"prims": cg.corner_base_plan(st)}
         if self.type == "suspended":
             return {"prims": cg.suspended_plan(st)}
         # 0376: the L turns with its hand; the table's square grows with it
